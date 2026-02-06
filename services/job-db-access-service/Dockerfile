@@ -5,18 +5,18 @@ WORKDIR /app
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/app
+    PYTHONPATH=/app:/app/shared
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
     libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
-COPY services/shared /app/shared
-COPY services/job-service/requirements.txt .
+COPY shared /app/shared
+COPY job-db-access-service/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY services/job-service/app /app/app
+COPY job-db-access-service/app /app/app
 
 EXPOSE 8003
 
