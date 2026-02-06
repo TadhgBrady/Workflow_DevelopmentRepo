@@ -1,0 +1,323 @@
+"""
+API routes for Customer service.
+
+Defines all **async** HTTP endpoints for customer operations.
+"""
+
+from typing import Optional
+from datetime import datetime
+from fastapi import APIRouter, Depends, HTTPException, status, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+
+import sys
+sys.path.append("../../../shared")
+from common.database import get_async_db
+from common.schemas import HealthResponse
+
+from ..schemas import (
+    CustomerCreate, CustomerUpdate, CustomerResponse,
+    CustomerWithNotesResponse, CustomerListResponse,
+    CustomerNoteCreate, CustomerNoteUpdate, CustomerNoteResponse
+)
+from ..crud import (
+    get_customer, get_customers, create_customer,
+    update_customer, delete_customer,
+    get_customer_notes, create_note, get_note, update_note, delete_note
+)
+
+# Create router with prefix
+router = APIRouter(prefix="/api/v1", tags=["customers"])
+
+
+# ==============================================================================
+# Health Check
+# ==============================================================================
+
+@router.get("/health", response_model=HealthResponse)
+async def health_check() -> HealthResponse:
+    """
+    Health check endpoint.
+
+    Returns service health status for monitoring and load balancers.
+    """
+    return HealthResponse(
+        status="healthy",
+        service="customer-service",
+        version="1.0.0",
+        timestamp=datetime.utcnow()
+    )
+
+
+# ==============================================================================
+# Customer Endpoints
+# ==============================================================================
+
+@router.get("/customers", response_model=CustomerListResponse)
+async def list_customers(
+    owner_id: int = Query(..., description="Owner's user ID (required)"),
+    skip: int = Query(0, ge=0, description="Number of records to skip"),
+    limit: int = Query(100, ge=1, le=1000, description="Max records to return"),
+    search: Optional[str] = Query(None, description="Search in name, email, phone"),
+    is_active: Optional[bool] = Query(None, description="Filter by active status"),
+    db: AsyncSession = Depends(get_async_db),
+) -> CustomerListResponse:
+    """
+    List customers for an owner with optional filtering and pagination.
+
+    Args:
+        owner_id: Owner's user ID (required for tenant isolation)
+        skip: Pagination offset
+        limit: Maximum results per page
+        search: Search term
+        is_active: Filter by active status
+        db: Async database session
+
+    Returns:
+        CustomerListResponse: Paginated list of customers
+    """
+    customers, total = await get_customers(
+        db,
+        owner_id=owner_id,
+        skip=skip,
+        limit=limit,
+        search=search,
+        is_active=is_active,
+    )
+
+    pages = (total + limit - 1) // limit if limit > 0 else 0
+    page = (skip // limit) + 1 if limit > 0 else 1
+
+    return CustomerListResponse(
+        items=[CustomerResponse.model_validate(c) for c in customers],
+        total=total,
+        page=page,
+        per_page=limit,
+        pages=pages,
+    )
+
+
+@router.post("/customers", response_model=CustomerResponse, status_code=status.HTTP_201_CREATED)
+async def create_new_customer(
+    customer_data: CustomerCreate,
+    db: AsyncSession = Depends(get_async_db),
+) -> CustomerResponse:
+    """
+    Create a new customer.
+
+    Args:
+        customer_data: Customer creation payload
+        db: Async database session
+
+    Returns:
+        CustomerResponse: Created customer data
+    """
+    customer = await create_customer(db, customer_data)
+    return CustomerResponse.model_validate(customer)
+
+
+@router.get("/customers/{customer_id}", response_model=CustomerWithNotesResponse)
+async def get_customer_by_id(
+    customer_id: int,
+    include_notes: bool = Query(False, description="Include customer notes"),
+    db: AsyncSession = Depends(get_async_db),
+) -> CustomerWithNotesResponse:
+    """
+    Get a specific customer by ID.
+
+    Args:
+        customer_id: Customer's primary key
+        include_notes: Whether to include notes in response
+        db: Async database session
+
+    Returns:
+        CustomerWithNotesResponse: Customer data with optional notes
+
+    Raises:
+        HTTPException: 404 if customer not found
+    """
+    customer = await get_customer(db, customer_id)
+    if not customer:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Customer not found",
+        )
+
+    response = CustomerWithNotesResponse.model_validate(customer)
+
+    if include_notes:
+        notes, _ = await get_customer_notes(db, customer_id)
+        response.notes = [CustomerNoteResponse.model_validate(n) for n in notes]
+
+    return response
+
+
+@router.put("/customers/{customer_id}", response_model=CustomerResponse)
+async def update_existing_customer(
+    customer_id: int,
+    customer_data: CustomerUpdate,
+    db: AsyncSession = Depends(get_async_db),
+) -> CustomerResponse:
+    """
+    Update a customer's information.
+
+    Args:
+        customer_id: Customer's primary key
+        customer_data: Fields to update
+        db: Async database session
+
+    Returns:
+        CustomerResponse: Updated customer data
+
+    Raises:
+        HTTPException: 404 if customer not found
+    """
+    customer = await update_customer(db, customer_id, customer_data)
+    if not customer:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Customer not found",
+        )
+
+    return CustomerResponse.model_validate(customer)
+
+
+@router.delete("/customers/{customer_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_existing_customer(
+    customer_id: int,
+    db: AsyncSession = Depends(get_async_db),
+) -> None:
+    """
+    Delete (deactivate) a customer.
+
+    Args:
+        customer_id: Customer's primary key
+        db: Async database session
+
+    Raises:
+        HTTPException: 404 if customer not found
+    """
+    success = await delete_customer(db, customer_id)
+    if not success:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Customer not found",
+        )
+
+
+# ==============================================================================
+# Customer Note Endpoints
+# ==============================================================================
+
+@router.get("/customers/{customer_id}/notes", response_model=list[CustomerNoteResponse])
+async def list_customer_notes(
+    customer_id: int,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+    db: AsyncSession = Depends(get_async_db),
+) -> list[CustomerNoteResponse]:
+    """
+    List notes for a customer.
+
+    Args:
+        customer_id: Customer's primary key
+        skip: Pagination offset
+        limit: Maximum results
+        db: Async database session
+
+    Returns:
+        list[CustomerNoteResponse]: List of notes
+    """
+    customer = await get_customer(db, customer_id)
+    if not customer:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Customer not found",
+        )
+
+    notes, _ = await get_customer_notes(db, customer_id, skip, limit)
+    return [CustomerNoteResponse.model_validate(n) for n in notes]
+
+
+@router.post(
+    "/customers/{customer_id}/notes",
+    response_model=CustomerNoteResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_customer_note(
+    customer_id: int,
+    note_data: CustomerNoteCreate,
+    db: AsyncSession = Depends(get_async_db),
+) -> CustomerNoteResponse:
+    """
+    Create a note for a customer.
+
+    Args:
+        customer_id: Customer's primary key
+        note_data: Note creation payload
+        db: Async database session
+
+    Returns:
+        CustomerNoteResponse: Created note data
+    """
+    customer = await get_customer(db, customer_id)
+    if not customer:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Customer not found",
+        )
+
+    if note_data.customer_id != customer_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Customer ID in path does not match body",
+        )
+
+    note = await create_note(db, note_data)
+    return CustomerNoteResponse.model_validate(note)
+
+
+@router.put("/notes/{note_id}", response_model=CustomerNoteResponse)
+async def update_customer_note(
+    note_id: int,
+    note_data: CustomerNoteUpdate,
+    db: AsyncSession = Depends(get_async_db),
+) -> CustomerNoteResponse:
+    """
+    Update a customer note.
+
+    Args:
+        note_id: Note's primary key
+        note_data: Fields to update
+        db: Async database session
+
+    Returns:
+        CustomerNoteResponse: Updated note data
+    """
+    note = await update_note(db, note_id, note_data)
+    if not note:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Note not found",
+        )
+
+    return CustomerNoteResponse.model_validate(note)
+
+
+@router.delete("/notes/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_customer_note(
+    note_id: int,
+    db: AsyncSession = Depends(get_async_db),
+) -> None:
+    """
+    Delete a customer note.
+
+    Args:
+        note_id: Note's primary key
+        db: Async database session
+    """
+    success = await delete_note(db, note_id)
+    if not success:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Note not found",
+        )

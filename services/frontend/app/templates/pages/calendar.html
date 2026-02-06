@@ -1,0 +1,200 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-6"
+     x-data="calendarApp()"
+     x-init="init()">
+    
+    <!-- Calendar Header -->
+    <div class="flex items-center justify-between mb-6">
+        <div class="flex items-center space-x-4">
+            <!-- Navigation Buttons -->
+            <div class="flex items-center space-x-2">
+                <button hx-get="/calendar/grid?year={{ prev_year }}&month={{ prev_month }}"
+                        hx-target="#calendar-grid"
+                        hx-swap="innerHTML"
+                        hx-push-url="/calendar?year={{ prev_year }}&month={{ prev_month }}"
+                        class="p-2 rounded-md hover:bg-gray-100 transition-colors">
+                    <svg class="h-5 w-5 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+                    </svg>
+                </button>
+                
+                <button hx-get="/calendar/grid?year={{ year }}&month={{ month }}"
+                        hx-target="#calendar-grid"
+                        hx-swap="innerHTML"
+                        class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50">
+                    Today
+                </button>
+                
+                <button hx-get="/calendar/grid?year={{ next_year }}&month={{ next_month }}"
+                        hx-target="#calendar-grid"
+                        hx-swap="innerHTML"
+                        hx-push-url="/calendar?year={{ next_year }}&month={{ next_month }}"
+                        class="p-2 rounded-md hover:bg-gray-100 transition-colors">
+                    <svg class="h-5 w-5 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                    </svg>
+                </button>
+            </div>
+            
+            <!-- Month/Year Display -->
+            <h1 class="text-2xl font-bold text-gray-900">
+                {{ month_name }} {{ year }}
+            </h1>
+        </div>
+        
+        <div class="flex items-center space-x-4">
+            <!-- View Switcher -->
+            <div class="flex rounded-md shadow-sm" role="group">
+                <button type="button"
+                        class="px-4 py-2 text-sm font-medium text-gray-900 bg-white border border-gray-200 rounded-l-lg hover:bg-gray-100 hover:text-primary-600">
+                    Month
+                </button>
+                <button type="button"
+                        class="px-4 py-2 text-sm font-medium text-gray-500 bg-white border-t border-b border-gray-200 hover:bg-gray-100 hover:text-primary-600">
+                    Week
+                </button>
+                <button type="button"
+                        class="px-4 py-2 text-sm font-medium text-gray-500 bg-white border border-gray-200 rounded-r-lg hover:bg-gray-100 hover:text-primary-600">
+                    Day
+                </button>
+            </div>
+            
+            <!-- Add Job Button -->
+            <button @click="openJobModal()"
+                    hx-get="/calendar/job-modal"
+                    hx-target="#modal-container"
+                    hx-swap="innerHTML"
+                    class="inline-flex items-center px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-md hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 transition-colors">
+                <svg class="h-5 w-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                </svg>
+                New Job
+            </button>
+        </div>
+    </div>
+    
+    <!-- Calendar Grid Container -->
+    <div id="calendar-grid" class="bg-white rounded-lg shadow overflow-hidden">
+        {% include "partials/calendar_grid.html" %}
+    </div>
+    
+    <!-- Legend -->
+    <div class="mt-4 flex items-center space-x-6 text-sm text-gray-600">
+        <span class="font-medium">Status:</span>
+        <div class="flex items-center">
+            <span class="w-3 h-3 rounded-full bg-yellow-200 mr-2"></span>
+            Pending
+        </div>
+        <div class="flex items-center">
+            <span class="w-3 h-3 rounded-full bg-blue-200 mr-2"></span>
+            Scheduled
+        </div>
+        <div class="flex items-center">
+            <span class="w-3 h-3 rounded-full bg-green-200 mr-2"></span>
+            In Progress
+        </div>
+        <div class="flex items-center">
+            <span class="w-3 h-3 rounded-full bg-gray-200 mr-2"></span>
+            Completed
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    /**
+     * Calendar Alpine.js component.
+     * Manages calendar state and interactions.
+     */
+    function calendarApp() {
+        return {
+            // State
+            selectedDate: null,
+            draggedJob: null,
+            
+            /**
+             * Initialize the calendar component.
+             */
+            init() {
+                console.log('Calendar initialized');
+                // Load initial events
+                this.loadEvents();
+            },
+            
+            /**
+             * Load events from job service.
+             */
+            async loadEvents() {
+                try {
+                    const response = await fetch('/api/jobs/calendar?owner_id=1&start_date={{ year }}-{{ month }}-01&end_date={{ year }}-{{ month }}-31');
+                    if (response.ok) {
+                        const data = await response.json();
+                        console.log('Loaded events:', data);
+                        // Update calendar with events
+                    }
+                } catch (error) {
+                    console.error('Failed to load events:', error);
+                }
+            },
+            
+            /**
+             * Open job modal for creating/editing.
+             * @param {string|null} date - Optional date to pre-fill
+             * @param {number|null} jobId - Optional job ID for editing
+             */
+            openJobModal(date = null, jobId = null) {
+                console.log('Opening job modal', { date, jobId });
+            },
+            
+            /**
+             * Handle day cell click.
+             * @param {string} date - Date string (YYYY-MM-DD)
+             */
+            selectDay(date) {
+                this.selectedDate = date;
+                console.log('Selected date:', date);
+            },
+            
+            /**
+             * Handle drag start for job card.
+             * @param {Event} event - Drag event
+             * @param {number} jobId - Job ID being dragged
+             */
+            handleDragStart(event, jobId) {
+                this.draggedJob = jobId;
+                event.dataTransfer.setData('text/plain', jobId);
+                event.dataTransfer.effectAllowed = 'move';
+            },
+            
+            /**
+             * Handle drop on calendar day.
+             * @param {Event} event - Drop event
+             * @param {string} date - Target date
+             */
+            async handleDrop(event, date) {
+                event.preventDefault();
+                const jobId = event.dataTransfer.getData('text/plain');
+                
+                if (jobId) {
+                    console.log(`Moving job ${jobId} to ${date}`);
+                    // TODO: Call API to update job date
+                }
+                
+                this.draggedJob = null;
+            },
+            
+            /**
+             * Handle drag over for drop zones.
+             * @param {Event} event - Drag event
+             */
+            handleDragOver(event) {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'move';
+            }
+        };
+    }
+</script>
+{% endblock %}

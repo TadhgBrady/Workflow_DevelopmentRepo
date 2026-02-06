@@ -1,0 +1,340 @@
+"""
+Unit tests for User Service (Business Logic Layer).
+
+Tests the API routes with mocked service-client calls to
+user-db-access-service and auth-service.
+"""
+
+import pytest
+from datetime import datetime
+from typing import Generator
+from unittest.mock import AsyncMock, patch, MagicMock
+
+from fastapi.testclient import TestClient
+
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
+
+from app.main import app
+from app.dependencies import CurrentUser, get_current_user
+
+
+# ==============================================================================
+# Fixtures
+# ==============================================================================
+
+def _make_owner_user() -> CurrentUser:
+    """Create a mock owner CurrentUser."""
+    return CurrentUser(user_id=1, email="owner@test.com", role="owner", owner_id=1)
+
+
+def _make_employee_user() -> CurrentUser:
+    """Create a mock employee CurrentUser."""
+    return CurrentUser(user_id=2, email="emp@test.com", role="employee", owner_id=1)
+
+
+@pytest.fixture
+def owner_client() -> Generator[TestClient, None, None]:
+    """Test client authenticated as an owner."""
+    app.dependency_overrides[get_current_user] = lambda: _make_owner_user()
+    with TestClient(app) as c:
+        yield c
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def employee_client() -> Generator[TestClient, None, None]:
+    """Test client authenticated as an employee."""
+    app.dependency_overrides[get_current_user] = lambda: _make_employee_user()
+    with TestClient(app) as c:
+        yield c
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def unauthenticated_client() -> Generator[TestClient, None, None]:
+    """Test client with no auth override (default behaviour)."""
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture
+def sample_user_response() -> dict:
+    """Sample user response from user-db-access-service."""
+    return {
+        "id": 10,
+        "email": "new@test.com",
+        "first_name": "New",
+        "last_name": "User",
+        "phone": None,
+        "role": "employee",
+        "is_active": True,
+        "owner_id": 1,
+        "created_at": datetime.utcnow().isoformat(),
+        "updated_at": datetime.utcnow().isoformat(),
+    }
+
+
+@pytest.fixture
+def sample_user_list() -> dict:
+    """Sample paginated user list from user-db-access-service."""
+    return {
+        "items": [
+            {
+                "id": 1,
+                "email": "owner@test.com",
+                "first_name": "Owner",
+                "last_name": "User",
+                "phone": None,
+                "role": "owner",
+                "is_active": True,
+                "owner_id": None,
+                "created_at": datetime.utcnow().isoformat(),
+                "updated_at": datetime.utcnow().isoformat(),
+            }
+        ],
+        "total": 1,
+        "page": 1,
+        "per_page": 100,
+        "pages": 1,
+    }
+
+
+# ==============================================================================
+# Health Check
+# ==============================================================================
+
+class TestHealthEndpoint:
+    """Tests for the health check endpoint."""
+
+    def test_health_returns_200(self, owner_client: TestClient) -> None:
+        response = owner_client.get("/api/v1/health")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "healthy"
+        assert data["service"] == "user-service"
+
+
+# ==============================================================================
+# List Users
+# ==============================================================================
+
+class TestListUsers:
+    """Tests for GET /api/v1/users."""
+
+    @patch("app.service_client.get_users", new_callable=AsyncMock)
+    def test_list_users_returns_tenant_scoped_results(
+        self, mock_get: AsyncMock, owner_client: TestClient, sample_user_list: dict,
+    ) -> None:
+        mock_get.return_value = sample_user_list
+        response = owner_client.get("/api/v1/users")
+
+        assert response.status_code == 200
+        mock_get.assert_called_once()
+        call_kwargs = mock_get.call_args.kwargs
+        assert call_kwargs["owner_id"] == 1  # tenant isolation
+
+
+# ==============================================================================
+# Create User
+# ==============================================================================
+
+class TestCreateUser:
+    """Tests for POST /api/v1/users."""
+
+    @patch("app.service_client.create_user", new_callable=AsyncMock)
+    def test_owner_can_create_user(
+        self, mock_create: AsyncMock, owner_client: TestClient, sample_user_response: dict,
+    ) -> None:
+        mock_create.return_value = sample_user_response
+        response = owner_client.post(
+            "/api/v1/users",
+            json={
+                "email": "new@test.com",
+                "password": "password123",
+                "first_name": "New",
+                "last_name": "User",
+            },
+        )
+        assert response.status_code == 201
+        # Verify owner_id was injected
+        payload = mock_create.call_args.args[0]
+        assert payload["owner_id"] == 1
+
+    @patch("app.service_client.create_user", new_callable=AsyncMock)
+    def test_employee_cannot_create_user(
+        self, mock_create: AsyncMock, employee_client: TestClient,
+    ) -> None:
+        response = employee_client.post(
+            "/api/v1/users",
+            json={
+                "email": "new@test.com",
+                "password": "password123",
+                "first_name": "New",
+                "last_name": "User",
+            },
+        )
+        assert response.status_code == 403
+        mock_create.assert_not_called()
+
+
+# ==============================================================================
+# Get User
+# ==============================================================================
+
+class TestGetUser:
+    """Tests for GET /api/v1/users/{id}."""
+
+    @patch("app.service_client.get_user", new_callable=AsyncMock)
+    def test_get_user_in_same_tenant(
+        self, mock_get: AsyncMock, owner_client: TestClient, sample_user_response: dict,
+    ) -> None:
+        mock_get.return_value = sample_user_response
+        response = owner_client.get("/api/v1/users/10")
+
+        assert response.status_code == 200
+        assert response.json()["id"] == 10
+
+    @patch("app.service_client.get_user", new_callable=AsyncMock)
+    def test_get_user_in_different_tenant_denied(
+        self, mock_get: AsyncMock, owner_client: TestClient,
+    ) -> None:
+        mock_get.return_value = {
+            **{
+                "id": 99, "email": "other@test.com", "first_name": "Other",
+                "last_name": "User", "role": "employee", "is_active": True,
+                "owner_id": 999,  # Different tenant
+                "created_at": datetime.utcnow().isoformat(),
+                "updated_at": datetime.utcnow().isoformat(),
+            }
+        }
+        response = owner_client.get("/api/v1/users/99")
+        assert response.status_code == 403
+
+
+# ==============================================================================
+# Update User
+# ==============================================================================
+
+class TestUpdateUser:
+    """Tests for PUT /api/v1/users/{id}."""
+
+    @patch("app.service_client.update_user", new_callable=AsyncMock)
+    def test_owner_can_update_any_user(
+        self, mock_update: AsyncMock, owner_client: TestClient, sample_user_response: dict,
+    ) -> None:
+        mock_update.return_value = {**sample_user_response, "first_name": "Updated"}
+        response = owner_client.put(
+            "/api/v1/users/10",
+            json={"first_name": "Updated"},
+        )
+        assert response.status_code == 200
+
+    @patch("app.service_client.update_user", new_callable=AsyncMock)
+    def test_employee_can_update_self(
+        self, mock_update: AsyncMock, employee_client: TestClient, sample_user_response: dict,
+    ) -> None:
+        mock_update.return_value = sample_user_response
+        # Employee user_id is 2, updating user 2 = self
+        response = employee_client.put(
+            "/api/v1/users/2",
+            json={"phone": "555-1234"},
+        )
+        assert response.status_code == 200
+
+    def test_employee_cannot_update_other_user(
+        self, employee_client: TestClient,
+    ) -> None:
+        response = employee_client.put(
+            "/api/v1/users/99",
+            json={"first_name": "Hacked"},
+        )
+        assert response.status_code == 403
+
+
+# ==============================================================================
+# Delete User
+# ==============================================================================
+
+class TestDeleteUser:
+    """Tests for DELETE /api/v1/users/{id}."""
+
+    @patch("app.service_client.delete_user", new_callable=AsyncMock)
+    def test_owner_can_delete_user(
+        self, mock_delete: AsyncMock, owner_client: TestClient,
+    ) -> None:
+        mock_delete.return_value = None
+        response = owner_client.delete("/api/v1/users/10")
+        assert response.status_code == 204
+
+    def test_owner_cannot_delete_self(self, owner_client: TestClient) -> None:
+        response = owner_client.delete("/api/v1/users/1")
+        assert response.status_code == 400
+
+    def test_employee_cannot_delete_user(self, employee_client: TestClient) -> None:
+        response = employee_client.delete("/api/v1/users/10")
+        assert response.status_code == 403
+
+
+# ==============================================================================
+# Invite Employee
+# ==============================================================================
+
+class TestInviteEmployee:
+    """Tests for POST /api/v1/users/invite."""
+
+    @patch("app.service_client.create_employee", new_callable=AsyncMock)
+    @patch("app.service_client.create_user", new_callable=AsyncMock)
+    def test_invite_creates_user_and_employee(
+        self,
+        mock_create_user: AsyncMock,
+        mock_create_emp: AsyncMock,
+        owner_client: TestClient,
+        sample_user_response: dict,
+    ) -> None:
+        mock_create_user.return_value = sample_user_response
+        mock_create_emp.return_value = {
+            "id": 5,
+            "user_id": 10,
+            "position": "Plumber",
+            "hourly_rate": 25.0,
+            "skills": "plumbing",
+            "notes": None,
+            "created_at": datetime.utcnow().isoformat(),
+            "updated_at": datetime.utcnow().isoformat(),
+        }
+
+        response = owner_client.post(
+            "/api/v1/users/invite",
+            json={
+                "email": "new@test.com",
+                "password": "password123",
+                "first_name": "New",
+                "last_name": "Employee",
+                "position": "Plumber",
+                "hourly_rate": 25.0,
+                "skills": "plumbing",
+            },
+        )
+        assert response.status_code == 201
+        mock_create_user.assert_called_once()
+        mock_create_emp.assert_called_once()
+
+
+# ==============================================================================
+# List Employees
+# ==============================================================================
+
+class TestListEmployees:
+    """Tests for GET /api/v1/employees."""
+
+    @patch("app.service_client.get_employees_by_owner", new_callable=AsyncMock)
+    def test_list_employees_scoped_to_tenant(
+        self, mock_get: AsyncMock, owner_client: TestClient,
+    ) -> None:
+        mock_get.return_value = []
+        response = owner_client.get("/api/v1/employees")
+        assert response.status_code == 200
+        mock_get.assert_called_once()
+        assert mock_get.call_args.kwargs["owner_id"] == 1

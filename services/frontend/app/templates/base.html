@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-gray-50">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ title }} - CRM Calendar</title>
+    
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- HTMX -->
+    <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+    
+    <!-- Alpine.js -->
+    <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    
+    <!-- Custom Tailwind Config -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: {
+                            50: '#eff6ff',
+                            100: '#dbeafe',
+                            200: '#bfdbfe',
+                            300: '#93c5fd',
+                            400: '#60a5fa',
+                            500: '#3b82f6',
+                            600: '#2563eb',
+                            700: '#1d4ed8',
+                            800: '#1e40af',
+                            900: '#1e3a8a',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <!-- Custom Styles -->
+    <style>
+        /* HTMX loading indicator */
+        .htmx-request .htmx-indicator {
+            opacity: 1;
+        }
+        
+        .htmx-indicator {
+            opacity: 0;
+            transition: opacity 200ms ease-in;
+        }
+        
+        /* Calendar grid */
+        .calendar-day {
+            min-height: 100px;
+        }
+        
+        /* Job status colors */
+        .status-pending { background-color: #fef3c7; color: #92400e; }
+        .status-scheduled { background-color: #dbeafe; color: #1e40af; }
+        .status-in_progress { background-color: #dcfce7; color: #166534; }
+        .status-completed { background-color: #f3f4f6; color: #374151; }
+        .status-cancelled { background-color: #fee2e2; color: #991b1b; }
+        
+        /* Priority indicators */
+        .priority-urgent { border-left: 4px solid #dc2626; }
+        .priority-high { border-left: 4px solid #f97316; }
+        .priority-normal { border-left: 4px solid #3b82f6; }
+        .priority-low { border-left: 4px solid #9ca3af; }
+    </style>
+    
+    {% block head %}{% endblock %}
+</head>
+<body class="h-full" x-data="{ sidebarOpen: false, jobQueueOpen: false }">
+    <div class="min-h-full">
+        <!-- Navigation -->
+        <nav class="bg-primary-600 shadow-lg">
+            <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+                <div class="flex h-16 items-center justify-between">
+                    <!-- Logo -->
+                    <div class="flex items-center">
+                        <div class="flex-shrink-0">
+                            <a href="/" class="text-white font-bold text-xl">
+                                📅 CRM Calendar
+                            </a>
+                        </div>
+                        
+                        <!-- Desktop Nav -->
+                        <div class="hidden md:block ml-10">
+                            <div class="flex items-baseline space-x-4">
+                                <a href="/calendar" 
+                                   class="text-white hover:bg-primary-500 px-3 py-2 rounded-md text-sm font-medium">
+                                    Calendar
+                                </a>
+                                <a href="/employees" 
+                                   class="text-primary-200 hover:bg-primary-500 hover:text-white px-3 py-2 rounded-md text-sm font-medium">
+                                    Employees
+                                </a>
+                                <a href="/customers" 
+                                   class="text-primary-200 hover:bg-primary-500 hover:text-white px-3 py-2 rounded-md text-sm font-medium">
+                                    Customers
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Right side -->
+                    <div class="hidden md:block">
+                        <div class="flex items-center space-x-4">
+                            <!-- Job Queue Toggle -->
+                            <button @click="jobQueueOpen = !jobQueueOpen"
+                                    class="text-primary-200 hover:text-white p-2 rounded-md"
+                                    title="Job Queue">
+                                <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
+                                          d="M4 6h16M4 10h16M4 14h16M4 18h16" />
+                                </svg>
+                            </button>
+                            
+                            <!-- User Menu -->
+                            <div class="relative" x-data="{ open: false }">
+                                <button @click="open = !open" 
+                                        class="flex items-center text-sm rounded-full text-white focus:outline-none">
+                                    <span class="sr-only">Open user menu</span>
+                                    <div class="h-8 w-8 rounded-full bg-primary-400 flex items-center justify-center">
+                                        <span class="text-sm font-medium">U</span>
+                                    </div>
+                                </button>
+                                
+                                <div x-show="open" 
+                                     @click.away="open = false"
+                                     x-transition
+                                     class="absolute right-0 mt-2 w-48 rounded-md bg-white shadow-lg ring-1 ring-black ring-opacity-5 z-50">
+                                    <a href="/profile" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
+                                        Your Profile
+                                    </a>
+                                    <a href="/settings" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
+                                        Settings
+                                    </a>
+                                    <a href="/logout" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
+                                        Sign out
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Mobile menu button -->
+                    <div class="md:hidden">
+                        <button @click="sidebarOpen = !sidebarOpen" 
+                                class="text-primary-200 hover:text-white p-2">
+                            <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
+                                      d="M4 6h16M4 12h16M4 18h16" />
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </nav>
+        
+        <!-- Main Content -->
+        <main class="flex-1">
+            {% block content %}{% endblock %}
+        </main>
+        
+        <!-- Job Queue Sidebar -->
+        <div x-show="jobQueueOpen" 
+             x-transition:enter="transition ease-out duration-300"
+             x-transition:enter-start="translate-x-full"
+             x-transition:enter-end="translate-x-0"
+             x-transition:leave="transition ease-in duration-200"
+             x-transition:leave-start="translate-x-0"
+             x-transition:leave-end="translate-x-full"
+             class="fixed inset-y-0 right-0 w-80 bg-white shadow-xl z-40 mt-16 overflow-hidden">
+            <div class="h-full flex flex-col">
+                <!-- Header -->
+                <div class="px-4 py-3 border-b bg-gray-50 flex justify-between items-center">
+                    <h2 class="text-lg font-semibold text-gray-900">Job Queue</h2>
+                    <button @click="jobQueueOpen = false" class="text-gray-400 hover:text-gray-600">
+                        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+                
+                <!-- Queue Content (loaded via HTMX) -->
+                <div id="job-queue-content" 
+                     hx-get="/calendar/job-queue" 
+                     hx-trigger="load, jobQueueUpdated from:body"
+                     hx-swap="innerHTML"
+                     class="flex-1 overflow-y-auto p-4">
+                    <div class="htmx-indicator text-center py-4">
+                        <svg class="animate-spin h-8 w-8 text-primary-600 mx-auto" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Overlay when sidebar is open -->
+        <div x-show="jobQueueOpen" 
+             @click="jobQueueOpen = false"
+             x-transition:enter="transition-opacity ease-out duration-300"
+             x-transition:enter-start="opacity-0"
+             x-transition:enter-end="opacity-100"
+             x-transition:leave="transition-opacity ease-in duration-200"
+             x-transition:leave-start="opacity-100"
+             x-transition:leave-end="opacity-0"
+             class="fixed inset-0 bg-black bg-opacity-25 z-30 mt-16">
+        </div>
+    </div>
+    
+    <!-- Modal Container -->
+    <div id="modal-container"></div>
+    
+    <!-- Toast Notifications -->
+    <div id="toast-container" 
+         class="fixed bottom-4 right-4 z-50 space-y-2"
+         x-data="{ toasts: [] }">
+    </div>
+    
+    <!-- Global Scripts -->
+    <script>
+        // HTMX configuration
+        document.body.addEventListener('htmx:configRequest', (event) => {
+            // Add CSRF token if needed
+            // event.detail.headers['X-CSRF-Token'] = csrfToken;
+        });
+        
+        // Handle HTMX errors
+        document.body.addEventListener('htmx:responseError', (event) => {
+            console.error('HTMX Error:', event.detail);
+            // Show toast notification
+        });
+        
+        // Close modal on escape key
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                document.getElementById('modal-container').innerHTML = '';
+            }
+        });
+    </script>
+    
+    {% block scripts %}{% endblock %}
+</body>
+</html>
