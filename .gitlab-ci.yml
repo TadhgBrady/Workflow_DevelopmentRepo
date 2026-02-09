@@ -1,0 +1,180 @@
+stages:
+  - test
+
+variables:
+  DOCKER_DRIVER: overlay2
+  DOCKER_TLS_CERTDIR: "/certs"
+
+default:
+  tags:
+    - docker
+
+# ============================================================================
+# TEST STAGE - Run unit tests for all services
+# ============================================================================
+
+test:auth-service:
+  stage: test
+  script:
+    - cd services/auth-service
+    - python3 -m pip install -r requirements.txt
+    - python3 -m pytest app/tests/ -v --cov=app --cov-report=xml
+  coverage: '/TOTAL.*\s+(\d+%)$/'
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: services/auth-service/coverage.xml
+    paths:
+      - services/auth-service/.coverage
+  only:
+    - merge_requests
+    - main
+    - develop
+
+test:customer-db-access-service:
+  stage: test
+  image: python:3.11
+  services:
+    - postgres:15
+  variables:
+    POSTGRES_DB: test_db
+    POSTGRES_USER: testuser
+    POSTGRES_PASSWORD: testpass
+    DATABASE_URL: "postgresql://testuser:testpass@postgres:5432/test_db"
+  script:
+    - cd services/customer-db-access-service
+    - pip install -r requirements.txt
+    - python -m pytest app/tests/ -v --cov=app --cov-report=xml
+  coverage: '/TOTAL.*\s+(\d+%)$/'
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: services/customer-db-access-service/coverage.xml
+  only:
+    - merge_requests
+    - main
+    - develop
+
+test:customer-bl-service:
+  stage: test
+  image: python:3.11
+  script:
+    - cd services/customer-bl-service
+    - pip install -r requirements.txt
+    - python -m pytest app/tests/ -v --cov=app --cov-report=xml
+  coverage: '/TOTAL.*\s+(\d+%)$/'
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: services/customer-bl-service/coverage.xml
+  only:
+    - merge_requests
+    - main
+    - develop
+
+test:job-db-access-service:
+  stage: test
+  image: python:3.11
+  services:
+    - postgres:15
+  variables:
+    POSTGRES_DB: test_db
+    POSTGRES_USER: testuser
+    POSTGRES_PASSWORD: testpass
+    DATABASE_URL: "postgresql://testuser:testpass@postgres:5432/test_db"
+  script:
+    - cd services/job-db-access-service
+    - pip install -r requirements.txt
+    - python -m pytest app/tests/ -v --cov=app --cov-report=xml
+  coverage: '/TOTAL.*\s+(\d+%)$/'
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: services/job-db-access-service/coverage.xml
+  only:
+    - merge_requests
+    - main
+    - develop
+
+test:job-bl-service:
+  stage: test
+  image: python:3.11
+  script:
+    - cd services/job-bl-service
+    - pip install -r requirements.txt
+    - python -m pytest app/tests/ -v --cov=app --cov-report=xml
+  coverage: '/TOTAL.*\s+(\d+%)$/'
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: services/job-bl-service/coverage.xml
+  only:
+    - merge_requests
+    - main
+    - develop
+
+test:user-db-access-service:
+  stage: test
+  image: python:3.11
+  services:
+    - postgres:15
+  variables:
+    POSTGRES_DB: test_db
+    POSTGRES_USER: testuser
+    POSTGRES_PASSWORD: testpass
+    DATABASE_URL: "postgresql://testuser:testpass@postgres:5432/test_db"
+  script:
+    - cd services/user-db-access-service
+    - pip install -r requirements.txt
+    - python -m pytest app/tests/ -v --cov=app --cov-report=xml
+  coverage: '/TOTAL.*\s+(\d+%)$/'
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: services/user-db-access-service/coverage.xml
+  only:
+    - merge_requests
+    - main
+    - develop
+
+test:user-bl-service:
+  stage: test
+  image: python:3.11
+  script:
+    - cd services/user-bl-service
+    - pip install -r requirements.txt
+    - python -m pytest app/tests/ -v --cov=app --cov-report=xml
+  coverage: '/TOTAL.*\s+(\d+%)$/'
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: services/user-bl-service/coverage.xml
+  only:
+    - merge_requests
+    - main
+    - develop
+
+test:frontend:
+  stage: test
+  image: python:3.11
+  script:
+    - cd services/frontend
+    - pip install -r requirements.txt
+    - python -m pytest app/tests/ -v --cov=app --cov-report=xml
+  coverage: '/TOTAL.*\s+(\d+%)$/'
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: services/frontend/coverage.xml
+  only:
+    - merge_requests
+    - main
+    - develop
