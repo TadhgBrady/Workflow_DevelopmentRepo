@@ -65,6 +65,12 @@ async def shutdown_event() -> None:
 app.include_router(router)
 
 
+@app.get("/health")
+async def health() -> dict:
+    """Health check endpoint for Docker."""
+    return {"status": "healthy", "service": "job-db-access-service"}
+
+
 @app.get("/")
 async def root() -> dict:
     """Root endpoint returning service info."""
