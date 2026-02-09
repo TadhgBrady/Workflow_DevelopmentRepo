@@ -334,20 +334,214 @@ Async Redis 7-alpine instance providing sub-millisecond caching across the platf
 
 ## Database Schema
 
-**8 tables** initialised by `scripts/init-db.sql`:
+PostgreSQL 15-alpine with **8 tables**, automatic triggers, and demo seed data.  
+All objects are created by [`scripts/init-db.sql`](scripts/init-db.sql) on first launch.
 
-| Table | Service Domain | Key Columns |
-|-------|---------------|-------------|
-| `users` | User | id, email, hashed_password, role, owner_id, tenant isolation |
-| `employees` | User | id, user_id (FK), phone, specialisation, hourly_rate |
-| `customers` | Customer | id, owner_id, name, email, phone, address |
-| `customer_notes` | Customer | id, customer_id (FK), content, created_by |
-| `jobs` | Job | id, owner_id, customer_id, assigned_to, status, scheduled dates |
-| `job_history` | Job | id, job_id (FK), changed_by, field, old/new values (audit trail) |
-| `refresh_tokens` | Auth | id, user_id, token_hash (SHA-256), expires_at, revoked |
-| `token_blacklist` | Auth | id, jti, blacklisted_at |
+```
+  users ─────────────┬──────────── employees
+    │                │
+    │ (owner_id FK)  │ (owner_id / user_id FKs)
+    │                │
+    ├── customers    │
+    │     └── customer_notes
+    │
+    ├── jobs ────────┘ (assigned_employee_id FK)
+    │     └── job_history
+    │
+    ├── refresh_tokens
+    └── token_blacklist
+```
 
-Additional database objects: `uuid-ossp` extension, `update_updated_at_column()` trigger function, automatic `updated_at` triggers on 5 tables, `cleanup_expired_auth_tokens()` maintenance function, and demo seed data.
+### User Service Tables
+
+#### `users`
+
+Business owners and their employees. The `owner_id` self-reference implements multi-tenancy — every employee row points back to its owner.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | `SERIAL` | **PK** | Auto-incrementing primary key |
+| `email` | `VARCHAR(255)` | `UNIQUE NOT NULL` | Login email — used as the unique identifier for authentication |
+| `hashed_password` | `VARCHAR(255)` | `NOT NULL` | Bcrypt hash of the user's password |
+| `full_name` | `VARCHAR(255)` | `NOT NULL` | Display name |
+| `role` | `VARCHAR(50)` | `NOT NULL DEFAULT 'employee'`, `CHECK (role IN ('owner','admin','employee'))` | Access level — determines what the user can do across the platform |
+| `is_active` | `BOOLEAN` | `DEFAULT TRUE` | Soft-delete flag — inactive users cannot log in |
+| `owner_id` | `INTEGER` | `FK → users(id) ON DELETE SET NULL` | Tenant link — `NULL` for owners, points to the owner for employees/admins |
+| `created_at` | `TIMESTAMPTZ` | `DEFAULT CURRENT_TIMESTAMP` | Record creation time |
+| `updated_at` | `TIMESTAMPTZ` | `DEFAULT CURRENT_TIMESTAMP` | Last modification (auto-updated by trigger) |
+
+**Indexes:** `idx_users_email` (email), `idx_users_owner_id` (owner_id)
+
+#### `employees`
+
+Extended profile for users who are employees under a business owner. Linked 1:1 with a `users` row.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | `SERIAL` | **PK** | Auto-incrementing primary key |
+| `user_id` | `INTEGER` | `NOT NULL`, `FK → users(id) ON DELETE CASCADE` | The user account this employee profile belongs to |
+| `owner_id` | `INTEGER` | `NOT NULL`, `FK → users(id) ON DELETE CASCADE` | The business owner this employee works for |
+| `department` | `VARCHAR(100)` | — | Department name (e.g. "Operations") |
+| `position` | `VARCHAR(100)` | — | Job title (e.g. "Technician") |
+| `phone` | `VARCHAR(50)` | — | Contact phone number |
+| `hire_date` | `DATE` | — | Date the employee was hired |
+| `is_active` | `BOOLEAN` | `DEFAULT TRUE` | Whether the employee is currently active |
+| `created_at` | `TIMESTAMPTZ` | `DEFAULT CURRENT_TIMESTAMP` | Record creation time |
+| `updated_at` | `TIMESTAMPTZ` | `DEFAULT CURRENT_TIMESTAMP` | Last modification (auto-updated by trigger) |
+
+**Unique constraint:** `(user_id, owner_id)` — an employee can only appear once per tenant  
+**Indexes:** `idx_employees_owner_id` (owner_id)
+
+---
+
+### Customer Service Tables
+
+#### `customers`
+
+Customers belonging to a business owner. Tenant-isolated via `owner_id`.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | `SERIAL` | **PK** | Auto-incrementing primary key |
+| `owner_id` | `INTEGER` | `NOT NULL`, `FK → users(id) ON DELETE CASCADE` | The business owner who owns this customer record |
+| `name` | `VARCHAR(255)` | `NOT NULL` | Customer's full name |
+| `email` | `VARCHAR(255)` | — | Contact email |
+| `phone` | `VARCHAR(50)` | — | Contact phone number |
+| `address` | `TEXT` | — | Full street address |
+| `eircode` | `VARCHAR(10)` | — | Irish postal code (Eircode) |
+| `company_name` | `VARCHAR(255)` | — | Company or trading name |
+| `is_active` | `BOOLEAN` | `DEFAULT TRUE` | Soft-delete flag |
+| `created_at` | `TIMESTAMPTZ` | `DEFAULT CURRENT_TIMESTAMP` | Record creation time |
+| `updated_at` | `TIMESTAMPTZ` | `DEFAULT CURRENT_TIMESTAMP` | Last modification (auto-updated by trigger) |
+
+**Indexes:** `idx_customers_owner_id` (owner_id), `idx_customers_email` (email)
+
+#### `customer_notes`
+
+Free-text notes attached to a customer, useful for CRM context (call logs, follow-ups, etc.).
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | `SERIAL` | **PK** | Auto-incrementing primary key |
+| `customer_id` | `INTEGER` | `NOT NULL`, `FK → customers(id) ON DELETE CASCADE` | The customer this note belongs to |
+| `created_by_id` | `INTEGER` | `NOT NULL`, `FK → users(id) ON DELETE CASCADE` | The user who wrote the note |
+| `content` | `TEXT` | `NOT NULL` | Note body |
+| `created_at` | `TIMESTAMPTZ` | `DEFAULT CURRENT_TIMESTAMP` | When the note was created |
+| `updated_at` | `TIMESTAMPTZ` | `DEFAULT CURRENT_TIMESTAMP` | Last modification (auto-updated by trigger) |
+
+**Indexes:** `idx_customer_notes_customer_id` (customer_id)
+
+---
+
+### Job Service Tables
+
+#### `jobs`
+
+Calendar events / appointments / work orders. The core scheduling entity.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | `SERIAL` | **PK** | Auto-incrementing primary key |
+| `title` | `VARCHAR(255)` | `NOT NULL` | Short job title |
+| `description` | `TEXT` | — | Detailed description of the work |
+| `customer_id` | `INTEGER` | `FK → customers(id) ON DELETE SET NULL` | Customer the job is for (nullable for internal tasks) |
+| `owner_id` | `INTEGER` | `NOT NULL`, `FK → users(id) ON DELETE CASCADE` | Business owner — tenant isolation |
+| `assigned_employee_id` | `INTEGER` | `FK → employees(id) ON DELETE SET NULL` | Employee assigned to carry out the job |
+| `created_by_id` | `INTEGER` | `NOT NULL`, `FK → users(id) ON DELETE CASCADE` | User who created the job |
+| `status` | `VARCHAR(50)` | `NOT NULL DEFAULT 'pending'`, `CHECK (… IN ('pending','scheduled','in_progress','completed','cancelled'))` | Current lifecycle state |
+| `priority` | `VARCHAR(50)` | `NOT NULL DEFAULT 'normal'`, `CHECK (… IN ('low','normal','high','urgent'))` | Priority level |
+| `start_time` | `TIMESTAMPTZ` | — | Scheduled start (null = unscheduled → appears in queue) |
+| `end_time` | `TIMESTAMPTZ` | — | Scheduled end |
+| `all_day` | `BOOLEAN` | `DEFAULT FALSE` | Whether this is an all-day event |
+| `location` | `TEXT` | — | Job site address |
+| `eircode` | `VARCHAR(10)` | — | Irish postal code for the job location |
+| `estimated_duration` | `INTEGER` | — | Estimated time in minutes |
+| `actual_duration` | `INTEGER` | — | Actual time taken in minutes (filled after completion) |
+| `notes` | `TEXT` | — | Internal notes about the job |
+| `created_at` | `TIMESTAMPTZ` | `DEFAULT CURRENT_TIMESTAMP` | Record creation time |
+| `updated_at` | `TIMESTAMPTZ` | `DEFAULT CURRENT_TIMESTAMP` | Last modification (auto-updated by trigger) |
+
+**Indexes:** `idx_jobs_owner_id`, `idx_jobs_customer_id`, `idx_jobs_assigned_employee_id`, `idx_jobs_status`, `idx_jobs_start_time`, `idx_jobs_date_range` (composite: `start_time, end_time`)
+
+#### `job_history`
+
+Audit trail — every field change on a job is recorded here for accountability.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | `SERIAL` | **PK** | Auto-incrementing primary key |
+| `job_id` | `INTEGER` | `NOT NULL`, `FK → jobs(id) ON DELETE CASCADE` | The job that was changed |
+| `changed_by_id` | `INTEGER` | `NOT NULL`, `FK → users(id) ON DELETE CASCADE` | The user who made the change |
+| `field_name` | `VARCHAR(100)` | `NOT NULL` | Which column was modified (e.g. `"status"`, `"assigned_employee_id"`) |
+| `old_value` | `TEXT` | — | Previous value (as text) |
+| `new_value` | `TEXT` | — | New value (as text) |
+| `created_at` | `TIMESTAMPTZ` | `DEFAULT CURRENT_TIMESTAMP` | When the change occurred |
+
+**Indexes:** `idx_job_history_job_id` (job_id)
+
+---
+
+### Auth Service Tables
+
+#### `refresh_tokens`
+
+Stores hashed refresh tokens for the JWT refresh flow. Each row represents one active session.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | `SERIAL` | **PK** | Auto-incrementing primary key |
+| `user_id` | `INTEGER` | `NOT NULL`, `FK → users(id) ON DELETE CASCADE` | The user this token belongs to |
+| `owner_id` | `INTEGER` | `NOT NULL` | Tenant context (denormalised for fast queries) |
+| `token_hash` | `VARCHAR(64)` | `NOT NULL UNIQUE` | SHA-256 hash of the refresh token (raw token is never stored) |
+| `device_info` | `VARCHAR(255)` | — | User-Agent or device identifier |
+| `ip_address` | `VARCHAR(45)` | — | IP address at time of issue (supports IPv6) |
+| `expires_at` | `TIMESTAMPTZ` | `NOT NULL` | When this refresh token expires |
+| `is_revoked` | `BOOLEAN` | `DEFAULT FALSE` | Set to `TRUE` on logout / revoke |
+| `created_at` | `TIMESTAMPTZ` | `DEFAULT CURRENT_TIMESTAMP` | When the token was issued |
+
+**Indexes:** `idx_refresh_tokens_user_id`, `idx_refresh_tokens_token_hash`, `idx_refresh_tokens_expires_at`
+
+#### `token_blacklist`
+
+Stores JTIs (JWT IDs) of access tokens that have been explicitly revoked before their natural expiry. Redis is the primary lookup; this table is the durable fallback.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | `SERIAL` | **PK** | Auto-incrementing primary key |
+| `jti` | `VARCHAR(36)` | `NOT NULL UNIQUE` | The JWT ID claim from the revoked access token |
+| `user_id` | `INTEGER` | `NOT NULL`, `FK → users(id) ON DELETE CASCADE` | The user whose token was revoked |
+| `expires_at` | `TIMESTAMPTZ` | `NOT NULL` | Original token expiry — rows can be pruned after this time |
+| `created_at` | `TIMESTAMPTZ` | `DEFAULT CURRENT_TIMESTAMP` | When the token was blacklisted |
+
+**Indexes:** `idx_token_blacklist_jti`, `idx_token_blacklist_expires_at`
+
+---
+
+### Database Objects & Triggers
+
+| Object | Type | Description |
+|--------|------|-------------|
+| `uuid-ossp` | Extension | Enables `uuid_generate_v4()` for UUID generation |
+| `update_updated_at_column()` | Function | Sets `updated_at = CURRENT_TIMESTAMP` on row update |
+| Trigger on `users` | Trigger | Auto-updates `updated_at` before every `UPDATE` |
+| Trigger on `employees` | Trigger | Auto-updates `updated_at` before every `UPDATE` |
+| Trigger on `customers` | Trigger | Auto-updates `updated_at` before every `UPDATE` |
+| Trigger on `customer_notes` | Trigger | Auto-updates `updated_at` before every `UPDATE` |
+| Trigger on `jobs` | Trigger | Auto-updates `updated_at` before every `UPDATE` |
+| `cleanup_expired_auth_tokens()` | Function | Deletes expired rows from `refresh_tokens` and `token_blacklist` — designed to be called periodically |
+
+### Seed Data
+
+The init script inserts demo data for immediate testing:
+
+| Record | Details |
+|--------|---------|
+| Owner user | `owner@demo.com` / `password123` — role `owner` |
+| Employee user | `employee@demo.com` / `password123` — role `employee`, linked to owner |
+| Employee profile | Department: "Operations", Position: "Technician" |
+| Demo customer | John Smith, `john.smith@example.com`, Smith & Co., Dublin (D02 XY45) |
+| Demo job #1 | "Kitchen Renovation Consultation" — scheduled 2 days ahead, 120 min |
+| Demo job #2 | "Follow-up Call" — pending, high priority, 30 min |
 
 ---
 
