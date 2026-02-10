@@ -23,9 +23,9 @@ class UserBase(BaseModel):
     Used as foundation for create/update/response schemas.
     """
     email: EmailStr
-    first_name: str = Field(..., min_length=1, max_length=100)
-    last_name: str = Field(..., min_length=1, max_length=100)
-    phone: Optional[str] = Field(None, max_length=20)
+    first_name: str = Field(..., min_length=1, max_length=255)
+    last_name: str = Field(..., min_length=1, max_length=255)
+    phone: Optional[str] = Field(None, max_length=50)
     role: UserRole = UserRole.EMPLOYEE
 
 
@@ -69,9 +69,9 @@ class UserUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     
     email: Optional[EmailStr] = None
-    first_name: Optional[str] = Field(None, min_length=1, max_length=100)
-    last_name: Optional[str] = Field(None, min_length=1, max_length=100)
-    phone: Optional[str] = Field(None, max_length=20)
+    first_name: Optional[str] = Field(None, min_length=1, max_length=255)
+    last_name: Optional[str] = Field(None, min_length=1, max_length=255)
+    phone: Optional[str] = Field(None, max_length=50)
     role: Optional[UserRole] = None
     is_active: Optional[bool] = None
 
@@ -109,11 +109,6 @@ class UserResponse(UserBase):
     owner_id: Optional[int] = None
     created_at: datetime
     updated_at: datetime
-    
-    @property
-    def full_name(self) -> str:
-        """Return user's full name."""
-        return f"{self.first_name} {self.last_name}"
 
 
 class EmployeeResponse(EmployeeBase):

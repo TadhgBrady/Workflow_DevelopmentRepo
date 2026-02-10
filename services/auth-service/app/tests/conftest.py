@@ -1,102 +1,135 @@
 """
 Test configuration and fixtures for Auth Service.
 
-Provides pytest fixtures for:
-- In-memory SQLite database sessions.
-- FastAPI ``TestClient`` wired to the test DB.
-- Pre-created access / refresh tokens and sample user data.
-
-All database fixtures use function scope so every test starts with
-a clean schema.
+Uses async SQLite (aiosqlite) for database tests and patches Redis
+to ensure tests run without external dependencies.
 """
 
-from datetime import datetime, timedelta
-from typing import Generator
+import sys
+from datetime import datetime
+from pathlib import Path
+from typing import AsyncGenerator
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import Session, sessionmaker
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.pool import StaticPool
 
-import sys
-from pathlib import Path
-
 # Ensure the shared module is importable
+# app/tests/ → app/ → auth-service/ → services/ → services/shared
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
 
-from common.database import Base, get_db
-from app.main import app
-from app.crud.auth import (
+from common.database import Base, get_async_db  # noqa: E402
+from app.main import app  # noqa: E402
+from app.crud.auth import (  # noqa: E402
     create_access_token,
     create_refresh_token,
-    hash_token,
     store_refresh_token,
 )
-from app.models.auth import RefreshToken
-
+from app.models.auth import RefreshToken  # noqa: E402
 
 # ---------------------------------------------------------------------------
-# In-memory SQLite engine
+# Async in-memory SQLite engine
 # ---------------------------------------------------------------------------
 
-SQLALCHEMY_DATABASE_URL: str = "sqlite:///:memory:"
+SQLALCHEMY_DATABASE_URL: str = "sqlite+aiosqlite:///:memory:"
 
-engine = create_engine(
+engine = create_async_engine(
     SQLALCHEMY_DATABASE_URL,
     connect_args={"check_same_thread": False},
     poolclass=StaticPool,
 )
 
-TestingSessionLocal = sessionmaker(
-    autocommit=False,
-    autoflush=False,
-    bind=engine,
+TestingAsyncSession = async_sessionmaker(
+    engine,
+    class_=AsyncSession,
+    expire_on_commit=False,
 )
+
+
+# ---------------------------------------------------------------------------
+# Auto-patch Redis for ALL tests (no real Redis needed)
+# ---------------------------------------------------------------------------
+
+@pytest.fixture(autouse=True)
+def _mock_redis():
+    """Patch ``get_redis`` so every Redis call raises immediately.
+
+    The auth CRUD code catches Redis exceptions and falls back to
+    the Postgres (SQLite in tests) blacklist table, so this is safe.
+    """
+    with patch(
+        "app.crud.auth.get_redis",
+        new_callable=AsyncMock,
+        side_effect=Exception("Redis unavailable in tests"),
+    ):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _mock_httpx_client():
+    """Patch the module-level ``_http_client`` in routes to avoid
+    real network calls (auth → user-db-access-service).
+
+    Returns a 200 with minimal user data for any GET/POST attempt.
+    """
+    mock_response = MagicMock(spec=httpx.Response)
+    mock_response.status_code = 200
+    mock_response.json.return_value = {
+        "authenticated": True,
+        "user_id": 1,
+        "email": "owner@demo.com",
+        "role": "owner",
+        "owner_id": 1,
+        "id": 1,
+    }
+    mock_client = AsyncMock(spec=httpx.AsyncClient)
+    mock_client.get.return_value = mock_response
+    mock_client.post.return_value = mock_response
+
+    with patch("app.api.routes._http_client", mock_client):
+        yield
 
 
 # ---------------------------------------------------------------------------
 # Database session
 # ---------------------------------------------------------------------------
 
-@pytest.fixture(scope="function")
-def db_session() -> Generator[Session, None, None]:
-    """
-    Create a fresh database session for each test.
+@pytest.fixture()
+async def db_session() -> AsyncGenerator[AsyncSession, None]:
+    """Yield a fresh async database session with a clean schema."""
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
 
-    Creates all tables before the test and tears them down after.
-
-    Yields:
-        Session: SQLAlchemy test database session.
-    """
-    Base.metadata.create_all(bind=engine)
-    session = TestingSessionLocal()
-    try:
+    async with TestingAsyncSession() as session:
         yield session
-    finally:
-        session.close()
-        Base.metadata.drop_all(bind=engine)
+
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
 
 
 # ---------------------------------------------------------------------------
-# FastAPI TestClient
+# HTTP client
 # ---------------------------------------------------------------------------
 
-@pytest.fixture(scope="function")
-def client(db_session: Session) -> Generator[TestClient, None, None]:
-    """
-    FastAPI ``TestClient`` with the DB dependency overridden.
-
-    Yields:
-        TestClient: Configured test client.
-    """
-
-    def _override_get_db() -> Generator[Session, None, None]:
+@pytest.fixture()
+async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
+    """Yield an ``AsyncClient`` backed by the in-memory test database."""
+    async def _override_get_async_db() -> AsyncGenerator[AsyncSession, None]:
         yield db_session
 
-    app.dependency_overrides[get_db] = _override_get_db
-    with TestClient(app) as c:
-        yield c
+    app.dependency_overrides[get_async_db] = _override_get_async_db
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        yield ac
+
     app.dependency_overrides.clear()
 
 
@@ -106,12 +139,7 @@ def client(db_session: Session) -> Generator[TestClient, None, None]:
 
 @pytest.fixture()
 def sample_user() -> dict:
-    """
-    Minimal user dictionary matching the fields returned by user-db-access-service.
-
-    Returns:
-        dict: ``id``, ``email``, ``role``, ``owner_id``.
-    """
+    """Sample owner user data."""
     return {
         "id": 1,
         "email": "owner@demo.com",
@@ -122,12 +150,7 @@ def sample_user() -> dict:
 
 @pytest.fixture()
 def sample_employee() -> dict:
-    """
-    Employee-level sample user for role-restricted tests.
-
-    Returns:
-        dict: ``id``, ``email``, ``role``, ``owner_id``.
-    """
+    """Sample employee user data."""
     return {
         "id": 2,
         "email": "employee@demo.com",
@@ -142,12 +165,7 @@ def sample_employee() -> dict:
 
 @pytest.fixture()
 def access_token_for_owner(sample_user: dict) -> tuple[str, str, datetime]:
-    """
-    Pre-created JWT access token for the sample owner user.
-
-    Returns:
-        Tuple of (jwt_string, jti, expiry_datetime).
-    """
+    """Create a valid access token for the sample owner."""
     return create_access_token(
         user_id=sample_user["id"],
         email=sample_user["email"],
@@ -158,12 +176,7 @@ def access_token_for_owner(sample_user: dict) -> tuple[str, str, datetime]:
 
 @pytest.fixture()
 def access_token_for_employee(sample_employee: dict) -> tuple[str, str, datetime]:
-    """
-    Pre-created JWT access token for the sample employee user.
-
-    Returns:
-        Tuple of (jwt_string, jti, expiry_datetime).
-    """
+    """Create a valid access token for the sample employee."""
     return create_access_token(
         user_id=sample_employee["id"],
         email=sample_employee["email"],
@@ -173,18 +186,13 @@ def access_token_for_employee(sample_employee: dict) -> tuple[str, str, datetime
 
 
 @pytest.fixture()
-def stored_refresh_token(
-    db_session: Session,
+async def stored_refresh_token(
+    db_session: AsyncSession,
     sample_user: dict,
 ) -> tuple[str, RefreshToken]:
-    """
-    A refresh token that has been stored in the test database.
-
-    Returns:
-        Tuple of (raw_token_string, RefreshToken ORM row).
-    """
+    """Store a refresh token in the DB and return (raw_token, db_row)."""
     raw: str = create_refresh_token()
-    row: RefreshToken = store_refresh_token(
+    row: RefreshToken = await store_refresh_token(
         db=db_session,
         user_id=sample_user["id"],
         owner_id=sample_user["owner_id"],

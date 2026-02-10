@@ -40,9 +40,7 @@ class User(Base):
         id: Primary key
         email: Unique email address
         hashed_password: Bcrypt hashed password
-        first_name: User's first name
-        last_name: User's last name
-        phone: Optional phone number
+        full_name: User's full name
         role: User's permission role
         is_active: Whether the user can log in
         owner_id: If employee, reference to owner user
@@ -54,9 +52,9 @@ class User(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
-    first_name: Mapped[str] = mapped_column(String(100), nullable=False)
-    last_name: Mapped[str] = mapped_column(String(100), nullable=False)
-    phone: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    first_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    last_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    phone: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     role: Mapped[UserRole] = mapped_column(
         SQLEnum(UserRole), 
         default=UserRole.EMPLOYEE, 
@@ -95,11 +93,6 @@ class User(Base):
     
     def __repr__(self) -> str:
         return f"<User(id={self.id}, email='{self.email}', role={self.role})>"
-    
-    @property
-    def full_name(self) -> str:
-        """Return user's full name."""
-        return f"{self.first_name} {self.last_name}"
 
 
 class Employee(Base):

@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Query, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 # ── Template engine ──────────────────────────────────────────────────────────
@@ -171,6 +171,57 @@ async def calendar_page(
     return templates.TemplateResponse("pages/calendar.html", context)
 
 
+@router.get("/calendar/prev")
+async def calendar_prev(
+    year: int = Query(...),
+    month: int = Query(...),
+) -> RedirectResponse:
+    """Navigate to the previous month.
+
+    Computes the previous month from the supplied *year*/*month* and
+    issues a 302 redirect to the path-based calendar route.
+
+    Args:
+        year:  Current year displayed.
+        month: Current month displayed.
+
+    Returns:
+        Redirect to ``/calendar/{prev_year}/{prev_month}``.
+    """
+    first_of_month = date(year, month, 1)
+    prev_month_date = first_of_month - timedelta(days=1)
+    return RedirectResponse(
+        url=f"/calendar/{prev_month_date.year}/{prev_month_date.month}",
+        status_code=302,
+    )
+
+
+@router.get("/calendar/next")
+async def calendar_next(
+    year: int = Query(...),
+    month: int = Query(...),
+) -> RedirectResponse:
+    """Navigate to the next month.
+
+    Computes the next month from the supplied *year*/*month* and
+    issues a 302 redirect to the path-based calendar route.
+
+    Args:
+        year:  Current year displayed.
+        month: Current month displayed.
+
+    Returns:
+        Redirect to ``/calendar/{next_year}/{next_month}``.
+    """
+    # Jump forward 32 days to land in the next month, then snap to the 1st.
+    next_month_date = date(year, month, 1) + timedelta(days=32)
+    next_month_date = date(next_month_date.year, next_month_date.month, 1)
+    return RedirectResponse(
+        url=f"/calendar/{next_month_date.year}/{next_month_date.month}",
+        status_code=302,
+    )
+
+
 @router.get("/calendar/grid", response_class=HTMLResponse)
 async def calendar_grid(
     request: Request,
@@ -286,3 +337,33 @@ async def job_modal(
             "is_edit": job_id is not None,
         },
     )
+
+
+# ── Catch-all path-based month route (MUST be last) ─────────────────────────
+# Registered after all specific two-segment routes (``/calendar/day/…``,
+# ``/calendar/job-queue``, ``/calendar/job-modal``) so that FastAPI
+# doesn't attempt to coerce e.g. "day" into ``year: int``.
+
+@router.get("/calendar/{year}/{month}", response_class=HTMLResponse)
+async def calendar_by_month(
+    request: Request,
+    year: int,
+    month: int,
+) -> HTMLResponse:
+    """Render the calendar page for a specific year / month.
+
+    This path-based variant (``/calendar/2024/6``) complements the
+    query-param variant (``/calendar?year=2024&month=6``) and provides
+    cleaner URLs for direct linking and browser history entries.
+
+    Args:
+        request: Incoming HTTP request.
+        year:    Calendar year to display.
+        month:   Calendar month (1–12) to display.
+
+    Returns:
+        Rendered ``pages/calendar.html`` template.
+    """
+    context = _month_context(year, month)
+    context.update({"request": request, "title": "Calendar"})
+    return templates.TemplateResponse("pages/calendar.html", context)

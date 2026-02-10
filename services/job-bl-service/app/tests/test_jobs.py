@@ -301,7 +301,14 @@ class TestJobQueue:
     def test_queue_returns_unscheduled(
         self, mock_get: AsyncMock, owner_client: TestClient,
     ) -> None:
-        mock_get.return_value = [{"id": 3, "title": "Pending Job"}]
+        now = datetime.utcnow().isoformat()
+        mock_get.return_value = [
+            {
+                "id": 3, "title": "Pending Job", "customer_id": 10,
+                "owner_id": 1, "status": "pending", "priority": "normal",
+                "created_at": now, "updated_at": now,
+            }
+        ]
         response = owner_client.get("/api/v1/jobs/queue")
         assert response.status_code == 200
         assert response.json()["total"] == 1
@@ -441,12 +448,17 @@ class TestRoleBasedAccessControl:
         Allows field workers to update job status, notes, and
         completion details for their assigned work.
         """
+        now = datetime.utcnow().isoformat()
         job_assigned_to_employee = {
             "id": 1,
             "title": "Fix Sink",
             "owner_id": 1,
-            "assigned_to": 5,  # Employee's user_id
+            "assigned_to": 5,
             "status": "in_progress",
+            "customer_id": 10,
+            "priority": "normal",
+            "created_at": now,
+            "updated_at": now,
         }
         mock_get.return_value = job_assigned_to_employee
         mock_update.return_value = {**job_assigned_to_employee, "notes": "Updated"}

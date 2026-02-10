@@ -1,68 +1,100 @@
 """
 Test configuration and fixtures for Customer Service.
-"""
 
-import pytest
-from typing import Generator
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker, Session
-from sqlalchemy.pool import StaticPool
+Uses async SQLite (aiosqlite) to accurately reflect the production
+async database layer.  Each test function receives a freshly created
+schema so tests remain fully isolated.
+"""
 
 import sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
+from typing import AsyncGenerator
 
-from common.database import Base, get_db
-from app.main import app
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.pool import StaticPool
 
+# Ensure the shared module is importable
+# tests/ → customer-db-access-service/ → services/ → services/shared
+sys.path.insert(0, str(Path(__file__).parent.parent.parent / "shared"))
 
-SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"
+from common.database import Base, get_async_db  # noqa: E402
+from app.main import app  # noqa: E402
 
-engine = create_engine(
+# ---------------------------------------------------------------------------
+# Async in-memory SQLite engine
+# ---------------------------------------------------------------------------
+
+SQLALCHEMY_DATABASE_URL: str = "sqlite+aiosqlite:///:memory:"
+
+engine = create_async_engine(
     SQLALCHEMY_DATABASE_URL,
     connect_args={"check_same_thread": False},
     poolclass=StaticPool,
 )
 
-TestingSessionLocal = sessionmaker(
-    autocommit=False, 
-    autoflush=False, 
-    bind=engine
+TestingAsyncSession = async_sessionmaker(
+    engine,
+    class_=AsyncSession,
+    expire_on_commit=False,
 )
 
 
-@pytest.fixture(scope="function")
-def db_session() -> Generator[Session, None, None]:
-    """Create a fresh database session for each test."""
-    Base.metadata.create_all(bind=engine)
-    
-    session = TestingSessionLocal()
-    try:
+# ---------------------------------------------------------------------------
+# Database session fixture
+# ---------------------------------------------------------------------------
+
+@pytest.fixture()
+async def db_session() -> AsyncGenerator[AsyncSession, None]:
+    """Yield a fresh async database session with a clean schema.
+
+    Tables are created before yielding and dropped after the test
+    completes, ensuring full isolation between tests.
+    """
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    async with TestingAsyncSession() as session:
         yield session
-    finally:
-        session.close()
-        Base.metadata.drop_all(bind=engine)
+
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
 
 
-@pytest.fixture(scope="function")
-def client(db_session: Session) -> Generator[TestClient, None, None]:
-    """Create a test client with database dependency override."""
-    def override_get_db() -> Generator[Session, None, None]:
-        try:
-            yield db_session
-        finally:
-            pass
-    
-    app.dependency_overrides[get_db] = override_get_db
-    
-    with TestClient(app) as test_client:
-        yield test_client
-    
+# ---------------------------------------------------------------------------
+# HTTP client fixture
+# ---------------------------------------------------------------------------
+
+@pytest.fixture()
+async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
+    """Yield an ``AsyncClient`` backed by the in-memory test database.
+
+    Overrides the production ``get_async_db`` dependency so that all
+    requests use the test session.  ``ASGITransport`` does **not**
+    trigger lifespan events, so no real PostgreSQL connection is made.
+    """
+    async def _override_get_async_db() -> AsyncGenerator[AsyncSession, None]:
+        yield db_session
+
+    app.dependency_overrides[get_async_db] = _override_get_async_db
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        yield ac
+
     app.dependency_overrides.clear()
 
 
-@pytest.fixture
+# ---------------------------------------------------------------------------
+# Sample data fixtures
+# ---------------------------------------------------------------------------
+
+@pytest.fixture()
 def sample_customer_data() -> dict:
     """Provide sample customer creation data."""
     return {
@@ -76,7 +108,7 @@ def sample_customer_data() -> dict:
     }
 
 
-@pytest.fixture
+@pytest.fixture()
 def sample_note_data() -> dict:
     """Provide sample note creation data."""
     return {

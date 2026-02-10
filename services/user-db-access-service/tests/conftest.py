@@ -1,135 +1,117 @@
 """
 Test configuration and fixtures for User Service.
 
-Provides pytest fixtures for database setup, test client,
-and common test utilities.
+Uses async SQLite (aiosqlite) to accurately reflect the production
+async database layer.  Each test gets a freshly created schema.
 """
-
-import pytest
-from typing import Generator
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker, Session
-from sqlalchemy.pool import StaticPool
 
 import sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
+from typing import AsyncGenerator
 
-from common.database import Base, get_db
-from app.main import app
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.pool import StaticPool
 
+# Ensure the shared module is importable
+# tests/ → user-db-access-service/ → services/ → services/shared
+sys.path.insert(0, str(Path(__file__).parent.parent.parent / "shared"))
 
-# Create in-memory SQLite database for testing
-SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"
+from common.database import Base, get_async_db  # noqa: E402
+from app.main import app  # noqa: E402
 
-engine = create_engine(
+# ---------------------------------------------------------------------------
+# Async in-memory SQLite engine
+# ---------------------------------------------------------------------------
+
+SQLALCHEMY_DATABASE_URL: str = "sqlite+aiosqlite:///:memory:"
+
+engine = create_async_engine(
     SQLALCHEMY_DATABASE_URL,
     connect_args={"check_same_thread": False},
     poolclass=StaticPool,
 )
 
-TestingSessionLocal = sessionmaker(
-    autocommit=False, 
-    autoflush=False, 
-    bind=engine
+TestingAsyncSession = async_sessionmaker(
+    engine,
+    class_=AsyncSession,
+    expire_on_commit=False,
 )
 
 
-@pytest.fixture(scope="function")
-def db_session() -> Generator[Session, None, None]:
-    """
-    Create a fresh database session for each test.
-    
-    Creates all tables before the test and drops them after.
-    
-    Yields:
-        Session: SQLAlchemy test database session
-    """
-    # Create tables
-    Base.metadata.create_all(bind=engine)
-    
-    session = TestingSessionLocal()
-    try:
+# ---------------------------------------------------------------------------
+# Fixtures
+# ---------------------------------------------------------------------------
+
+@pytest.fixture()
+async def db_session() -> AsyncGenerator[AsyncSession, None]:
+    """Yield a fresh async database session with a clean schema."""
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    async with TestingAsyncSession() as session:
         yield session
-    finally:
-        session.close()
-        # Drop all tables after test
-        Base.metadata.drop_all(bind=engine)
+
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
 
 
-@pytest.fixture(scope="function")
-def client(db_session: Session) -> Generator[TestClient, None, None]:
-    """
-    Create a test client with database dependency override.
-    
-    Args:
-        db_session: Test database session fixture
-        
-    Yields:
-        TestClient: FastAPI test client
-    """
-    def override_get_db() -> Generator[Session, None, None]:
-        try:
-            yield db_session
-        finally:
-            pass
-    
-    app.dependency_overrides[get_db] = override_get_db
-    
-    with TestClient(app) as test_client:
-        yield test_client
-    
+@pytest.fixture()
+async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
+    """Yield an ``AsyncClient`` backed by the in-memory test database."""
+    async def _override_get_async_db() -> AsyncGenerator[AsyncSession, None]:
+        yield db_session
+
+    app.dependency_overrides[get_async_db] = _override_get_async_db
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        yield ac
+
     app.dependency_overrides.clear()
 
 
-@pytest.fixture
+# ---------------------------------------------------------------------------
+# Sample data
+# ---------------------------------------------------------------------------
+
+@pytest.fixture()
 def sample_user_data() -> dict:
-    """
-    Provide sample user creation data.
-    
-    Returns:
-        dict: Valid user creation payload
-    """
+    """Provide sample user creation data."""
     return {
         "email": "test@example.com",
         "password": "testpassword123",
         "first_name": "Test",
         "last_name": "User",
         "phone": "1234567890",
-        "role": "employee"
+        "role": "employee",
     }
 
 
-@pytest.fixture
+@pytest.fixture()
 def sample_owner_data() -> dict:
-    """
-    Provide sample owner user creation data.
-    
-    Returns:
-        dict: Valid owner creation payload
-    """
+    """Provide sample owner creation data."""
     return {
         "email": "owner@example.com",
         "password": "ownerpassword123",
         "first_name": "Owner",
         "last_name": "User",
         "phone": "0987654321",
-        "role": "owner"
+        "role": "owner",
     }
 
 
-@pytest.fixture
+@pytest.fixture()
 def sample_employee_data() -> dict:
-    """
-    Provide sample employee details data.
-    
-    Returns:
-        dict: Valid employee creation payload (without user_id)
-    """
+    """Provide sample employee details data."""
     return {
         "position": "Plumber",
         "hourly_rate": 25.50,
         "skills": "plumbing,heating,gas",
-        "notes": "Certified gas engineer"
+        "notes": "Certified gas engineer",
     }

@@ -155,7 +155,9 @@ async def get_user_by_id(
 
     employee = await get_employee_by_user_id(db, user_id)
 
-    response = UserWithEmployeeResponse.model_validate(user)
+    # Build from base response to avoid lazy-loading relationships
+    base = UserResponse.model_validate(user)
+    response = UserWithEmployeeResponse(**base.model_dump())
     if employee:
         response.employee_details = EmployeeResponse.model_validate(employee)
 

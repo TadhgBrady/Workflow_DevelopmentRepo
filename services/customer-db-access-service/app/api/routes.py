@@ -142,13 +142,15 @@ async def get_customer_by_id(
             detail="Customer not found",
         )
 
-    response = CustomerWithNotesResponse.model_validate(customer)
+    # Build from base response to avoid lazy-loading the notes relationship
+    base = CustomerResponse.model_validate(customer)
+    notes_list: list[CustomerNoteResponse] = []
 
     if include_notes:
         notes, _ = await get_customer_notes(db, customer_id)
-        response.notes = [CustomerNoteResponse.model_validate(n) for n in notes]
+        notes_list = [CustomerNoteResponse.model_validate(n) for n in notes]
 
-    return response
+    return CustomerWithNotesResponse(**base.model_dump(), notes=notes_list)
 
 
 @router.put("/customers/{customer_id}", response_model=CustomerResponse)

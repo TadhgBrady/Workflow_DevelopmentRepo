@@ -1,7 +1,7 @@
 # Workflow Platform — Microservices Application
 
 A **multi-tenant workflow and calendar management platform** built with a layered microservices architecture.  
-The system features **11 Docker services** (NGINX gateway, 3 DB-access services, 3 business-logic services, an auth service, a frontend, PostgreSQL, and Redis), **177 automated tests**, and industry-standard security through an NGINX reverse-proxy gateway.
+The system features **11 Docker services** (NGINX gateway, 3 DB-access services, 3 business-logic services, an auth service, a frontend, PostgreSQL, and Redis), **243 automated tests**, and industry-standard security through an NGINX reverse-proxy gateway.
 
 | Frontend Stack | Backend Stack | Infrastructure |
 |---|---|---|
@@ -357,6 +357,86 @@ Async Redis 7-alpine instance providing sub-millisecond caching across the platf
 
 ---
 
+## Data Storage & Database Access Layer
+
+### What's Stored in the Database
+
+The platform stores all core business data in a single PostgreSQL database with **8 interconnected tables**:
+
+**People & Accounts**
+- **User accounts** — Login credentials, names, roles (owner/admin/employee), and which business they belong to
+- **Employee profiles** — Extended details like job title, department, phone number, and hire date for staff members
+
+**Customers & Communication**
+- **Customer records** — Contact details (name, email, phone, address), company name, and location
+- **Customer notes** — Record of interactions, follow-ups, call logs, and important information about each customer
+
+**Work & Scheduling**
+- **Jobs** — Individual work items or appointments with scheduling details, status, priority, assigned employee, and estimated/actual duration
+- **Job history** — Complete audit trail showing every change made to a job (who changed what and when)
+
+**Security & Sessions**
+- **Refresh tokens** — Secure session management for logged-in users (allows staying logged in across browser restarts)
+- **Token blacklist** — Revoked access tokens to immediately block logged-out or compromised sessions
+
+### Database Access Services — What Each One Does
+
+The three DB-access services act as **data gatekeepers** — they're the only services allowed to read or write to the database. They provide simple, focused operations without any business rules or security checks (those happen in the Business Logic layer above them).
+
+**User DB Access Service (Port 8001)**
+
+*Manages:* Users and employees
+
+*Responsibilities:*
+- Create, read, update, and deactivate user accounts
+- Store and retrieve employee profiles (job title, department, contact info)
+- Link employees to their business owner
+- Handle password checks during login (compares provided password with stored hash)
+
+*Why it's separate:* User data is central to the entire system — jobs, customers, and notes all link back to users. Keeping user operations in one service prevents data conflicts and makes it easier to add features like password resets or account management later.
+
+**Customer DB Access Service (Port 8002)**
+
+*Manages:* Customers and customer notes
+
+*Responsibilities:*
+- Create, read, update, and deactivate customer records
+- Search customers by name, email, phone, or company
+- Store notes attached to customers (call logs, preferences, follow-ups)
+- Update and delete notes
+
+*Why it's separate:* Customer data is high-volume and changes frequently (addresses update, contact details change, notes get added daily). Isolating customer operations means this service can be scaled independently if the business grows and has thousands of customers.
+
+**Job DB Access Service (Port 8003)**
+
+*Manages:* Jobs and job history
+
+*Responsibilities:*
+- Create, read, update, and delete jobs (appointments, work orders, tasks)
+- Filter jobs by date, status, assigned employee, or customer
+- Retrieve the job queue (unscheduled jobs waiting to be booked)
+- Build calendar views showing all jobs in a date range
+- Record change history every time a job is modified (audit trail)
+
+*Why it's separate:* Jobs are the heart of the workflow platform — they drive the calendar, scheduling, and daily operations. Separating job data access allows complex queries (calendar views, conflict detection, history tracking) to be optimized without affecting other services. If scheduling becomes slow, only this service needs performance tuning.
+
+### How They Work Together
+
+When you view a job in the application:
+1. The **Job BL Service** receives your request and fetches the job from **Job DB Access**
+2. It sees the job has a `customer_id` and an `assigned_employee_id`
+3. It makes additional calls to **Customer DB Access** to get the customer's name
+4. It calls **User DB Access** to get the employee's name
+5. It combines everything and sends back a "rich" job object with all the related information filled in
+
+This separation means:
+- Each service has a clear, single responsibility
+- Database changes only affect one service at a time
+- Services can be scaled independently based on load
+- Testing is simpler because each piece is isolated
+
+---
+
 ## Database Schema
 
 PostgreSQL 15-alpine with **8 tables**, automatic triggers, and demo seed data.  
@@ -653,7 +733,7 @@ Each service has its own `requirements.txt`. The shared library at `services/sha
 
 ## Running Tests
 
-The project contains **177 test functions** across **10 test files** using pytest.
+The project contains **243 test functions** across **10 test files** using pytest.
 
 ```bash
 # Run tests for a specific service
@@ -671,27 +751,27 @@ for dir in services/*/; do
 done
 ```
 
-### Test Breakdown
+###  Unit Test Breakdown
 
 | Service | Test File | Tests |
 |---------|-----------|:-----:|
-| auth-service | `app/tests/test_auth.py` | 29 |
-| user-db-access-service | `tests/test_user.py` | 17 |
-| job-db-access-service | `tests/test_job.py` | 18 |
-| customer-db-access-service | `tests/test_customer.py` | 16 |
-| job-bl-service | `app/tests/test_jobs.py` | 11 |
+| auth-service | `app/tests/test_auth.py` | 40 |
+| user-db-access-service | `tests/test_user.py` | 33 |
+| job-db-access-service | `tests/test_job.py` | 31 |
+| customer-db-access-service | `tests/test_customer.py` | 30 |
+| job-bl-service | `app/tests/test_jobs.py` | 22 |
 | user-bl-service | `app/tests/test_users.py` | 14 |
 | customer-bl-service | `app/tests/test_customers.py` | 12 |
 | frontend | `app/tests/test_calendar.py` | 14 |
-| frontend | `app/tests/test_customers.py` | 40 |
+| frontend | `app/tests/test_customers.py` | 41 |
 | frontend | `app/tests/test_api_proxy.py` | 6 |
-| | **Total** | **177** |
+| | **Total** | **243** |
 
 ---
 
-### Testing Methodology
+### Unit Testing Methodology
 
-All **177 tests** were reviewed against the actual source code to make sure every test checks something the application genuinely does — no tests for features that don't exist. Any tests that didn't match reality were removed or corrected.
+All **243 tests** were reviewed against the actual source code to make sure every test checks something the application genuinely does — no tests for features that don't exist. Any tests that didn't match reality were removed or corrected.
 
 #### How the Tests Are Organised
 
@@ -736,7 +816,7 @@ What's tested:
 - JavaScript files are served and contain the expected functions
 - Navigation works — the navbar has the right links, and the root URL redirects to the calendar
 
-#### What's Not Tested
+#### What's Not Tested In Unit Testing
 
 | Area | Why |
 |------|-----|
@@ -950,7 +1030,7 @@ Service URLs are resolved automatically via Docker Compose DNS (service names). 
 | NGINX | 1.25-alpine | Reverse proxy, rate limiting, security headers |
 | PostgreSQL | 15-alpine | Relational database with triggers and audit trails |
 | Redis | 7-alpine | In-memory cache — token blacklist, response caching (128 MB, LRU, AOF) |
-| pytest | latest | Testing framework (177 unit tests) |
+| pytest | latest | Testing framework (243 unit tests) |
 
 ---
 

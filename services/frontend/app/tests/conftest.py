@@ -8,14 +8,23 @@ import sys
 import os
 from datetime import datetime, date
 from typing import Generator
+from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx import AsyncClient, ASGITransport
 
-# Add parent directory to path for imports
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# Add the frontend service root (parent of app/) to sys.path
+# so that "from app.main import app" resolves correctly.
+_frontend_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, _frontend_root)
+
+# Add the shared library to sys.path so ``common.*`` imports resolve
+# locally (in Docker this is handled by PYTHONPATH).
+_services_root = os.path.dirname(_frontend_root)
+sys.path.insert(0, os.path.join(_services_root, "shared"))
 
 
 @pytest.fixture
@@ -175,12 +184,29 @@ def calendar_data() -> dict:
 def app() -> FastAPI:
     """
     Create a FastAPI test application instance.
-    
+
+    The ``_http_client`` used by the API-proxy routes is replaced with
+    a mock that immediately raises ``httpx.ConnectError`` so tests
+    never attempt real network calls to backend services.
+
     Returns:
         FastAPI: Test application instance
     """
-    from main import app as main_app
-    return main_app
+    from app.main import app as main_app
+    from app.routes import api_proxy
+
+    # Build a mock that mimics httpx.AsyncClient.request() but raises
+    # ConnectError instantly — same behaviour as a refused connection.
+    mock_client = AsyncMock(spec=httpx.AsyncClient)
+    mock_client.request.side_effect = httpx.ConnectError(
+        "Backend service unavailable (mocked for tests)"
+    )
+
+    # Patch the module-level client so proxy_request() picks it up.
+    original_client = api_proxy._http_client
+    api_proxy._http_client = mock_client
+    yield main_app
+    api_proxy._http_client = original_client
 
 
 @pytest.fixture

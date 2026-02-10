@@ -156,13 +156,15 @@ async def get_job_by_id(
             detail="Job not found",
         )
 
-    response = JobWithHistoryResponse.model_validate(job)
+    # Build from base response to avoid lazy-loading the history relationship
+    base = JobResponse.model_validate(job)
+    history_list: list[JobHistoryResponse] = []
 
     if include_history:
         history = await get_job_history(db, job_id)
-        response.history = [JobHistoryResponse.model_validate(h) for h in history]
+        history_list = [JobHistoryResponse.model_validate(h) for h in history]
 
-    return response
+    return JobWithHistoryResponse(**base.model_dump(), history=history_list)
 
 
 @router.put("/jobs/{job_id}", response_model=JobResponse)
