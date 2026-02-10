@@ -95,7 +95,6 @@ class TestCustomerNoteCRUD:
         assert note.id is not None
         assert note.customer_id == customer.id
         assert note.content == sample_note_data["content"]
-        assert note.is_pinned == sample_note_data["is_pinned"]
     
     def test_get_customer_notes(self, db_session: Session, sample_customer_data: dict, sample_note_data: dict):
         """Should retrieve notes for a customer."""
@@ -107,7 +106,6 @@ class TestCustomerNoteCRUD:
             note_data = CustomerNoteCreate(
                 customer_id=customer.id,
                 content=f"Note {i}",
-                is_pinned=(i == 0),
                 created_by_id=1
             )
             create_note(db_session, note_data)
@@ -116,8 +114,6 @@ class TestCustomerNoteCRUD:
         
         assert total == 3
         assert len(notes) == 3
-        # Pinned note should be first
-        assert notes[0].is_pinned is True
 
 
 class TestCustomerAPI:
@@ -220,7 +216,7 @@ class TestCustomerNoteAPI:
         
         # Create note
         note_data = {**sample_note_data, "customer_id": customer_id}
-        response = client.post(f"/api/v1/customers/{customer_id}/notes", json=note_data)
+        response = client.post("/api/v1/customer-notes/", json=note_data)
         
         assert response.status_code == 201
         data = response.json()
@@ -239,10 +235,10 @@ class TestCustomerNoteAPI:
         customer_id = customer_response.json()["id"]
         
         note_data = {**sample_note_data, "customer_id": customer_id}
-        client.post(f"/api/v1/customers/{customer_id}/notes", json=note_data)
+        client.post("/api/v1/customer-notes/", json=note_data)
         
         # List notes
-        response = client.get(f"/api/v1/customers/{customer_id}/notes")
+        response = client.get(f"/api/v1/customer-notes/{customer_id}")
         
         assert response.status_code == 200
         data = response.json()

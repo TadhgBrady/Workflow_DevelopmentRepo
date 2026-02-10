@@ -275,7 +275,7 @@ Pure CRUD for jobs, calendar queries, and audit history — **no authentication,
 
 ### 9. Frontend Service (Port 8000)
 
-Server-side rendered UI with HTMX for partial page updates.
+Server-side rendered UI with HTMX for partial page updates and a client-side JWT authentication flow.
 
 | Component | Technology |
 |-----------|-----------|
@@ -283,23 +283,48 @@ Server-side rendered UI with HTMX for partial page updates.
 | Interactivity | HTMX (`hx-get`, `hx-post`, `hx-swap`) for zero-JS AJAX |
 | Reactivity | Alpine.js for modals, dropdowns, form state |
 | Styling | Tailwind CSS via CDN |
-| API proxy | All `/api/*` requests forwarded to BL services |
+| API proxy | All `/api/*` requests forwarded to BL services (single-origin reverse-proxy) |
+| Authentication | Client-side JWT — `localStorage` tokens, `authFetch()` wrapper, HTMX header injection |
 
-**Pages:**
+**Client-Side Auth Flow:**
+
+Authentication is handled entirely in the browser — no server-side sessions.
+
+1. User submits credentials on `/login` → `POST /api/auth/login`
+2. On success the response contains `access_token` + `refresh_token` which are stored in `localStorage` (along with `user_id`, `owner_id`, `user_role`)
+3. Every `fetch()` call uses the `authFetch()` wrapper in `base.html` which injects the `Authorization: Bearer` header automatically
+4. Every HTMX request also receives the Bearer header via an `htmx:configRequest` listener
+5. On a 401 response, `authFetch()` silently attempts a token refresh (`POST /api/auth/refresh`); if that also fails, the user is redirected to `/login`
+6. Logout clears `localStorage` and redirects to `/login`
+
+**Page Routes:**
 
 | Route | Description |
 |-------|-------------|
-| `/` | Calendar page (main view) |
-| `/calendar` | Calendar with grid partial |
-| `/calendar/grid` | HTMX partial — calendar grid |
-| `/calendar/day/{date}` | HTMX partial — day detail |
-| `/calendar/queue` | HTMX partial — job queue panel |
-| `/calendar/job-form` | HTMX partial — job create/edit modal |
+| `/` | Redirect → `/calendar` |
+| `/login` | Standalone sign-in page (no navbar) — accepts `?next=` param |
+| `/logout` | Clears session (client-side) → redirect to `/login` |
+| `/calendar` | Calendar month-view (main page) |
+| `/calendar/grid` | HTMX partial — calendar grid (optional `?year=&month=` — defaults to current month) |
+| `/calendar/day/{date}` | HTMX partial — day detail panel |
+| `/calendar/job-queue` | HTMX partial — unscheduled job sidebar |
+| `/calendar/job-modal` | HTMX partial — job create/edit modal (`?date=` and `?job_id=`) |
+| `/employees` | Employee list page |
+| `/customers` | Customer list page |
+| `/customers/create-modal` | HTMX partial — create customer modal |
+| `/customers/{id}/edit-modal` | HTMX partial — edit customer modal |
+| `/customers/{id}/detail` | HTMX partial — customer detail side-panel |
+| `/customers/{id}/delete-confirm` | HTMX partial — delete confirmation dialog |
 
----
+**API Proxy Routes** (mounted at `/api`):
 
-### 10. Redis Cache (Port 6379) — Internal Only
-
+| Frontend Path | Target Service | Methods |
+|---------------|----------------|---------|
+| `/api/auth/{path}` | auth-service:8005 | POST |
+| `/api/users/{path}` | user-bl-service:8004 | GET, POST, PUT, DELETE |
+| `/api/employees/{path}` | user-bl-service:8004 | GET, POST, PUT, DELETE |
+| `/api/customers/{path}` | customer-bl-service:8007 | GET, POST, PUT, DELETE |
+| `/api/notes/{path}` | customer-bl-service:8007 | GET, POST, PUT, DELETE |
 Async Redis 7-alpine instance providing sub-millisecond caching across the platform.
 
 | Feature | Detail |
@@ -628,7 +653,7 @@ Each service has its own `requirements.txt`. The shared library at `services/sha
 
 ## Running Tests
 
-The project contains **150 test functions** across **9 test files** using pytest.
+The project contains **190 test functions** across **10 test files** using pytest.
 
 ```bash
 # Run tests for a specific service
@@ -658,8 +683,9 @@ done
 | frontend | `app/tests/test_calendar.py` | 14 |
 | customer-bl-service | `app/tests/test_customers.py` | 12 |
 | job-bl-service | `app/tests/test_jobs.py` | 12 |
+| frontend | `app/tests/test_customers.py` | 40 |
 | frontend | `app/tests/test_api_proxy.py` | 6 |
-| | **Total** | **150** |
+| | **Total** | **190** |
 
 Tests use `TestClient`, `AsyncMock` for service-to-service calls, and in-memory SQLite for DB-access service tests.
 
@@ -771,13 +797,20 @@ yr4-projectdevelopmentrepo/
     │
     └── frontend/                         # Web UI
         ├── app/
-        │   ├── main.py
+        │   ├── main.py                   # FastAPI entry point (lifespan, routers)
         │   ├── routes/
-        │   │   ├── calendar.py           # Page routes (Jinja2 templates)
-        │   │   └── api_proxy.py          # /api/* → BL services
+        │   │   ├── auth.py               # /login, /logout page routes
+        │   │   ├── calendar.py           # /calendar page + HTMX partials
+        │   │   ├── customers.py          # /customers page + HTMX partials
+        │   │   ├── employees.py          # /employees page route
+        │   │   └── api_proxy.py          # /api/* → BL services (reverse-proxy)
         │   ├── templates/
-        │   │   ├── base.html             # Layout with Tailwind + HTMX + Alpine
-        │   │   ├── pages/                # Full page templates
+        │   │   ├── base.html             # Layout + authFetch() + HTMX token injection
+        │   │   ├── pages/
+        │   │   │   ├── login.html        # Standalone sign-in (no navbar)
+        │   │   │   ├── calendar.html     # Calendar month-view
+        │   │   │   ├── customers.html    # Customer list
+        │   │   │   └── employees.html    # Employee list
         │   │   └── partials/             # HTMX partial fragments
         │   ├── static/                   # CSS, JS assets
         │   └── tests/
@@ -798,11 +831,18 @@ yr4-projectdevelopmentrepo/
 | `DEBUG` | `false` | Enable debug mode |
 | `DATABASE_URL` | auto-constructed | Full PostgreSQL connection string (`postgresql+asyncpg://`) |
 | `REDIS_URL` | `redis://redis:6379/<db>` | Redis connection — DB 0 (auth), 1 (user-bl), 2 (job-bl), 3 (customer-bl) |
+| `USER_SERVICE_URL` | `http://user-db-access-service:8001` | User DB-access service URL (used by BL services) |
+| `CUSTOMER_SERVICE_URL` | `http://customer-db-access-service:8002` | Customer DB-access service URL |
+| `JOB_SERVICE_URL` | `http://job-db-access-service:8003` | Job DB-access service URL |
+| `AUTH_SERVICE_URL` | `http://auth-service:8005` | Auth service URL (used by BL services and frontend) |
+| `USER_BL_SERVICE_URL` | `http://user-bl-service:8004` | User BL service URL (used by frontend proxy) |
+| `JOB_BL_SERVICE_URL` | `http://job-bl-service:8006` | Job BL service URL (used by frontend proxy) |
+| `CUSTOMER_BL_SERVICE_URL` | `http://customer-bl-service:8007` | Customer BL service URL (used by frontend proxy) |
 | `CACHE_TTL_SHORT` | `30` | Short cache TTL in seconds (lists, calendar) |
 | `CACHE_TTL_MEDIUM` | `120` | Medium cache TTL in seconds (single resources) |
 | `CACHE_TTL_LONG` | `300` | Long cache TTL in seconds (reference data) |
 
-Service URLs are resolved automatically via Docker Compose DNS (service names).
+Service URLs are resolved automatically via Docker Compose DNS (service names). Defaults in `services/shared/common/config.py` are correct for the Docker Compose environment.
 
 ---
 
@@ -851,7 +891,9 @@ Service URLs are resolved automatically via Docker Compose DNS (service names).
 |-----------|---------|---------|
 | Docker Compose | 3.8 | Multi-container orchestration |
 | NGINX | 1.25-alpine | Reverse proxy, rate limiting, security headers |
-| PostgreSQL | 15-alpine | Relational database with triggers and audit trails || Redis | 7-alpine | In-memory cache — token blacklist, response caching (128 MB, LRU, AOF) || pytest | latest | Testing framework (150 tests) |
+| PostgreSQL | 15-alpine | Relational database with triggers and audit trails |
+| Redis | 7-alpine | In-memory cache — token blacklist, response caching (128 MB, LRU, AOF) |
+| pytest | latest | Testing framework (150 tests) |
 
 ---
 

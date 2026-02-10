@@ -92,6 +92,7 @@ async def get_customers(
                 Customer.name.ilike(search_term),
                 Customer.email.ilike(search_term),
                 Customer.phone.ilike(search_term),
+                Customer.company_name.ilike(search_term),
             )
         )
 
@@ -130,12 +131,8 @@ async def create_customer(db: AsyncSession, customer_data: CustomerCreate) -> Cu
         email=customer_data.email,
         phone=customer_data.phone,
         address=customer_data.address,
-        city=customer_data.city,
         eircode=customer_data.eircode,
-        reminder_email=customer_data.reminder_email,
-        reminder_sms=customer_data.reminder_sms,
-        reminder_whatsapp=customer_data.reminder_whatsapp,
-        metadata_json=customer_data.metadata_json,
+        company_name=customer_data.company_name,
     )
 
     db.add(db_customer)
@@ -239,10 +236,9 @@ async def get_customer_notes(
     total_result = await db.execute(count_stmt)
     total: int = total_result.scalar_one()
 
-    # Order by pinned first, then by creation date
+    # Order by creation date (newest first)
     result = await db.execute(
         stmt.order_by(
-            CustomerNote.is_pinned.desc(),
             CustomerNote.created_at.desc(),
         ).offset(skip).limit(limit)
     )
@@ -266,7 +262,6 @@ async def create_note(db: AsyncSession, note_data: CustomerNoteCreate) -> Custom
         customer_id=note_data.customer_id,
         created_by_id=note_data.created_by_id,
         content=note_data.content,
-        is_pinned=note_data.is_pinned,
     )
 
     db.add(db_note)

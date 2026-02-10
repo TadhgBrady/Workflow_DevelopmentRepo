@@ -1,5 +1,5 @@
 """Routes package for frontend service."""
 
-from . import calendar, api_proxy
+from . import auth, calendar, api_proxy, customers, employees
 
-__all__ = ["calendar", "api_proxy"]
+__all__ = ["auth", "calendar", "api_proxy", "customers", "employees"]

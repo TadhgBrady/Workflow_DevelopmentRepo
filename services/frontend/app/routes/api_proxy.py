@@ -1,159 +1,206 @@
-"""
-API proxy routes.
+"""API proxy routes.
 
-Proxies requests to backend microservices.
-This allows the frontend to make requests to a single origin.
+Single-origin reverse-proxy that forwards browser requests to the
+appropriate backend micro-service.  The proxy transparently passes
+query parameters, headers (except ``Host`` / ``Content-Length``),
+and request bodies.
+
+Route mapping
+-------------
+/api/auth/*        -> auth-service       :8005
+/api/users/*       -> user-bl-service    :8004
+/api/employees/*   -> user-bl-service    :8004
+/api/customers/*   -> customer-bl-service:8007
+/api/notes/*       -> customer-bl-service:8007
+/api/jobs/*        -> job-bl-service     :8006
+/api/jobs/calendar -> job-bl-service     :8006  (specific -- before catch-all)
+/api/jobs/queue    -> job-bl-service     :8006  (specific -- before catch-all)
 """
 
-from typing import Optional
-import httpx
-from fastapi import APIRouter, Request, HTTPException, status
-from fastapi.responses import JSONResponse
+from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import Any
+
+import httpx
+from fastapi import APIRouter, HTTPException, Request, status
+from fastapi.responses import JSONResponse
+
+# Add shared package to the module search path.
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent.parent / "shared"))
 
-from common.config import settings
+from common.config import settings  # noqa: E402
 
 router = APIRouter(tags=["api-proxy"])
 
-# HTTP client for service communication
-http_client = httpx.AsyncClient(timeout=30.0)
+# Shared async HTTP client -- reused across all proxy calls.
+_http_client = httpx.AsyncClient(timeout=30.0)
 
+# HTTP methods that carry a request body.
+_BODY_METHODS: frozenset[str] = frozenset({"POST", "PUT", "PATCH"})
+
+# Headers that must NOT be forwarded to upstream services.
+_HOP_BY_HOP: frozenset[str] = frozenset({"host", "content-length"})
+
+
+# -- Core proxy helper --------------------------------------------------------
 
 async def proxy_request(
     service_url: str,
     path: str,
     request: Request,
-    method: str = "GET"
+    method: str = "GET",
 ) -> JSONResponse:
-    """
-    Proxy a request to a backend service.
-    
+    """Forward an incoming request to a backend micro-service.
+
     Args:
         service_url: Base URL of the target service
-        path: Path to append to base URL
-        request: Original request
-        method: HTTP method
-        
+                     (e.g. ``http://auth-service:8005``).
+        path:        Path to append (e.g. ``/api/v1/auth/login``).
+        request:     The original browser request.
+        method:      HTTP verb to use (``GET``, ``POST``, ...).
+
     Returns:
-        JSONResponse: Proxied response
+        A ``JSONResponse`` mirroring the upstream status code and body.
+
+    Raises:
+        HTTPException: 503 if the service is unreachable, 500 on any
+                       other transport error.
     """
-    url = f"{service_url}{path}"
-    
-    # Get query params
-    query_params = dict(request.query_params)
-    
-    # Get body for POST/PUT/PATCH
-    body = None
-    if method in ["POST", "PUT", "PATCH"]:
-        body = await request.body()
-    
-    # Get headers (exclude host)
-    headers = {
-        k: v for k, v in request.headers.items()
-        if k.lower() not in ["host", "content-length"]
+    url: str = f"{service_url}{path}"
+
+    # Forward query string.
+    query_params: dict[str, str] = dict(request.query_params)
+
+    # Forward body only for methods that expect one.
+    body: bytes | None = await request.body() if method in _BODY_METHODS else None
+
+    # Forward headers (strip hop-by-hop).
+    headers: dict[str, str] = {
+        k: v
+        for k, v in request.headers.items()
+        if k.lower() not in _HOP_BY_HOP
     }
-    
+
     try:
-        response = await http_client.request(
+        response: httpx.Response = await _http_client.request(
             method=method,
             url=url,
             params=query_params,
             content=body,
-            headers=headers
+            headers=headers,
         )
-        
-        return JSONResponse(
-            content=response.json() if response.content else None,
-            status_code=response.status_code
-        )
+
+        # Parse JSON when there is a body; return None otherwise.
+        content: Any = response.json() if response.content else None
+        return JSONResponse(content=content, status_code=response.status_code)
+
     except httpx.ConnectError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Backend service unavailable"
+            detail="Backend service unavailable",
         )
-    except Exception as e:
+    except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(e)
+            detail=str(exc),
         )
 
 
-# ==============================================================================
-# User Service Proxy
-# ==============================================================================
+# -- Auth Service  (/api/auth/*) ----------------------------------------------
+
+@router.api_route("/auth/{path:path}", methods=["POST"])
+async def proxy_auth_service(path: str, request: Request) -> JSONResponse:
+    """Forward authentication requests to **auth-service** (:8005)."""
+    return await proxy_request(
+        settings.auth_service_url,
+        f"/api/v1/auth/{path}" if path else "/api/v1/auth",
+        request,
+        request.method,
+    )
+
+
+# -- User Service  (/api/users/* , /api/employees/*) --------------------------
 
 @router.api_route("/users/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
 async def proxy_user_service(path: str, request: Request) -> JSONResponse:
-    """Proxy requests to user-service."""
+    """Forward user requests to **user-bl-service** (:8004)."""
     return await proxy_request(
-        settings.user_service_url,
+        settings.user_bl_service_url,
         f"/api/v1/users/{path}" if path else "/api/v1/users",
         request,
-        request.method
+        request.method,
     )
 
 
 @router.api_route("/employees/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
 async def proxy_employee_service(path: str, request: Request) -> JSONResponse:
-    """Proxy requests to user-service (employees)."""
+    """Forward employee requests to **user-bl-service** (:8004)."""
     return await proxy_request(
-        settings.user_service_url,
+        settings.user_bl_service_url,
         f"/api/v1/employees/{path}" if path else "/api/v1/employees",
         request,
-        request.method
+        request.method,
     )
 
 
-# ==============================================================================
-# Customer Service Proxy
-# ==============================================================================
+# -- Customer Service  (/api/customers/*) -------------------------------------
 
 @router.api_route("/customers/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
 async def proxy_customer_service(path: str, request: Request) -> JSONResponse:
-    """Proxy requests to customer-service."""
+    """Forward customer requests to **customer-bl-service** (:8007)."""
     return await proxy_request(
-        settings.customer_service_url,
+        settings.customer_bl_service_url,
         f"/api/v1/customers/{path}" if path else "/api/v1/customers",
         request,
-        request.method
+        request.method,
     )
 
 
-# ==============================================================================
-# Job Service Proxy
-# ==============================================================================
-
-@router.api_route("/jobs/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
-async def proxy_job_service(path: str, request: Request) -> JSONResponse:
-    """Proxy requests to job-service."""
+@router.api_route("/notes/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
+async def proxy_notes_service(path: str, request: Request) -> JSONResponse:
+    """Forward customer-note requests to **customer-bl-service** (:8007)."""
     return await proxy_request(
-        settings.job_service_url,
-        f"/api/v1/jobs/{path}" if path else "/api/v1/jobs",
+        settings.customer_bl_service_url,
+        f"/api/v1/notes/{path}" if path else "/api/v1/notes",
         request,
-        request.method
+        request.method,
     )
 
+
+# -- Job Service  (/api/jobs/*) -----------------------------------------------
+# Specific endpoints MUST be registered before the catch-all ``{path:path}``
+# route, otherwise FastAPI will never match them.
 
 @router.get("/jobs/calendar")
 async def proxy_calendar_jobs(request: Request) -> JSONResponse:
-    """Proxy calendar view requests to job-service."""
+    """Forward calendar-view requests to **job-bl-service** (:8006)."""
     return await proxy_request(
-        settings.job_service_url,
+        settings.job_bl_service_url,
         "/api/v1/jobs/calendar",
         request,
-        "GET"
+        "GET",
     )
 
 
 @router.get("/jobs/queue")
 async def proxy_job_queue(request: Request) -> JSONResponse:
-    """Proxy job queue requests to job-service."""
+    """Forward job-queue requests to **job-bl-service** (:8006)."""
     return await proxy_request(
-        settings.job_service_url,
+        settings.job_bl_service_url,
         "/api/v1/jobs/queue",
         request,
-        "GET"
+        "GET",
+    )
+
+
+@router.api_route("/jobs/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+async def proxy_job_service(path: str, request: Request) -> JSONResponse:
+    """Forward general job requests to **job-bl-service** (:8006)."""
+    return await proxy_request(
+        settings.job_bl_service_url,
+        f"/api/v1/jobs/{path}" if path else "/api/v1/jobs",
+        request,
+        request.method,
     )

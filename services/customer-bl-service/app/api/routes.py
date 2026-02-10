@@ -10,8 +10,8 @@ POST   /api/v1/customers                   – Create customer.
 GET    /api/v1/customers/{id}              – Get customer with enrichment.
 PUT    /api/v1/customers/{id}              – Update customer.
 DELETE /api/v1/customers/{id}              – Soft-delete customer.
-GET    /api/v1/customers/{id}/notes        – List customer notes.
-POST   /api/v1/customers/{id}/notes        – Add customer note.
+GET    /api/v1/notes/{customer_id}         – List customer notes.
+POST   /api/v1/notes/{customer_id}         – Add customer note.
 PUT    /api/v1/notes/{id}                  – Update a note.
 DELETE /api/v1/notes/{id}                  – Delete a note.
 GET    /api/v1/customers/search            – Search customers.
@@ -207,7 +207,7 @@ async def delete_customer(
 # ==============================================================================
 
 @router.get(
-    "/customers/{customer_id}/notes",
+    "/notes/{customer_id}",
     response_model=list[CustomerNoteResponse],
 )
 async def list_customer_notes(
@@ -224,7 +224,7 @@ async def list_customer_notes(
 
 
 @router.post(
-    "/customers/{customer_id}/notes",
+    "/notes/{customer_id}",
     response_model=CustomerNoteResponse,
     status_code=status.HTTP_201_CREATED,
 )
@@ -240,7 +240,7 @@ async def create_customer_note(
 
     payload = {
         "content": body.content,
-        "created_by": current_user.user_id,
+        "created_by_id": current_user.user_id,
     }
     return await service_client.create_customer_note(customer_id, payload)
 

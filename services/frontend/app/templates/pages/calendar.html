@@ -1,52 +1,60 @@
 {% extends "base.html" %}
 
 {% block content %}
+<!-- Calendar Page ─ main month-view with header, grid, and status legend. -->
 <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-6"
      x-data="calendarApp()"
      x-init="init()">
-    
-    <!-- Calendar Header -->
+
+    <!-- ── Calendar Header ──────────────────────────────────────────── -->
     <div class="flex items-center justify-between mb-6">
         <div class="flex items-center space-x-4">
-            <!-- Navigation Buttons -->
+
+            <!-- Month Navigation (prev / today / next) -->
             <div class="flex items-center space-x-2">
+                <!-- Previous Month -->
                 <button hx-get="/calendar/grid?year={{ prev_year }}&month={{ prev_month }}"
                         hx-target="#calendar-grid"
                         hx-swap="innerHTML"
                         hx-push-url="/calendar?year={{ prev_year }}&month={{ prev_month }}"
-                        class="p-2 rounded-md hover:bg-gray-100 transition-colors">
+                        class="p-2 rounded-md hover:bg-gray-100 transition-colors"
+                        aria-label="Previous month">
                     <svg class="h-5 w-5 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
                     </svg>
                 </button>
-                
-                <button hx-get="/calendar/grid?year={{ year }}&month={{ month }}"
+
+                <!-- Today — always jumps to the real current month -->
+                <button hx-get="/calendar/grid"
                         hx-target="#calendar-grid"
                         hx-swap="innerHTML"
+                        hx-push-url="/calendar"
                         class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50">
                     Today
                 </button>
-                
+
+                <!-- Next Month -->
                 <button hx-get="/calendar/grid?year={{ next_year }}&month={{ next_month }}"
                         hx-target="#calendar-grid"
                         hx-swap="innerHTML"
                         hx-push-url="/calendar?year={{ next_year }}&month={{ next_month }}"
-                        class="p-2 rounded-md hover:bg-gray-100 transition-colors">
+                        class="p-2 rounded-md hover:bg-gray-100 transition-colors"
+                        aria-label="Next month">
                     <svg class="h-5 w-5 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
                     </svg>
                 </button>
             </div>
-            
-            <!-- Month/Year Display -->
+
+            <!-- Current Month / Year Display -->
             <h1 class="text-2xl font-bold text-gray-900">
                 {{ month_name }} {{ year }}
             </h1>
         </div>
-        
+
         <div class="flex items-center space-x-4">
-            <!-- View Switcher -->
-            <div class="flex rounded-md shadow-sm" role="group">
+            <!-- View Switcher (Month / Week / Day) -->
+            <div class="flex rounded-md shadow-sm" role="group" aria-label="Calendar view">
                 <button type="button"
                         class="px-4 py-2 text-sm font-medium text-gray-900 bg-white border border-gray-200 rounded-l-lg hover:bg-gray-100 hover:text-primary-600">
                     Month
@@ -60,10 +68,9 @@
                     Day
                 </button>
             </div>
-            
-            <!-- Add Job Button -->
-            <button @click="openJobModal()"
-                    hx-get="/calendar/job-modal"
+
+            <!-- New Job — HTMX-only (no conflicting Alpine @click) -->
+            <button hx-get="/calendar/job-modal"
                     hx-target="#modal-container"
                     hx-swap="innerHTML"
                     class="inline-flex items-center px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-md hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 transition-colors">
@@ -74,13 +81,13 @@
             </button>
         </div>
     </div>
-    
-    <!-- Calendar Grid Container -->
+
+    <!-- ── Calendar Grid (swapped via HTMX on navigation) ───────────── -->
     <div id="calendar-grid" class="bg-white rounded-lg shadow overflow-hidden">
         {% include "partials/calendar_grid.html" %}
     </div>
-    
-    <!-- Legend -->
+
+    <!-- ── Status Legend ─────────────────────────────────────────────── -->
     <div class="mt-4 flex items-center space-x-6 text-sm text-gray-600">
         <span class="font-medium">Status:</span>
         <div class="flex items-center">
@@ -106,89 +113,143 @@
 {% block scripts %}
 <script>
     /**
-     * Calendar Alpine.js component.
-     * Manages calendar state and interactions.
+     * calendarApp — Alpine.js component for the month-view calendar.
+     *
+     * Responsibilities:
+     *   • Fetch job events for the visible month via authFetch().
+     *   • Track the currently selected date.
+     *   • Support drag-and-drop rescheduling of job cards.
+     *
+     * @returns {object} Alpine.js reactive data + methods.
      */
     function calendarApp() {
         return {
-            // State
+            /* ── Reactive state ─────────────────────────────────────── */
+
+            /** @type {string|null} Currently selected date (YYYY-MM-DD). */
             selectedDate: null,
+
+            /** @type {number|null} ID of the job being dragged. */
             draggedJob: null,
-            
+
+            /* ── Lifecycle ─────────────────────────────────────────── */
+
             /**
-             * Initialize the calendar component.
+             * Called once when the component mounts.
+             * Triggers the initial event fetch for this month.
              */
             init() {
                 console.log('Calendar initialized');
-                // Load initial events
                 this.loadEvents();
             },
-            
+
+            /* ── Data fetching ─────────────────────────────────────── */
+
             /**
-             * Load events from job service.
+             * Fetch calendar events from the job service for the current
+             * month.  Uses the last day of the month (calculated from a
+             * Date object) so February, short months, etc. are correct.
+             *
+             * Relies on the global authFetch() helper (defined in
+             * base.html) which injects the Bearer token and handles
+             * silent token refresh on 401.
              */
             async loadEvents() {
                 try {
-                    const response = await fetch('/api/jobs/calendar?owner_id=1&start_date={{ year }}-{{ month }}-01&end_date={{ year }}-{{ month }}-31');
+                    /* Template-injected context values. */
+                    const year  = {{ year }};
+                    const month = {{ month }};
+
+                    /* Guard: skip if the Jinja context was not provided. */
+                    if (!year || !month) {
+                        console.warn('Calendar context missing — skipping event fetch.');
+                        return;
+                    }
+
+                    /* Compute the real last day of this month.
+                       new Date(y, m, 0) returns the last day of month m. */
+                    const lastDay = new Date(year, month, 0).getDate();
+
+                    const mm       = String(month).padStart(2, '0');
+                    const startStr = `${year}-${mm}-01`;
+                    const endStr   = `${year}-${mm}-${String(lastDay).padStart(2, '0')}`;
+
+                    const response = await authFetch(
+                        `/api/jobs/calendar?start_date=${startStr}&end_date=${endStr}`
+                    );
+
                     if (response.ok) {
                         const data = await response.json();
                         console.log('Loaded events:', data);
-                        // Update calendar with events
+                        // TODO: overlay events onto the calendar grid cells.
+                    } else if (response.status === 401) {
+                        console.warn('Not authenticated — redirecting to login.');
+                    } else {
+                        console.error('Failed to load events:', response.status, response.statusText);
                     }
-                } catch (error) {
+                } catch (/** @type {Error} */ error) {
                     console.error('Failed to load events:', error);
                 }
             },
-            
+
+            /* ── UI actions ────────────────────────────────────────── */
+
             /**
-             * Open job modal for creating/editing.
-             * @param {string|null} date - Optional date to pre-fill
-             * @param {number|null} jobId - Optional job ID for editing
+             * Open the job-create / job-edit modal.
+             *
+             * @param {string|null}  [date=null]  — Pre-fill scheduled date.
+             * @param {number|null}  [jobId=null] — Job ID when editing.
              */
             openJobModal(date = null, jobId = null) {
                 console.log('Opening job modal', { date, jobId });
             },
-            
+
             /**
-             * Handle day cell click.
-             * @param {string} date - Date string (YYYY-MM-DD)
+             * Mark a day cell as selected.
+             *
+             * @param {string} date — Date string (YYYY-MM-DD).
              */
             selectDay(date) {
                 this.selectedDate = date;
                 console.log('Selected date:', date);
             },
-            
+
+            /* ── Drag-and-drop ─────────────────────────────────────── */
+
             /**
-             * Handle drag start for job card.
-             * @param {Event} event - Drag event
-             * @param {number} jobId - Job ID being dragged
+             * Begin dragging a job card.
+             *
+             * @param {DragEvent} event — Native drag event.
+             * @param {number}    jobId — ID of the job being moved.
              */
             handleDragStart(event, jobId) {
                 this.draggedJob = jobId;
-                event.dataTransfer.setData('text/plain', jobId);
+                event.dataTransfer.setData('text/plain', String(jobId));
                 event.dataTransfer.effectAllowed = 'move';
             },
-            
+
             /**
-             * Handle drop on calendar day.
-             * @param {Event} event - Drop event
-             * @param {string} date - Target date
+             * Handle a job card being dropped on a calendar day.
+             *
+             * @param {DragEvent} event — Native drop event.
+             * @param {string}    date  — Target date (YYYY-MM-DD).
              */
             async handleDrop(event, date) {
                 event.preventDefault();
                 const jobId = event.dataTransfer.getData('text/plain');
-                
+
                 if (jobId) {
                     console.log(`Moving job ${jobId} to ${date}`);
-                    // TODO: Call API to update job date
+                    // TODO: PATCH /api/jobs/{jobId} with new scheduled date.
                 }
-                
+
                 this.draggedJob = null;
             },
-            
+
             /**
-             * Handle drag over for drop zones.
-             * @param {Event} event - Drag event
+             * Allow the day cell to accept a drop.
+             *
+             * @param {DragEvent} event — Native dragover event.
              */
             handleDragOver(event) {
                 event.preventDefault();

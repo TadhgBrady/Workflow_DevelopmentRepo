@@ -42,6 +42,66 @@ _CK_JOBS = "cust:bl:jobs_for"
 
 
 # ==============================================================================
+# Field Translation (BL schema ↔ DB schema)
+# ==============================================================================
+
+def _to_db_payload(bl_data: dict) -> dict:
+    """Translate BL-layer fields to DB-access-layer fields.
+
+    The BL layer presents ``first_name`` / ``last_name`` / ``company``
+    while the DB layer stores ``name`` / ``company_name``.
+
+    Args:
+        bl_data: Dict with BL-schema keys.
+
+    Returns:
+        Dict with DB-schema keys ready for the DB-access service.
+    """
+    db_data: dict = {}
+
+    # Combine first_name + last_name → name
+    first = bl_data.pop("first_name", None)
+    last = bl_data.pop("last_name", None)
+    if first is not None or last is not None:
+        db_data["name"] = f"{first or ''} {last or ''}".strip()
+
+    # company → company_name
+    company = bl_data.pop("company", None)
+    if company is not None:
+        db_data["company_name"] = company
+
+    # Pass through remaining fields unchanged
+    db_data.update(bl_data)
+    return db_data
+
+
+def _from_db_response(db_data: dict) -> dict:
+    """Translate a DB-access-layer response to BL-layer fields.
+
+    Splits ``name`` back into ``first_name`` / ``last_name`` and
+    renames ``company_name`` → ``company``.
+
+    Args:
+        db_data: Dict returned by the DB-access service.
+
+    Returns:
+        Dict with BL-schema keys for the public API.
+    """
+    bl_data: dict = dict(db_data)
+
+    # name → first_name + last_name
+    name: str = bl_data.pop("name", "")
+    parts = name.split(" ", 1)
+    bl_data["first_name"] = parts[0] if parts else ""
+    bl_data["last_name"] = parts[1] if len(parts) > 1 else ""
+
+    # company_name → company
+    bl_data["company"] = bl_data.pop("company_name", None)
+
+    return bl_data
+
+
+# ==============================================================================
 # Helpers
 # ==============================================================================
 
@@ -89,6 +149,9 @@ async def get_customers(
     try:
         resp = await _customer_client.get(f"{_API}/customers", params=params)
         data = await _handle(resp)
+        # Translate DB fields → BL fields for each item
+        if isinstance(data, dict) and "items" in data:
+            data["items"] = [_from_db_response(c) for c in data["items"]]
         await cache_set(cache_key, data, settings.cache_ttl_short)
         return data
     except httpx.ConnectError:
@@ -105,6 +168,7 @@ async def get_customer(customer_id: int) -> dict:
     try:
         resp = await _customer_client.get(f"{_API}/customers/{customer_id}")
         data = await _handle(resp)
+        data = _from_db_response(data)
         await cache_set(cache_key, data, settings.cache_ttl_medium)
         return data
     except httpx.ConnectError:
@@ -114,8 +178,10 @@ async def get_customer(customer_id: int) -> dict:
 async def create_customer(payload: dict) -> dict:
     """Create a new customer and invalidate cache."""
     try:
-        resp = await _customer_client.post(f"{_API}/customers", json=payload)
+        db_payload = _to_db_payload(dict(payload))
+        resp = await _customer_client.post(f"{_API}/customers", json=db_payload)
         data = await _handle(resp)
+        data = _from_db_response(data)
         await cache_delete_pattern(f"{_CK_CUSTOMERS}:*")
         return data
     except httpx.ConnectError:
@@ -125,8 +191,10 @@ async def create_customer(payload: dict) -> dict:
 async def update_customer(customer_id: int, payload: dict) -> dict:
     """Update a customer and invalidate cache."""
     try:
-        resp = await _customer_client.put(f"{_API}/customers/{customer_id}", json=payload)
+        db_payload = _to_db_payload(dict(payload))
+        resp = await _customer_client.put(f"{_API}/customers/{customer_id}", json=db_payload)
         data = await _handle(resp)
+        data = _from_db_response(data)
         await cache_delete(f"{_CK_CUSTOMER}:{customer_id}")
         await cache_delete_pattern(f"{_CK_CUSTOMERS}:*")
         return data
@@ -160,7 +228,7 @@ async def get_customer_notes(customer_id: int) -> list[dict]:
         return cached
 
     try:
-        resp = await _customer_client.get(f"{_API}/customers/{customer_id}/notes")
+        resp = await _customer_client.get(f"{_API}/customer-notes/{customer_id}")
         data = await _handle(resp)
         await cache_set(cache_key, data, settings.cache_ttl_short)
         return data
@@ -171,7 +239,9 @@ async def get_customer_notes(customer_id: int) -> list[dict]:
 async def create_customer_note(customer_id: int, payload: dict) -> dict:
     """Create a note for a customer and invalidate cache."""
     try:
-        resp = await _customer_client.post(f"{_API}/customers/{customer_id}/notes", json=payload)
+        # Ensure customer_id is in the body (DB-access expects it there)
+        payload["customer_id"] = customer_id
+        resp = await _customer_client.post(f"{_API}/customer-notes/", json=payload)
         data = await _handle(resp)
         await cache_delete(f"{_CK_NOTES}:{customer_id}")
         return data
@@ -182,7 +252,7 @@ async def create_customer_note(customer_id: int, payload: dict) -> dict:
 async def update_customer_note(note_id: int, payload: dict) -> dict:
     """Update a customer note and invalidate cache."""
     try:
-        resp = await _customer_client.put(f"{_API}/notes/{note_id}", json=payload)
+        resp = await _customer_client.put(f"{_API}/customer-notes/{note_id}", json=payload)
         data = await _handle(resp)
         # We don't know which customer the note belongs to, so wipe all note caches
         await cache_delete_pattern(f"{_CK_NOTES}:*")
@@ -194,7 +264,7 @@ async def update_customer_note(note_id: int, payload: dict) -> dict:
 async def delete_customer_note(note_id: int) -> None:
     """Delete a customer note and invalidate cache."""
     try:
-        resp = await _customer_client.delete(f"{_API}/notes/{note_id}")
+        resp = await _customer_client.delete(f"{_API}/customer-notes/{note_id}")
         if resp.status_code == 404:
             raise HTTPException(status_code=404, detail="Note not found")
         if resp.status_code >= 400:

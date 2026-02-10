@@ -24,7 +24,7 @@ class CustomerCreateRequest(BaseModel):
     phone: Optional[str] = Field(None, max_length=20)
     company: Optional[str] = Field(None, max_length=200)
     address: Optional[str] = None
-    notes: Optional[str] = None
+    eircode: Optional[str] = Field(None, max_length=10)
 
 
 class CustomerUpdateRequest(BaseModel):
@@ -37,7 +37,7 @@ class CustomerUpdateRequest(BaseModel):
     phone: Optional[str] = Field(None, max_length=20)
     company: Optional[str] = Field(None, max_length=200)
     address: Optional[str] = None
-    notes: Optional[str] = None
+    eircode: Optional[str] = Field(None, max_length=10)
 
 
 class CustomerNoteCreateRequest(BaseModel):
@@ -70,7 +70,7 @@ class CustomerResponse(BaseModel):
     phone: Optional[str] = None
     company: Optional[str] = None
     address: Optional[str] = None
-    notes: Optional[str] = None
+    eircode: Optional[str] = None
     owner_id: int
     is_active: bool
     created_at: datetime
@@ -84,7 +84,7 @@ class CustomerNoteResponse(BaseModel):
     id: int
     customer_id: int
     content: str
-    created_by: Optional[int] = None
+    created_by_id: Optional[int] = None
     created_at: datetime
     updated_at: datetime
 

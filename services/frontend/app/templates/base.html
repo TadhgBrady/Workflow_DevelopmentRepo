@@ -224,22 +224,101 @@
     
     <!-- Global Scripts -->
     <script>
-        // HTMX configuration
+        /**
+         * Auth helper — retrieve stored access token.
+         * @returns {string|null}
+         */
+        function getAccessToken() {
+            return localStorage.getItem('access_token');
+        }
+
+        /**
+         * Try to refresh the access token using the stored refresh token.
+         * @returns {string|null} new access token, or null on failure.
+         */
+        async function refreshAccessToken() {
+            const refreshToken = localStorage.getItem('refresh_token');
+            if (!refreshToken) return null;
+
+            try {
+                const res = await fetch('/api/auth/refresh', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ refresh_token: refreshToken })
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    localStorage.setItem('access_token', data.access_token);
+                    return data.access_token;
+                }
+            } catch (e) {
+                console.error('Token refresh failed:', e);
+            }
+            return null;
+        }
+
+        /**
+         * Wrapper around fetch() that injects the Bearer token and
+         * attempts a single silent refresh on 401.
+         */
+        async function authFetch(url, options = {}) {
+            const token = getAccessToken();
+            if (token) {
+                options.headers = options.headers || {};
+                options.headers['Authorization'] = 'Bearer ' + token;
+            }
+
+            let response = await fetch(url, options);
+
+            // On 401, try to refresh once then retry
+            if (response.status === 401) {
+                const newToken = await refreshAccessToken();
+                if (newToken) {
+                    options.headers['Authorization'] = 'Bearer ' + newToken;
+                    response = await fetch(url, options);
+                } else {
+                    // Refresh failed — redirect to login
+                    localStorage.clear();
+                    window.location.href = '/login?next=' + encodeURIComponent(window.location.pathname);
+                    return response;
+                }
+            }
+            return response;
+        }
+
+        // ----- HTMX configuration -----
         document.body.addEventListener('htmx:configRequest', (event) => {
-            // Add CSRF token if needed
-            // event.detail.headers['X-CSRF-Token'] = csrfToken;
+            // Inject Bearer token into every HTMX request
+            const token = getAccessToken();
+            if (token) {
+                event.detail.headers['Authorization'] = 'Bearer ' + token;
+            }
         });
-        
-        // Handle HTMX errors
+
+        // Handle HTMX 401 — redirect to login
         document.body.addEventListener('htmx:responseError', (event) => {
+            if (event.detail.xhr && event.detail.xhr.status === 401) {
+                localStorage.clear();
+                window.location.href = '/login?next=' + encodeURIComponent(window.location.pathname);
+                return;
+            }
             console.error('HTMX Error:', event.detail);
-            // Show toast notification
         });
-        
+
         // Close modal on escape key
         document.addEventListener('keydown', (event) => {
             if (event.key === 'Escape') {
                 document.getElementById('modal-container').innerHTML = '';
+            }
+        });
+
+        // Handle logout link — clear tokens then navigate
+        document.addEventListener('click', (event) => {
+            const link = event.target.closest('a[href="/logout"]');
+            if (link) {
+                event.preventDefault();
+                localStorage.clear();
+                window.location.href = '/login';
             }
         });
     </script>

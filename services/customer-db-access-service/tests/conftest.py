@@ -70,12 +70,9 @@ def sample_customer_data() -> dict:
         "name": "John Smith",
         "email": "john.smith@example.com",
         "phone": "0871234567",
-        "address": "123 Main Street",
-        "city": "Dublin",
+        "address": "123 Main Street, Dublin",
         "eircode": "D02 XY45",
-        "reminder_email": True,
-        "reminder_sms": False,
-        "reminder_whatsapp": False
+        "company_name": "Smith & Co.",
     }
 
 
@@ -84,6 +81,5 @@ def sample_note_data() -> dict:
     """Provide sample note creation data."""
     return {
         "content": "Customer prefers morning appointments",
-        "is_pinned": True,
-        "created_by_id": 1
+        "created_by_id": 1,
     }

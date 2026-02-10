@@ -208,7 +208,7 @@ async def delete_existing_customer(
 # Customer Note Endpoints
 # ==============================================================================
 
-@router.get("/customers/{customer_id}/notes", response_model=list[CustomerNoteResponse])
+@router.get("/customer-notes/{customer_id}", response_model=list[CustomerNoteResponse])
 async def list_customer_notes(
     customer_id: int,
     skip: int = Query(0, ge=0),
@@ -239,44 +239,38 @@ async def list_customer_notes(
 
 
 @router.post(
-    "/customers/{customer_id}/notes",
+    "/customer-notes/",
     response_model=CustomerNoteResponse,
     status_code=status.HTTP_201_CREATED,
 )
 async def create_customer_note(
-    customer_id: int,
     note_data: CustomerNoteCreate,
     db: AsyncSession = Depends(get_async_db),
 ) -> CustomerNoteResponse:
     """
     Create a note for a customer.
 
+    The ``customer_id`` is provided in the request body.
+
     Args:
-        customer_id: Customer's primary key
-        note_data: Note creation payload
+        note_data: Note creation payload (includes customer_id)
         db: Async database session
 
     Returns:
         CustomerNoteResponse: Created note data
     """
-    customer = await get_customer(db, customer_id)
+    customer = await get_customer(db, note_data.customer_id)
     if not customer:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Customer not found",
         )
 
-    if note_data.customer_id != customer_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Customer ID in path does not match body",
-        )
-
     note = await create_note(db, note_data)
     return CustomerNoteResponse.model_validate(note)
 
 
-@router.put("/notes/{note_id}", response_model=CustomerNoteResponse)
+@router.put("/customer-notes/{note_id}", response_model=CustomerNoteResponse)
 async def update_customer_note(
     note_id: int,
     note_data: CustomerNoteUpdate,
@@ -303,7 +297,7 @@ async def update_customer_note(
     return CustomerNoteResponse.model_validate(note)
 
 
-@router.delete("/notes/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/customer-notes/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_customer_note(
     note_id: int,
     db: AsyncSession = Depends(get_async_db),

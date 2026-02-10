@@ -19,6 +19,7 @@ GET  /api/v1/auth/me          – Return the current user's context.
 GET  /api/v1/health           – Health check for load balancers.
 """
 
+import logging
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -56,6 +57,8 @@ from ..crud.auth import (
     cleanup_expired_tokens,
 )
 from .dependencies import get_current_user, get_client_ip
+
+logger = logging.getLogger(__name__)
 
 # Create router with prefix
 router = APIRouter(prefix="/api/v1", tags=["auth"])
@@ -107,55 +110,36 @@ async def login(
     user_svc_url: str = settings.user_service_url
 
     try:
-        response = await _http_client.get(
-            f"{user_svc_url}/api/v1/users",
-            params={"skip": 0, "limit": 1},
-        )
-    except httpx.ConnectError:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="User service is unavailable",
-        )
-
-    # For login we need to verify the password.  The user-db-access-service
-    # exposes /api/v1/users?email=... and we compare locally using passlib.
-    # A production implementation would add a dedicated /internal/verify
-    # endpoint on the user-db-access-service.
-    try:
-        lookup_resp = await _http_client.get(
-            f"{user_svc_url}/api/v1/users",
-            params={"skip": 0, "limit": 1},
-        )
-        users_data = lookup_resp.json()
-    except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="User service is unavailable",
-        )
-
-    # --- Simplified credential check via internal endpoint ---
-    # In the full implementation the user-db-access-service would expose
-    # POST /internal/authenticate { email, password } -> UserInternal | 401
-    # For now we use a dedicated internal endpoint pattern:
-    try:
         auth_resp = await _http_client.post(
             f"{user_svc_url}/api/v1/internal/authenticate",
             json={"email": body.email, "password": body.password},
         )
     except httpx.ConnectError:
+        logger.error("User service unreachable at %s", user_svc_url)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="User service is unavailable",
         )
 
     if auth_resp.status_code != 200:
+        logger.warning("User service returned %d during login", auth_resp.status_code)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="User service returned an unexpected status",
+        )
+
+    user_data: dict = auth_resp.json()
+
+    # The /internal/authenticate endpoint ALWAYS returns 200.
+    # A failed login is indicated by authenticated=False.
+    if not user_data.get("authenticated"):
+        logger.info("Failed login attempt for %s", body.email)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
 
-    user_data: dict = auth_resp.json()
-    user_id: int = user_data["id"]
+    user_id: int = user_data["user_id"]
     email: str = user_data["email"]
     role: str = user_data["role"]
     # For an owner, owner_id is their own ID.
@@ -219,12 +203,36 @@ async def refresh_token(
             detail="Invalid or expired refresh token",
         )
 
-    # We need the user details to mint a new access token.
-    # They are available from the stored refresh token row.
+    # Fetch the user's current email and role from user-db-access-service
+    # so the new access token contains accurate claims.
+    user_svc_url: str = settings.user_service_url
+    email: str = ""
+    role: str = ""
+
+    try:
+        user_resp = await _http_client.get(
+            f"{user_svc_url}/api/v1/users/{db_token.user_id}",
+        )
+        if user_resp.status_code == 200:
+            user_info: dict = user_resp.json()
+            email = user_info.get("email", "")
+            role = user_info.get("role", "")
+        else:
+            logger.warning(
+                "Could not fetch user %d for refresh (status %d)",
+                db_token.user_id,
+                user_resp.status_code,
+            )
+    except httpx.ConnectError:
+        logger.error(
+            "User service unreachable during token refresh for user %d",
+            db_token.user_id,
+        )
+
     access_token, _jti, _expires = create_access_token(
         user_id=db_token.user_id,
-        email="",  # email not stored on refresh row — will be empty
-        role="",   # similarly
+        email=email,
+        role=role,
         owner_id=db_token.owner_id,
     )
 

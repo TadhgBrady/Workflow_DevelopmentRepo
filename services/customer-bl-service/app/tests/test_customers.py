@@ -58,7 +58,7 @@ def sample_customer() -> dict:
         "phone": "555-1234",
         "company": "Smith Corp",
         "address": "456 Oak Ave",
-        "notes": None,
+        "eircode": "D04 AB12",
         "owner_id": 1,
         "is_active": True,
         "created_at": now.isoformat(),
@@ -73,7 +73,7 @@ def sample_note() -> dict:
         "id": 1,
         "customer_id": 10,
         "content": "Great customer, very responsive.",
-        "created_by": 1,
+        "created_by_id": 1,
         "created_at": now.isoformat(),
         "updated_at": now.isoformat(),
     }
@@ -254,7 +254,7 @@ class TestCustomerNotes:
     ) -> None:
         mock_cust.return_value = sample_customer
         mock_notes.return_value = [sample_note]
-        response = owner_client.get("/api/v1/customers/10/notes")
+        response = owner_client.get("/api/v1/notes/10")
         assert response.status_code == 200
         assert len(response.json()) == 1
 
@@ -271,12 +271,12 @@ class TestCustomerNotes:
         mock_cust.return_value = sample_customer
         mock_create.return_value = sample_note
         response = owner_client.post(
-            "/api/v1/customers/10/notes",
+            "/api/v1/notes/10",
             json={"content": "Great customer"},
         )
         assert response.status_code == 201
         payload = mock_create.call_args.args[1]
-        assert payload["created_by"] == 1
+        assert payload["created_by_id"] == 1
 
 
 # ==============================================================================

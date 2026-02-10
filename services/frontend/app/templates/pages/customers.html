@@ -1,0 +1,706 @@
+{% extends "base.html" %}
+
+{# ==========================================================================
+   Customers Page
+   --------------------------------------------------------------------------
+   Renders the main customer management view with:
+   • Search / filter bar
+   • Paginated customer table
+   • Create / Edit / Delete modals (HTMX)
+   • Customer detail side-panel (HTMX)
+   ========================================================================== #}
+
+{% block head %}
+<style>
+    /* Slide-over animation for customer detail panel */
+    .slide-enter { animation: slideIn 0.25s ease-out; }
+    .slide-leave { animation: slideOut 0.2s ease-in; }
+    @keyframes slideIn  { from { transform: translateX(100%); } to { transform: translateX(0); } }
+    @keyframes slideOut { from { transform: translateX(0); }    to { transform: translateX(100%); } }
+
+    /* Highlight row on hover for better UX */
+    .customer-row { transition: background-color 0.15s ease; }
+    .customer-row:hover { background-color: #f9fafb; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-6"
+     x-data="customersApp()"
+     x-init="init()">
+
+    {# ---- Page Header ---- #}
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-900">Customers</h1>
+            <p class="mt-1 text-sm text-gray-500">
+                Manage your customer database and contact information.
+            </p>
+        </div>
+
+        <!-- Add Customer button -->
+        <button @click="openCreateModal()"
+                class="inline-flex items-center px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-md
+                       hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500
+                       transition-colors">
+            <svg class="h-5 w-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+            </svg>
+            Add Customer
+        </button>
+    </div>
+
+    {# ---- Search & Filter Bar ---- #}
+    <div class="bg-white rounded-lg shadow p-4 mb-6">
+        <div class="flex flex-col sm:flex-row gap-4">
+            <!-- Search input -->
+            <div class="relative flex-1">
+                <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                    <svg class="h-5 w-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                              d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
+                </div>
+                <input type="text"
+                       x-model.debounce.300ms="searchQuery"
+                       @input="debouncedSearch()"
+                       placeholder="Search by name, email or phone…"
+                       class="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-md
+                              text-sm placeholder-gray-400
+                              focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
+            </div>
+
+            <!-- Status filter -->
+            <select x-model="statusFilter"
+                    @change="loadCustomers()"
+                    class="block w-full sm:w-44 border border-gray-300 rounded-md text-sm py-2 pl-3 pr-8
+                           focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
+                <option value="">All Statuses</option>
+                <option value="true">Active</option>
+                <option value="false">Inactive</option>
+            </select>
+        </div>
+    </div>
+
+    {# ---- Loading Indicator ---- #}
+    <div x-show="loading" class="text-center py-12">
+        <svg class="animate-spin h-8 w-8 text-primary-600 mx-auto" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor"
+                  d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+        </svg>
+        <p class="mt-2 text-sm text-gray-500">Loading customers…</p>
+    </div>
+
+    {# ---- Error Alert ---- #}
+    <div x-show="error" x-cloak
+         class="rounded-md bg-red-50 p-4 mb-6">
+        <div class="flex">
+            <svg class="h-5 w-5 text-red-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                      d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <div class="ml-3">
+                <p class="text-sm text-red-700" x-text="error"></p>
+                <button @click="loadCustomers()" class="mt-1 text-sm font-medium text-red-600 hover:text-red-500">
+                    Try again
+                </button>
+            </div>
+        </div>
+    </div>
+
+    {# ---- Empty State ---- #}
+    <div x-show="!loading && !error && customers.length === 0" x-cloak
+         class="text-center py-12 bg-white rounded-lg shadow">
+        <svg class="mx-auto h-12 w-12 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                  d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+        </svg>
+        <h3 class="mt-2 text-sm font-semibold text-gray-900">No customers found</h3>
+        <p class="mt-1 text-sm text-gray-500">
+            <span x-show="searchQuery">No results for "<span x-text="searchQuery"></span>". Try a different search.</span>
+            <span x-show="!searchQuery">Get started by adding your first customer.</span>
+        </p>
+        <div class="mt-6" x-show="!searchQuery">
+            <button @click="openCreateModal()"
+                    class="inline-flex items-center px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-md
+                           hover:bg-primary-700 transition-colors">
+                <svg class="h-5 w-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                </svg>
+                Add Customer
+            </button>
+        </div>
+    </div>
+
+    {# ---- Customers Table ---- #}
+    <div x-show="!loading && customers.length > 0" x-cloak
+         class="bg-white shadow overflow-hidden sm:rounded-lg">
+        <table class="min-w-full divide-y divide-gray-200">
+            <thead class="bg-gray-50">
+                <tr>
+                    <th scope="col"
+                        class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                        Customer
+                    </th>
+                    <th scope="col"
+                        class="hidden md:table-cell px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                        Contact
+                    </th>
+                    <th scope="col"
+                        class="hidden lg:table-cell px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                        Address
+                    </th>
+                    <th scope="col"
+                        class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                        Status
+                    </th>
+                    <th scope="col"
+                        class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
+                        Actions
+                    </th>
+                </tr>
+            </thead>
+            <tbody class="bg-white divide-y divide-gray-200">
+                <template x-for="customer in customers" :key="customer.id">
+                    <tr class="customer-row cursor-pointer"
+                        @click="viewCustomer(customer.id)">
+
+                        {# -- Name / Company column -- #}
+                        <td class="px-6 py-4 whitespace-nowrap">
+                            <div class="flex items-center">
+                                <!-- Avatar circle with initials -->
+                                <div class="h-10 w-10 rounded-full bg-primary-100 flex items-center justify-center flex-shrink-0">
+                                    <span class="text-sm font-medium text-primary-700"
+                                          x-text="getInitials(customer)"></span>
+                                </div>
+                                <div class="ml-4">
+                                    <div class="text-sm font-medium text-gray-900"
+                                         x-text="getFullName(customer)"></div>
+                                    <div class="text-sm text-gray-500"
+                                         x-text="customer.company || ''"></div>
+                                </div>
+                            </div>
+                        </td>
+
+                        {# -- Contact column (hidden on small screens) -- #}
+                        <td class="hidden md:table-cell px-6 py-4 whitespace-nowrap">
+                            <div class="text-sm text-gray-900" x-text="customer.email || '—'"></div>
+                            <div class="text-sm text-gray-500" x-text="customer.phone || ''"></div>
+                        </td>
+
+                        {# -- Address column (hidden on small & medium) -- #}
+                        <td class="hidden lg:table-cell px-6 py-4 whitespace-nowrap text-sm text-gray-500"
+                            x-text="customer.address || '—'">
+                        </td>
+
+                        {# -- Status badge -- #}
+                        <td class="px-6 py-4 whitespace-nowrap">
+                            <span x-show="customer.is_active"
+                                  class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                                Active
+                            </span>
+                            <span x-show="!customer.is_active"
+                                  class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">
+                                Inactive
+                            </span>
+                        </td>
+
+                        {# -- Action buttons -- #}
+                        <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium"
+                            @click.stop>
+                            <button @click="openEditModal(customer.id)"
+                                    title="Edit customer"
+                                    class="text-primary-600 hover:text-primary-900 mr-3">
+                                <svg class="h-4 w-4 inline" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                          d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                </svg>
+                                Edit
+                            </button>
+                            <button @click="confirmDelete(customer.id, getFullName(customer))"
+                                    title="Delete customer"
+                                    class="text-red-600 hover:text-red-900">
+                                <svg class="h-4 w-4 inline" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                          d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                </svg>
+                                Delete
+                            </button>
+                        </td>
+                    </tr>
+                </template>
+            </tbody>
+        </table>
+
+        {# ---- Pagination ---- #}
+        <div class="bg-white px-4 py-3 flex items-center justify-between border-t border-gray-200 sm:px-6">
+            <div class="flex-1 flex justify-between sm:hidden">
+                <button @click="prevPage()" :disabled="currentPage <= 1"
+                        class="relative inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium
+                               rounded-md text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">
+                    Previous
+                </button>
+                <button @click="nextPage()" :disabled="currentPage >= totalPages"
+                        class="ml-3 relative inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium
+                               rounded-md text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">
+                    Next
+                </button>
+            </div>
+            <div class="hidden sm:flex-1 sm:flex sm:items-center sm:justify-between">
+                <div>
+                    <p class="text-sm text-gray-700">
+                        Showing
+                        <span class="font-medium" x-text="((currentPage - 1) * perPage) + 1"></span>
+                        to
+                        <span class="font-medium" x-text="Math.min(currentPage * perPage, totalCustomers)"></span>
+                        of
+                        <span class="font-medium" x-text="totalCustomers"></span>
+                        results
+                    </p>
+                </div>
+                <div>
+                    <nav class="relative z-0 inline-flex rounded-md shadow-sm -space-x-px" aria-label="Pagination">
+                        <button @click="prevPage()" :disabled="currentPage <= 1"
+                                class="relative inline-flex items-center px-2 py-2 rounded-l-md border border-gray-300
+                                       bg-white text-sm font-medium text-gray-500 hover:bg-gray-50
+                                       disabled:opacity-50 disabled:cursor-not-allowed">
+                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+                            </svg>
+                        </button>
+
+                        <!-- Page numbers -->
+                        <template x-for="page in visiblePages" :key="page">
+                            <button @click="goToPage(page)"
+                                    :class="page === currentPage
+                                        ? 'z-10 bg-primary-50 border-primary-500 text-primary-600'
+                                        : 'bg-white border-gray-300 text-gray-500 hover:bg-gray-50'"
+                                    class="relative inline-flex items-center px-4 py-2 border text-sm font-medium"
+                                    x-text="page">
+                            </button>
+                        </template>
+
+                        <button @click="nextPage()" :disabled="currentPage >= totalPages"
+                                class="relative inline-flex items-center px-2 py-2 rounded-r-md border border-gray-300
+                                       bg-white text-sm font-medium text-gray-500 hover:bg-gray-50
+                                       disabled:opacity-50 disabled:cursor-not-allowed">
+                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                            </svg>
+                        </button>
+                    </nav>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {# ---- Customer Detail Slide-Over ---- #}
+    <div x-show="detailOpen" x-cloak
+         class="fixed inset-0 z-40"
+         @keydown.escape.window="closeDetail()">
+
+        <!-- Backdrop -->
+        <div x-show="detailOpen"
+             x-transition:enter="transition-opacity ease-out duration-300"
+             x-transition:enter-start="opacity-0"
+             x-transition:enter-end="opacity-100"
+             x-transition:leave="transition-opacity ease-in duration-200"
+             x-transition:leave-start="opacity-100"
+             x-transition:leave-end="opacity-0"
+             @click="closeDetail()"
+             class="fixed inset-0 bg-black bg-opacity-25 mt-16">
+        </div>
+
+        <!-- Panel -->
+        <div x-show="detailOpen"
+             x-transition:enter="transition ease-out duration-300"
+             x-transition:enter-start="translate-x-full"
+             x-transition:enter-end="translate-x-0"
+             x-transition:leave="transition ease-in duration-200"
+             x-transition:leave-start="translate-x-0"
+             x-transition:leave-end="translate-x-full"
+             class="fixed inset-y-0 right-0 w-full sm:w-96 bg-white shadow-xl mt-16 overflow-y-auto">
+
+            {# Panel header #}
+            <div class="px-4 py-4 border-b bg-gray-50 flex justify-between items-center sticky top-0 z-10">
+                <h2 class="text-lg font-semibold text-gray-900">Customer Details</h2>
+                <button @click="closeDetail()" class="text-gray-400 hover:text-gray-600">
+                    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+
+            {# Detail loading state #}
+            <div x-show="detailLoading" class="p-6 text-center">
+                <svg class="animate-spin h-8 w-8 text-primary-600 mx-auto" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor"
+                          d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+            </div>
+
+            {# Detail content #}
+            <div x-show="!detailLoading && selectedCustomer" class="p-6 space-y-6">
+
+                {# Contact card #}
+                <div class="flex items-center space-x-4">
+                    <div class="h-14 w-14 rounded-full bg-primary-100 flex items-center justify-center">
+                        <span class="text-lg font-semibold text-primary-700"
+                              x-text="selectedCustomer ? getInitials(selectedCustomer) : ''"></span>
+                    </div>
+                    <div>
+                        <h3 class="text-lg font-semibold text-gray-900"
+                            x-text="selectedCustomer ? getFullName(selectedCustomer) : ''"></h3>
+                        <p class="text-sm text-gray-500" x-text="selectedCustomer?.company || ''"></p>
+                    </div>
+                </div>
+
+                {# Contact info #}
+                <dl class="divide-y divide-gray-200">
+                    <div class="py-3 flex justify-between text-sm" x-show="selectedCustomer?.email">
+                        <dt class="text-gray-500">Email</dt>
+                        <dd class="text-gray-900">
+                            <a :href="'mailto:' + selectedCustomer?.email"
+                               class="text-primary-600 hover:text-primary-500"
+                               x-text="selectedCustomer?.email"></a>
+                        </dd>
+                    </div>
+                    <div class="py-3 flex justify-between text-sm" x-show="selectedCustomer?.phone">
+                        <dt class="text-gray-500">Phone</dt>
+                        <dd class="text-gray-900">
+                            <a :href="'tel:' + selectedCustomer?.phone"
+                               class="text-primary-600 hover:text-primary-500"
+                               x-text="selectedCustomer?.phone"></a>
+                        </dd>
+                    </div>
+                    <div class="py-3 flex justify-between text-sm" x-show="selectedCustomer?.address">
+                        <dt class="text-gray-500">Address</dt>
+                        <dd class="text-gray-900 text-right" x-text="selectedCustomer?.address"></dd>
+                    </div>
+                    <div class="py-3 flex justify-between text-sm" x-show="selectedCustomer?.eircode">
+                        <dt class="text-gray-500">Eircode</dt>
+                        <dd class="text-gray-900" x-text="selectedCustomer?.eircode"></dd>
+                    </div>
+                    <div class="py-3 flex justify-between text-sm">
+                        <dt class="text-gray-500">Status</dt>
+                        <dd>
+                            <span x-show="selectedCustomer?.is_active"
+                                  class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                                Active
+                            </span>
+                            <span x-show="!selectedCustomer?.is_active"
+                                  class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">
+                                Inactive
+                            </span>
+                        </dd>
+                    </div>
+                    <div class="py-3 flex justify-between text-sm" x-show="selectedCustomer?.created_at">
+                        <dt class="text-gray-500">Customer since</dt>
+                        <dd class="text-gray-900"
+                            x-text="selectedCustomer?.created_at ? new Date(selectedCustomer.created_at).toLocaleDateString() : ''">
+                        </dd>
+                    </div>
+                </dl>
+
+                {# Recent Jobs section #}
+                <div x-show="selectedCustomer?.recent_jobs?.length > 0">
+                    <h4 class="text-sm font-semibold text-gray-900 mb-2">
+                        Recent Jobs
+                        <span class="text-gray-400 font-normal"
+                              x-text="'(' + (selectedCustomer?.total_jobs || 0) + ' total)'"></span>
+                    </h4>
+                    <ul class="space-y-2">
+                        <template x-for="job in (selectedCustomer?.recent_jobs || [])" :key="job.id">
+                            <li class="flex items-center justify-between bg-gray-50 rounded-md px-3 py-2 text-sm">
+                                <span class="text-gray-900" x-text="job.title"></span>
+                                <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium"
+                                      :class="{
+                                          'bg-yellow-100 text-yellow-800': job.status === 'pending',
+                                          'bg-blue-100 text-blue-800': job.status === 'scheduled',
+                                          'bg-green-100 text-green-800': job.status === 'in_progress',
+                                          'bg-gray-100 text-gray-800': job.status === 'completed',
+                                          'bg-red-100 text-red-800': job.status === 'cancelled',
+                                      }"
+                                      x-text="job.status?.replace('_', ' ')"></span>
+                            </li>
+                        </template>
+                    </ul>
+                </div>
+
+                {# Notes section #}
+                <div>
+                    <div class="flex items-center justify-between mb-2">
+                        <h4 class="text-sm font-semibold text-gray-900">Notes</h4>
+                        <button @click="showNoteForm = !showNoteForm"
+                                class="text-xs text-primary-600 hover:text-primary-500 font-medium">
+                            <span x-show="!showNoteForm">+ Add Note</span>
+                            <span x-show="showNoteForm">Cancel</span>
+                        </button>
+                    </div>
+
+                    {# New note form #}
+                    <div x-show="showNoteForm" x-transition class="mb-3">
+                        <textarea x-model="newNoteContent"
+                                  rows="3"
+                                  placeholder="Write a note…"
+                                  class="block w-full border border-gray-300 rounded-md text-sm p-2
+                                         focus:ring-primary-500 focus:border-primary-500"></textarea>
+                        <div class="mt-2 flex justify-end">
+                            <button @click="addNote()"
+                                    :disabled="!newNoteContent.trim() || savingNote"
+                                    class="inline-flex items-center px-3 py-1.5 bg-primary-600 text-white text-xs
+                                           font-medium rounded-md hover:bg-primary-700 disabled:opacity-50
+                                           disabled:cursor-not-allowed transition-colors">
+                                <span x-show="!savingNote">Save Note</span>
+                                <span x-show="savingNote">Saving…</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    {# Existing notes #}
+                    <div class="space-y-2" x-show="(selectedCustomer?.customer_notes || []).length > 0">
+                        <template x-for="note in (selectedCustomer?.customer_notes || [])" :key="note.id">
+                            <div class="bg-gray-50 rounded-md px-3 py-2">
+                                <p class="text-sm text-gray-700" x-text="note.content"></p>
+                                <p class="text-xs text-gray-400 mt-1"
+                                   x-text="new Date(note.created_at).toLocaleString()"></p>
+                            </div>
+                        </template>
+                    </div>
+                    <p x-show="!showNoteForm && (selectedCustomer?.customer_notes || []).length === 0"
+                       class="text-sm text-gray-400 italic">No notes yet.</p>
+                </div>
+
+                {# Detail action buttons #}
+                <div class="pt-4 border-t flex space-x-3">
+                    <button @click="openEditModal(selectedCustomer?.id)"
+                            class="flex-1 inline-flex justify-center items-center px-4 py-2 border border-gray-300
+                                   rounded-md text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors">
+                        Edit
+                    </button>
+                    <button @click="confirmDelete(selectedCustomer?.id, getFullName(selectedCustomer))"
+                            class="flex-1 inline-flex justify-center items-center px-4 py-2 border border-red-300
+                                   rounded-md text-sm font-medium text-red-700 bg-white hover:bg-red-50 transition-colors">
+                        Delete
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {# ---- Create / Edit Modal (injected by HTMX or inline Alpine) ---- #}
+    <div x-show="modalOpen" x-cloak
+         class="fixed inset-0 z-50 overflow-y-auto"
+         @keydown.escape.window="closeModal()">
+
+        <!-- Backdrop -->
+        <div x-show="modalOpen"
+             x-transition:enter="transition-opacity ease-out duration-300"
+             x-transition:enter-start="opacity-0"
+             x-transition:enter-end="opacity-100"
+             x-transition:leave="transition-opacity ease-in duration-200"
+             x-transition:leave-start="opacity-100"
+             x-transition:leave-end="opacity-0"
+             @click="closeModal()"
+             class="fixed inset-0 bg-black bg-opacity-50">
+        </div>
+
+        <!-- Modal panel -->
+        <div class="flex min-h-full items-center justify-center p-4">
+            <div x-show="modalOpen"
+                 x-transition:enter="transition ease-out duration-300"
+                 x-transition:enter-start="opacity-0 scale-95"
+                 x-transition:enter-end="opacity-100 scale-100"
+                 x-transition:leave="transition ease-in duration-200"
+                 x-transition:leave-start="opacity-100 scale-100"
+                 x-transition:leave-end="opacity-0 scale-95"
+                 @click.stop
+                 class="relative bg-white rounded-lg shadow-xl w-full max-w-lg">
+
+                {# Modal header #}
+                <div class="px-6 py-4 border-b">
+                    <h3 class="text-lg font-semibold text-gray-900"
+                        x-text="editingCustomerId ? 'Edit Customer' : 'Add New Customer'"></h3>
+                    <button @click="closeModal()"
+                            class="absolute top-4 right-4 text-gray-400 hover:text-gray-600">
+                        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+
+                {# Modal form #}
+                <form @submit.prevent="saveCustomer()" class="px-6 py-4 space-y-4">
+
+                    {# Name fields #}
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label for="first_name" class="block text-sm font-medium text-gray-700">First Name *</label>
+                            <input id="first_name" type="text" x-model="form.first_name" required
+                                   class="mt-1 block w-full border border-gray-300 rounded-md text-sm py-2 px-3
+                                          focus:ring-primary-500 focus:border-primary-500">
+                        </div>
+                        <div>
+                            <label for="last_name" class="block text-sm font-medium text-gray-700">Last Name *</label>
+                            <input id="last_name" type="text" x-model="form.last_name" required
+                                   class="mt-1 block w-full border border-gray-300 rounded-md text-sm py-2 px-3
+                                          focus:ring-primary-500 focus:border-primary-500">
+                        </div>
+                    </div>
+
+                    {# Email #}
+                    <div>
+                        <label for="email" class="block text-sm font-medium text-gray-700">Email</label>
+                        <input id="email" type="email" x-model="form.email"
+                               class="mt-1 block w-full border border-gray-300 rounded-md text-sm py-2 px-3
+                                      focus:ring-primary-500 focus:border-primary-500">
+                    </div>
+
+                    {# Phone #}
+                    <div>
+                        <label for="phone" class="block text-sm font-medium text-gray-700">Phone</label>
+                        <input id="phone" type="tel" x-model="form.phone"
+                               class="mt-1 block w-full border border-gray-300 rounded-md text-sm py-2 px-3
+                                      focus:ring-primary-500 focus:border-primary-500">
+                    </div>
+
+                    {# Company #}
+                    <div>
+                        <label for="company" class="block text-sm font-medium text-gray-700">Company</label>
+                        <input id="company" type="text" x-model="form.company"
+                               class="mt-1 block w-full border border-gray-300 rounded-md text-sm py-2 px-3
+                                      focus:ring-primary-500 focus:border-primary-500">
+                    </div>
+
+                    {# Address #}
+                    <div>
+                        <label for="address" class="block text-sm font-medium text-gray-700">Address</label>
+                        <input id="address" type="text" x-model="form.address"
+                               class="mt-1 block w-full border border-gray-300 rounded-md text-sm py-2 px-3
+                                      focus:ring-primary-500 focus:border-primary-500">
+                    </div>
+
+                    {# Eircode #}
+                    <div>
+                        <label for="eircode" class="block text-sm font-medium text-gray-700">Eircode</label>
+                        <input id="eircode" type="text" x-model="form.eircode"
+                               placeholder="e.g. D02 XY45"
+                               class="mt-1 block w-full border border-gray-300 rounded-md text-sm py-2 px-3
+                                      focus:ring-primary-500 focus:border-primary-500">
+                    </div>
+
+                    {# Form error #}
+                    <div x-show="formError" class="rounded-md bg-red-50 p-3">
+                        <p class="text-sm text-red-700" x-text="formError"></p>
+                    </div>
+
+                    {# Buttons #}
+                    <div class="flex justify-end space-x-3 pt-2">
+                        <button type="button" @click="closeModal()"
+                                class="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700
+                                       bg-white hover:bg-gray-50 transition-colors">
+                            Cancel
+                        </button>
+                        <button type="submit" :disabled="saving"
+                                class="px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-md
+                                       hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed
+                                       transition-colors">
+                            <span x-show="!saving" x-text="editingCustomerId ? 'Update' : 'Create'"></span>
+                            <span x-show="saving">Saving…</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    {# ---- Delete Confirmation Modal ---- #}
+    <div x-show="deleteModalOpen" x-cloak
+         class="fixed inset-0 z-50 overflow-y-auto"
+         @keydown.escape.window="deleteModalOpen = false">
+
+        <div x-show="deleteModalOpen"
+             x-transition:enter="transition-opacity ease-out duration-300"
+             x-transition:enter-start="opacity-0"
+             x-transition:enter-end="opacity-100"
+             x-transition:leave="transition-opacity ease-in duration-200"
+             @click="deleteModalOpen = false"
+             class="fixed inset-0 bg-black bg-opacity-50"></div>
+
+        <div class="flex min-h-full items-center justify-center p-4">
+            <div x-show="deleteModalOpen"
+                 x-transition:enter="transition ease-out duration-300"
+                 x-transition:enter-start="opacity-0 scale-95"
+                 x-transition:enter-end="opacity-100 scale-100"
+                 x-transition:leave="transition ease-in duration-200"
+                 x-transition:leave-start="opacity-100 scale-100"
+                 x-transition:leave-end="opacity-0 scale-95"
+                 @click.stop
+                 class="relative bg-white rounded-lg shadow-xl w-full max-w-md p-6">
+
+                <div class="flex items-start">
+                    <div class="flex-shrink-0 flex items-center justify-center h-12 w-12 rounded-full bg-red-100">
+                        <svg class="h-6 w-6 text-red-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                  d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                    </div>
+                    <div class="ml-4">
+                        <h3 class="text-lg font-medium text-gray-900">Delete Customer</h3>
+                        <p class="mt-2 text-sm text-gray-500">
+                            Are you sure you want to delete
+                            <strong x-text="deletingCustomerName"></strong>?
+                            This will deactivate the customer record.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="mt-6 flex justify-end space-x-3">
+                    <button @click="deleteModalOpen = false"
+                            class="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium
+                                   text-gray-700 bg-white hover:bg-gray-50 transition-colors">
+                        Cancel
+                    </button>
+                    <button @click="deleteCustomer()"
+                            :disabled="deleting"
+                            class="px-4 py-2 bg-red-600 text-white text-sm font-medium rounded-md
+                                   hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed
+                                   transition-colors">
+                        <span x-show="!deleting">Delete</span>
+                        <span x-show="deleting">Deleting…</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {# ---- Success Toast ---- #}
+    <div x-show="toast.show" x-cloak
+         x-transition:enter="transition ease-out duration-300"
+         x-transition:enter-start="opacity-0 translate-y-2"
+         x-transition:enter-end="opacity-100 translate-y-0"
+         x-transition:leave="transition ease-in duration-200"
+         x-transition:leave-start="opacity-100 translate-y-0"
+         x-transition:leave-end="opacity-0 translate-y-2"
+         class="fixed bottom-4 right-4 z-50">
+        <div class="rounded-md p-4 shadow-lg"
+             :class="toast.type === 'success' ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'">
+            <div class="flex items-center">
+                <svg x-show="toast.type === 'success'" class="h-5 w-5 text-green-400 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+                </svg>
+                <svg x-show="toast.type === 'error'" class="h-5 w-5 text-red-400 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+                <span class="text-sm font-medium" x-text="toast.message"></span>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/customers.js"></script>
+{% endblock %}
