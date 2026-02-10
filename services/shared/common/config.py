@@ -26,12 +26,12 @@ class Settings(BaseSettings):
     """
     
     # Application
-    app_name: str = "CRM Calendar"
+    app_name: str = "Workflow Platform"
     debug: bool = False
     
     # Database
-    database_url: str = "postgresql://postgres:postgres@localhost:5432/crm_calendar"
-    test_database_url: str = "postgresql://postgres:postgres@localhost:5432/crm_calendar_test"
+    database_url: str = "postgresql://postgres:postgres@localhost:5432/workflow_platform"
+    test_database_url: str = "postgresql://postgres:postgres@localhost:5432/workflow_platform_test"
     
     # Security
     secret_key: str = "your-secret-key-change-in-production"

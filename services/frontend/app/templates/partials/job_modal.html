@@ -56,7 +56,7 @@
                                name="title" 
                                required
                                value="{{ job.title if job else '' }}"
-                               class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-primary-500 focus:border-primary-500"
+                               class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-teal-500 focus:border-teal-500"
                                placeholder="e.g., Kitchen Renovation">
                     </div>
                     
@@ -68,7 +68,7 @@
                         <textarea id="description" 
                                   name="description" 
                                   rows="3"
-                                  class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-primary-500 focus:border-primary-500"
+                                  class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-teal-500 focus:border-teal-500"
                                   placeholder="Job details...">{{ job.description if job else '' }}</textarea>
                     </div>
                     
@@ -82,7 +82,7 @@
                                    id="start_date" 
                                    name="start_date"
                                    value="{{ date if date else (job.start_time.strftime('%Y-%m-%d') if job and job.start_time else '') }}"
-                                   class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-primary-500 focus:border-primary-500">
+                                   class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-teal-500 focus:border-teal-500">
                         </div>
                         <div>
                             <label for="start_time" class="block text-sm font-medium text-gray-700 mb-1">
@@ -92,7 +92,7 @@
                                    id="start_time" 
                                    name="start_time"
                                    value="{{ job.start_time.strftime('%H:%M') if job and job.start_time else '09:00' }}"
-                                   class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-primary-500 focus:border-primary-500">
+                                   class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-teal-500 focus:border-teal-500">
                         </div>
                     </div>
                     
@@ -105,7 +105,7 @@
                                    id="end_date" 
                                    name="end_date"
                                    value="{{ date if date else (job.end_time.strftime('%Y-%m-%d') if job and job.end_time else '') }}"
-                                   class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-primary-500 focus:border-primary-500">
+                                   class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-teal-500 focus:border-teal-500">
                         </div>
                         <div>
                             <label for="end_time" class="block text-sm font-medium text-gray-700 mb-1">
@@ -115,7 +115,7 @@
                                    id="end_time" 
                                    name="end_time"
                                    value="{{ job.end_time.strftime('%H:%M') if job and job.end_time else '17:00' }}"
-                                   class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-primary-500 focus:border-primary-500">
+                                   class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-teal-500 focus:border-teal-500">
                         </div>
                     </div>
                     
@@ -127,7 +127,7 @@
                             </label>
                             <select id="priority" 
                                     name="priority"
-                                    class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-primary-500 focus:border-primary-500">
+                                    class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-teal-500 focus:border-teal-500">
                                 <option value="low" {% if job and job.priority == 'low' %}selected{% endif %}>Low</option>
                                 <option value="normal" {% if not job or job.priority == 'normal' %}selected{% endif %}>Normal</option>
                                 <option value="high" {% if job and job.priority == 'high' %}selected{% endif %}>High</option>
@@ -140,7 +140,7 @@
                             </label>
                             <select id="status" 
                                     name="status"
-                                    class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-primary-500 focus:border-primary-500">
+                                    class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-teal-500 focus:border-teal-500">
                                 <option value="pending" {% if not job or job.status == 'pending' %}selected{% endif %}>Pending</option>
                                 <option value="scheduled" {% if job and job.status == 'scheduled' %}selected{% endif %}>Scheduled</option>
                                 <option value="in_progress" {% if job and job.status == 'in_progress' %}selected{% endif %}>In Progress</option>
@@ -158,7 +158,7 @@
                             </label>
                             <select id="assigned_employee_id" 
                                     name="assigned_employee_id"
-                                    class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-primary-500 focus:border-primary-500">
+                                    class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-teal-500 focus:border-teal-500">
                                 <option value="">-- Select Employee --</option>
                                 <!-- TODO: Populate from user service -->
                             </select>
@@ -169,7 +169,7 @@
                             </label>
                             <select id="customer_id" 
                                     name="customer_id"
-                                    class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-primary-500 focus:border-primary-500">
+                                    class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-teal-500 focus:border-teal-500">
                                 <option value="">-- Select Customer --</option>
                                 <!-- TODO: Populate from customer service -->
                             </select>
@@ -185,7 +185,7 @@
                                id="location" 
                                name="location"
                                value="{{ job.location if job else '' }}"
-                               class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-primary-500 focus:border-primary-500"
+                               class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-teal-500 focus:border-teal-500"
                                placeholder="123 Main Street, Dublin">
                     </div>
                     
@@ -198,7 +198,7 @@
                                    id="eircode" 
                                    name="eircode"
                                    value="{{ job.eircode if job else '' }}"
-                                   class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-primary-500 focus:border-primary-500"
+                                   class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-teal-500 focus:border-teal-500"
                                    placeholder="D02 XY45">
                         </div>
                         <div>
@@ -210,7 +210,7 @@
                                    name="estimated_duration"
                                    min="0"
                                    value="{{ job.estimated_duration if job else '' }}"
-                                   class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-primary-500 focus:border-primary-500"
+                                   class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-teal-500 focus:border-teal-500"
                                    placeholder="240">
                         </div>
                     </div>
@@ -223,7 +223,7 @@
                         <textarea id="notes" 
                                   name="notes" 
                                   rows="2"
-                                  class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-primary-500 focus:border-primary-500"
+                                  class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-teal-500 focus:border-teal-500"
                                   placeholder="Notes for your team...">{{ job.notes if job else '' }}</textarea>
                     </div>
                     
@@ -254,7 +254,7 @@
                             Cancel
                         </button>
                         <button type="submit"
-                                class="px-4 py-2 text-sm font-medium text-white bg-primary-600 rounded-md hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500">
+                                class="px-4 py-2 text-sm font-medium text-white bg-orange-500 rounded-md hover:bg-orange-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-orange-400">
                             {% if is_edit %}Save Changes{% else %}Create Job{% endif %}
                         </button>
                     </div>

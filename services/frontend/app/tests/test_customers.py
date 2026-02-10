@@ -231,8 +231,8 @@ class TestCustomersNavigation:
     def test_customers_page_extends_base(self, client: TestClient) -> None:
         """Page should extend base.html (includes nav and footer)."""
         response = client.get("/customers")
-        # base.html renders the <nav> with 'CRM Calendar'
-        assert "CRM Calendar" in response.text
+        # base.html renders the <nav> with 'Workflow Platform'
+        assert "Workflow Platform" in response.text
 
     def test_redirect_root_does_not_go_to_customers(self, client: TestClient) -> None:
         """Root / should redirect to /calendar, not /customers."""

@@ -223,7 +223,8 @@ async def day_view(
             "request": request,
             "date": day_date,
             "date_str": date_str,
-            "events": [],  # TODO: fetch from job-service
+            # TODO(job-integration): Fetch events from job-service for this specific date
+            "events": [],
         },
     )
 
@@ -245,7 +246,8 @@ async def job_queue_panel(request: Request) -> HTMLResponse:
         "partials/job_queue.html",
         {
             "request": request,
-            "jobs": [],  # TODO: fetch from job-service
+            # TODO(job-integration): Fetch unscheduled jobs from job-service
+            "jobs": [],
         },
     )
 
@@ -271,7 +273,8 @@ async def job_modal(
     """
     job: Optional[dict] = None
     if job_id:
-        # TODO: fetch job from job-bl-service via service_client
+        # TODO(job-integration): Fetch job details from job-bl-service via service_client
+        # Example: job = await service_client.get_job(job_id)
         pass
 
     return templates.TemplateResponse(

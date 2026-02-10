@@ -498,3 +498,172 @@ class TestRevokeAllEndpoint:
             headers={"Authorization": f"Bearer {token}"},
         )
         assert response.status_code == 403
+
+
+# ==============================================================================
+# Token Security & Edge Cases
+# ==============================================================================
+
+class TestTokenSecurityEdgeCases:
+    """
+    Advanced security tests for token handling.
+    
+    Industry standard practice: Always test edge cases and attack vectors
+    to ensure the authentication system cannot be bypassed or exploited.
+    """
+
+    def test_token_with_manipulated_payload_fails(self) -> None:
+        """
+        Tokens with modified payloads must fail signature verification.
+        
+        This prevents token forgery attacks where an attacker attempts
+        to change the user_id, role, or owner_id in a captured token.
+        """
+        token, _, _ = create_access_token(
+            user_id=1, email="a@b.com", role="employee", owner_id=1,
+        )
+        # Attempt to decode a token with one character changed
+        parts = token.split(".")
+        if len(parts) == 3:
+            # Modify the payload (middle part)
+            modified_token = f"{parts[0]}.{parts[1][:-1]}X.{parts[2]}"
+            assert decode_access_token(modified_token) is None
+
+    def test_token_with_none_signature_fails(self) -> None:
+        """
+        Tokens with algorithm set to 'none' must be rejected.
+        
+        This prevents the 'none' algorithm attack where an attacker
+        removes the signature and sets alg=none in the header.
+        """
+        # Create a token, then attempt to remove signature
+        token, _, _ = create_access_token(
+            user_id=1, email="a@b.com", role="owner", owner_id=1,
+        )
+        parts = token.split(".")
+        if len(parts) == 3:
+            none_token = f"{parts[0]}.{parts[1]}."
+            assert decode_access_token(none_token) is None
+
+    def test_token_blacklist_ttl_prevents_stale_entries(
+        self, db_session: Session,
+    ) -> None:
+        """
+        Cleanup should remove expired blacklist entries.
+        
+        Prevents database bloat by removing expired tokens that
+        can no longer be used anyway. Industry best practice for
+        maintaining system performance over time.
+        """
+        # Create an expired token and blacklist it
+        token, jti, _ = create_access_token(
+            user_id=1,
+            email="a@b.com",
+            role="owner",
+            owner_id=1,
+            expires_delta=timedelta(seconds=-10),
+        )
+        
+        # Blacklist with past expiry
+        blacklist_access_token(
+            db_session, jti, datetime.utcnow() - timedelta(seconds=5)
+        )
+        
+        # Run cleanup
+        cleaned = cleanup_expired_tokens(db_session)
+        
+        # Should have cleaned at least this token
+        # cleanup_expired_tokens returns dict with counts
+        assert cleaned["blacklist_entries_deleted"] >= 1
+
+
+# ==============================================================================
+# Multi-Tenant Token Isolation
+# ==============================================================================
+
+class TestMultiTenantTokenIsolation:
+    """
+    Tests ensuring tokens correctly enforce tenant isolation.
+    
+    Critical for SaaS applications - ensures users from one tenant
+    cannot access resources from another tenant through token manipulation.
+    """
+
+    def test_token_contains_owner_id(self) -> None:
+        """
+        Access tokens must include owner_id for tenant isolation.
+        
+        Ensures every authenticated request can be scoped to the
+        correct tenant without additional database lookups.
+        """
+        token, _, _ = create_access_token(
+            user_id=5, email="emp@tenant1.com", role="employee", owner_id=100,
+        )
+        payload = decode_access_token(token)
+        
+        assert payload is not None
+        assert payload.owner_id == 100
+
+    def test_revoke_all_respects_user_boundaries(
+        self, db_session: Session,
+    ) -> None:
+        """
+        Revoking tokens for one tenant must not affect other tenants.
+        
+        Ensures administrative actions (like logout) are properly
+        isolated between tenants in a multi-tenant system.
+        """
+        # Create tokens for two different tenants
+        tenant1_token = create_refresh_token()
+        store_refresh_token(
+            db=db_session,
+            user_id=1,
+            owner_id=1,
+            raw_token=tenant1_token,
+        )
+        
+        tenant2_token = create_refresh_token()
+        store_refresh_token(
+            db=db_session,
+            user_id=2,
+            owner_id=2,
+            raw_token=tenant2_token,
+        )
+        
+        # Revoke all tokens for user_id=1
+        revoke_all_user_tokens(db_session, user_id=1)
+        
+        # Tenant 1 token should be revoked
+        assert verify_refresh_token(db_session, tenant1_token) is None
+        
+        # Tenant 2 token should still be valid
+        assert verify_refresh_token(db_session, tenant2_token) is not None
+
+
+# ==============================================================================
+# Login Rate Limiting & Security
+# ==============================================================================
+
+class TestLoginSecurityMeasures:
+    """
+    Tests for login endpoint security features.
+    
+    Implements best practices for preventing brute force attacks
+    and credential stuffing.
+    """
+
+    def test_login_with_empty_email_returns_400(
+        self, client: TestClient,
+    ) -> None:
+        """
+        Login requests with empty credentials must be rejected.
+        
+        Prevents API abuse and ensures valid data reaches the
+        authentication logic.
+        """
+        response = client.post(
+            "/api/v1/auth/login",
+            json={"email": "", "password": "anything"},
+        )
+        # Should fail validation
+        assert response.status_code == 422

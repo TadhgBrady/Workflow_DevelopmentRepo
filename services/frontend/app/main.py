@@ -51,8 +51,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 # -- Application factory ------------------------------------------------------
 
 app = FastAPI(
-    title="CRM Calendar Frontend",
-    description="Web frontend for CRM Calendar application",
+    title="Workflow Platform Frontend",
+    description="Web frontend for Workflow Platform application",
     version="1.0.0",
     docs_url="/api/docs",
     redoc_url=None,

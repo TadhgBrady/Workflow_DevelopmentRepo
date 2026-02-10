@@ -1,7 +1,7 @@
-# CRM Calendar — Microservices Application
+# Workflow Platform — Microservices Application
 
-A **multi-tenant CRM calendar** application built with a layered microservices architecture.  
-The system features **11 Docker services** (NGINX gateway, 3 DB-access services, 3 business-logic services, an auth service, a frontend, PostgreSQL, and Redis), **150 automated tests**, and industry-standard security through an NGINX reverse-proxy gateway.
+A **multi-tenant workflow and calendar management platform** built with a layered microservices architecture.  
+The system features **11 Docker services** (NGINX gateway, 3 DB-access services, 3 business-logic services, an auth service, a frontend, PostgreSQL, and Redis), **177 automated tests**, and industry-standard security through an NGINX reverse-proxy gateway.
 
 | Frontend Stack | Backend Stack | Infrastructure |
 |---|---|---|
@@ -653,7 +653,7 @@ Each service has its own `requirements.txt`. The shared library at `services/sha
 
 ## Running Tests
 
-The project contains **190 test functions** across **10 test files** using pytest.
+The project contains **177 test functions** across **10 test files** using pytest.
 
 ```bash
 # Run tests for a specific service
@@ -675,19 +675,76 @@ done
 
 | Service | Test File | Tests |
 |---------|-----------|:-----:|
-| auth-service | `app/tests/test_auth.py` | 35 |
-| user-db-access-service | `app/tests/test_user.py` | 21 |
-| job-db-access-service | `app/tests/test_job.py` | 20 |
-| customer-db-access-service | `app/tests/test_customer.py` | 16 |
+| auth-service | `app/tests/test_auth.py` | 29 |
+| user-db-access-service | `tests/test_user.py` | 17 |
+| job-db-access-service | `tests/test_job.py` | 18 |
+| customer-db-access-service | `tests/test_customer.py` | 16 |
+| job-bl-service | `app/tests/test_jobs.py` | 11 |
 | user-bl-service | `app/tests/test_users.py` | 14 |
-| frontend | `app/tests/test_calendar.py` | 14 |
 | customer-bl-service | `app/tests/test_customers.py` | 12 |
-| job-bl-service | `app/tests/test_jobs.py` | 12 |
+| frontend | `app/tests/test_calendar.py` | 14 |
 | frontend | `app/tests/test_customers.py` | 40 |
 | frontend | `app/tests/test_api_proxy.py` | 6 |
-| | **Total** | **190** |
+| | **Total** | **177** |
 
-Tests use `TestClient`, `AsyncMock` for service-to-service calls, and in-memory SQLite for DB-access service tests.
+---
+
+### Testing Methodology
+
+All **177 tests** were reviewed against the actual source code to make sure every test checks something the application genuinely does — no tests for features that don't exist. Any tests that didn't match reality were removed or corrected.
+
+#### How the Tests Are Organised
+
+The tests follow the same layered architecture as the application itself. Each layer is tested differently depending on what it's responsible for.
+
+**Database Services** — *"Does the data get stored and retrieved correctly?"*
+
+These services (auth, user-db, job-db, customer-db) handle all direct database operations. Their tests use a lightweight **in-memory database** so they run in seconds without needing Docker or PostgreSQL.
+
+What's tested:
+- Creating, reading, updating, and deleting records
+- Searching and filtering (e.g. searching customers by name or phone number)
+- Pagination (fetching page 1-of-5 results)
+- Soft-deleting records and bringing them back (reactivation)
+- Date range queries for the calendar
+- Priority ordering in the job queue (urgent jobs show first)
+- Audit history — recording who changed what and when
+- Input validation — rejecting invalid emails, unknown roles, etc.
+- Duplicate detection — blocking two users from registering with the same email
+
+**Business Logic Services** — *"Are the rules enforced correctly?"*
+
+These services (user-bl, job-bl, customer-bl) sit between the frontend and the database, enforcing permissions and adding extra data. Their tests use **mock data** instead of calling real downstream services — this keeps tests fast and focused on the logic itself.
+
+What's tested:
+- **Tenant isolation** — users from Business A can't see Business B's data (returns 403 Forbidden)
+- **Role-based access** — employees can't delete records, only owners/admins can
+- **Data enrichment** — when you view a job, the system automatically looks up and attaches the customer's name and the assigned employee's name
+- **Scheduling conflicts** — the system detects when two jobs overlap in time and warns before double-booking an employee
+- **Automatic context injection** — the logged-in user's tenant ID is automatically attached to every request so users only ever see their own data
+
+Each BL service is tested from two perspectives: an **owner** account (full permissions) and an **employee** account (limited permissions).
+
+**Frontend Service** — *"Do the pages render correctly?"*
+
+The frontend serves HTML pages, so its tests check that the right content appears on each page.
+
+What's tested:
+- Pages load successfully (HTTP 200)
+- Required UI elements are present — search bars, tables, modals, buttons, pagination controls
+- HTMX partials return valid HTML fragments (create/edit modals, detail panels, delete confirmations)
+- JavaScript files are served and contain the expected functions
+- Navigation works — the navbar has the right links, and the root URL redirects to the calendar
+
+#### What's Not Tested
+
+| Area | Why |
+|------|-----|
+| Full user journeys across all services | That would need the entire Docker stack running — better suited for a CI/CD pipeline than unit tests |
+| Real PostgreSQL | An in-memory database is used instead for speed; the queries are simple enough that the behaviour is identical |
+| Redis caching | Caching improves performance but doesn't change what data is returned — validated manually |
+| NGINX routing and rate limiting | Infrastructure config tested manually with browser/curl, not automated |
+| Interactive browser behaviour | The tests check that the right HTML and JS is served, but don't simulate actual clicks or form submissions |
 
 ---
 
@@ -893,7 +950,7 @@ Service URLs are resolved automatically via Docker Compose DNS (service names). 
 | NGINX | 1.25-alpine | Reverse proxy, rate limiting, security headers |
 | PostgreSQL | 15-alpine | Relational database with triggers and audit trails |
 | Redis | 7-alpine | In-memory cache — token blacklist, response caching (128 MB, LRU, AOF) |
-| pytest | latest | Testing framework (150 tests) |
+| pytest | latest | Testing framework (177 unit tests) |
 
 ---
 

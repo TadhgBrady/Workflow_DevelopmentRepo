@@ -1,7 +1,25 @@
 {% extends "base.html" %}
 
 {% block content %}
-<!-- Calendar Page ─ main month-view with header, grid, and status legend. -->
+{#
+  Calendar Page - Main monthly view with header, grid, and status legend
+
+  Features:
+  - Month navigation (previous/today/next)
+  - View switcher (Month/Week/Day) - UI placeholder for future implementation
+  - Job creation modal
+  - Drag-and-drop job rescheduling
+  - HTMX-powered partial updates for smooth navigation
+  - Alpine.js for client-side interactivity
+
+  Template Variables:
+  - year, month: Currently displayed month
+  - month_name: Full month name (e.g., "February")
+  - prev_year, prev_month: Previous month coordinates
+  - next_year, next_month: Next month coordinates
+  - calendar_days: 42-cell calendar grid data
+  - weekdays: Mon-Sun header labels
+#}
 <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-6"
      x-data="calendarApp()"
      x-init="init()">
@@ -56,15 +74,15 @@
             <!-- View Switcher (Month / Week / Day) -->
             <div class="flex rounded-md shadow-sm" role="group" aria-label="Calendar view">
                 <button type="button"
-                        class="px-4 py-2 text-sm font-medium text-gray-900 bg-white border border-gray-200 rounded-l-lg hover:bg-gray-100 hover:text-primary-600">
+                        class="px-4 py-2 text-sm font-medium text-gray-900 bg-white border border-gray-200 rounded-l-lg hover:bg-gray-100 hover:text-teal-600">
                     Month
                 </button>
                 <button type="button"
-                        class="px-4 py-2 text-sm font-medium text-gray-500 bg-white border-t border-b border-gray-200 hover:bg-gray-100 hover:text-primary-600">
+                        class="px-4 py-2 text-sm font-medium text-gray-500 bg-white border-t border-b border-gray-200 hover:bg-gray-100 hover:text-teal-600">
                     Week
                 </button>
                 <button type="button"
-                        class="px-4 py-2 text-sm font-medium text-gray-500 bg-white border border-gray-200 rounded-r-lg hover:bg-gray-100 hover:text-primary-600">
+                        class="px-4 py-2 text-sm font-medium text-gray-500 bg-white border border-gray-200 rounded-r-lg hover:bg-gray-100 hover:text-teal-600">
                     Day
                 </button>
             </div>
@@ -73,7 +91,7 @@
             <button hx-get="/calendar/job-modal"
                     hx-target="#modal-container"
                     hx-swap="innerHTML"
-                    class="inline-flex items-center px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-md hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 transition-colors">
+                    class="inline-flex items-center px-4 py-2 bg-orange-500 text-white text-sm font-medium rounded-md hover:bg-orange-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-orange-400 transition-colors">
                 <svg class="h-5 w-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
                 </svg>
@@ -147,12 +165,14 @@
 
             /**
              * Fetch calendar events from the job service for the current
-             * month.  Uses the last day of the month (calculated from a
+             * month. Uses the last day of the month (calculated from a
              * Date object) so February, short months, etc. are correct.
              *
              * Relies on the global authFetch() helper (defined in
              * base.html) which injects the Bearer token and handles
              * silent token refresh on 401.
+             *
+             * @throws {Error} If the API request fails or returns invalid data.
              */
             async loadEvents() {
                 try {
@@ -181,14 +201,25 @@
                     if (response.ok) {
                         const data = await response.json();
                         console.log('Loaded events:', data);
-                        // TODO: overlay events onto the calendar grid cells.
+                        // TODO(job-integration): Overlay events onto calendar grid cells
+                        // This requires matching events by date and updating the DOM
                     } else if (response.status === 401) {
                         console.warn('Not authenticated — redirecting to login.');
+                        // Authentication is handled by authFetch() middleware
                     } else {
-                        console.error('Failed to load events:', response.status, response.statusText);
+                        const errorMsg = `Failed to load calendar events: ${response.status} ${response.statusText}`;
+                        console.error(errorMsg);
+                        // Display error to user if notification system is available
+                        if (window.showNotification) {
+                            window.showNotification('error', 'Unable to load calendar events. Please try again.');
+                        }
                     }
-                } catch (/** @type {Error} */ error) {
+                } catch (error) {
                     console.error('Failed to load events:', error);
+                    // Display generic error message to user
+                    if (window.showNotification) {
+                        window.showNotification('error', 'An error occurred while loading calendar events.');
+                    }
                 }
             },
 
@@ -230,6 +261,7 @@
 
             /**
              * Handle a job card being dropped on a calendar day.
+             * Sends a PATCH request to update the job's scheduled date.
              *
              * @param {DragEvent} event — Native drop event.
              * @param {string}    date  — Target date (YYYY-MM-DD).
@@ -240,7 +272,18 @@
 
                 if (jobId) {
                     console.log(`Moving job ${jobId} to ${date}`);
-                    // TODO: PATCH /api/jobs/{jobId} with new scheduled date.
+                    // TODO(job-integration): Send PATCH request to /api/jobs/{jobId}
+                    // Update scheduled_date field and refresh calendar grid
+                    try {
+                        // const response = await authFetch(`/api/jobs/${jobId}`, {
+                        //     method: 'PATCH',
+                        //     headers: { 'Content-Type': 'application/json' },
+                        //     body: JSON.stringify({ scheduled_date: date })
+                        // });
+                        // if (response.ok) await this.loadEvents();
+                    } catch (error) {
+                        console.error('Failed to reschedule job:', error);
+                    }
                 }
 
                 this.draggedJob = null;

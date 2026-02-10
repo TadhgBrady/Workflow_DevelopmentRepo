@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ title }} - CRM Calendar</title>
+    <title>{{ title }} - Workflow Platform</title>
     
     <!-- Tailwind CSS CDN -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -21,16 +21,52 @@
                 extend: {
                     colors: {
                         primary: {
-                            50: '#eff6ff',
-                            100: '#dbeafe',
-                            200: '#bfdbfe',
-                            300: '#93c5fd',
-                            400: '#60a5fa',
-                            500: '#3b82f6',
-                            600: '#2563eb',
-                            700: '#1d4ed8',
-                            800: '#1e40af',
-                            900: '#1e3a8a',
+                            50: '#f0f9ff',
+                            100: '#e0f2fe',
+                            200: '#bae6fd',
+                            300: '#7dd3fc',
+                            400: '#38bdf8',
+                            500: '#0ea5e9',
+                            600: '#0284c7',
+                            700: '#0369a1',
+                            800: '#075985',
+                            900: '#0c4a6e',
+                        },
+                        navy: {
+                            50: '#f8fafc',
+                            100: '#f1f5f9',
+                            200: '#e2e8f0',
+                            300: '#cbd5e1',
+                            400: '#94a3b8',
+                            500: '#64748b',
+                            600: '#1e3a5f',
+                            700: '#1a3354',
+                            800: '#152b49',
+                            900: '#0f1f35',
+                        },
+                        teal: {
+                            50: '#f0fdfa',
+                            100: '#ccfbf1',
+                            200: '#99f6e4',
+                            300: '#5eead4',
+                            400: '#2dd4bf',
+                            500: '#14b8a6',
+                            600: '#0d9488',
+                            700: '#0f766e',
+                            800: '#115e59',
+                            900: '#134e4a',
+                        },
+                        orange: {
+                            50: '#fff7ed',
+                            100: '#ffedd5',
+                            200: '#fed7aa',
+                            300: '#fdba74',
+                            400: '#fb923c',
+                            500: '#f97316',
+                            600: '#ea580c',
+                            700: '#c2410c',
+                            800: '#9a3412',
+                            900: '#7c2d12',
                         }
                     }
                 }
@@ -65,7 +101,7 @@
         /* Priority indicators */
         .priority-urgent { border-left: 4px solid #dc2626; }
         .priority-high { border-left: 4px solid #f97316; }
-        .priority-normal { border-left: 4px solid #3b82f6; }
+        .priority-normal { border-left: 4px solid #14b8a6; }
         .priority-low { border-left: 4px solid #9ca3af; }
     </style>
     
@@ -74,14 +110,20 @@
 <body class="h-full" x-data="{ sidebarOpen: false, jobQueueOpen: false }">
     <div class="min-h-full">
         <!-- Navigation -->
-        <nav class="bg-primary-600 shadow-lg">
+        <nav class="bg-navy-600 shadow-lg">
             <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
                 <div class="flex h-16 items-center justify-between">
                     <!-- Logo -->
                     <div class="flex items-center">
                         <div class="flex-shrink-0">
-                            <a href="/" class="text-white font-bold text-xl">
-                                📅 CRM Calendar
+                            <a href="/" class="flex items-center space-x-2 text-white font-bold text-xl">
+                                <svg class="h-8 w-8" viewBox="0 0 40 40" fill="none">
+                                    <rect x="4" y="8" width="32" height="28" rx="2" stroke="currentColor" stroke-width="2" class="text-teal-400"/>
+                                    <path d="M10 8V4M30 8V4" stroke="currentColor" stroke-width="2" stroke-linecap="round" class="text-teal-400"/>
+                                    <path d="M4 14H36" stroke="currentColor" stroke-width="2" class="text-teal-400"/>
+                                    <path d="M18 22L24 28L32 20" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="text-orange-400"/>
+                                </svg>
+                                <span>Workflow Platform</span>
                             </a>
                         </div>
                         
@@ -89,15 +131,15 @@
                         <div class="hidden md:block ml-10">
                             <div class="flex items-baseline space-x-4">
                                 <a href="/calendar" 
-                                   class="text-white hover:bg-primary-500 px-3 py-2 rounded-md text-sm font-medium">
+                                   class="text-white hover:bg-teal-500 px-3 py-2 rounded-md text-sm font-medium">
                                     Calendar
                                 </a>
                                 <a href="/employees" 
-                                   class="text-primary-200 hover:bg-primary-500 hover:text-white px-3 py-2 rounded-md text-sm font-medium">
+                                   class="text-blue-200 hover:bg-teal-500 hover:text-white px-3 py-2 rounded-md text-sm font-medium">
                                     Employees
                                 </a>
                                 <a href="/customers" 
-                                   class="text-primary-200 hover:bg-primary-500 hover:text-white px-3 py-2 rounded-md text-sm font-medium">
+                                   class="text-blue-200 hover:bg-teal-500 hover:text-white px-3 py-2 rounded-md text-sm font-medium">
                                     Customers
                                 </a>
                             </div>
@@ -109,7 +151,7 @@
                         <div class="flex items-center space-x-4">
                             <!-- Job Queue Toggle -->
                             <button @click="jobQueueOpen = !jobQueueOpen"
-                                    class="text-primary-200 hover:text-white p-2 rounded-md"
+                                    class="text-blue-200 hover:text-white p-2 rounded-md"
                                     title="Job Queue">
                                 <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
@@ -122,7 +164,7 @@
                                 <button @click="open = !open" 
                                         class="flex items-center text-sm rounded-full text-white focus:outline-none">
                                     <span class="sr-only">Open user menu</span>
-                                    <div class="h-8 w-8 rounded-full bg-primary-400 flex items-center justify-center">
+                                    <div class="h-8 w-8 rounded-full bg-teal-400 flex items-center justify-center">
                                         <span class="text-sm font-medium">U</span>
                                     </div>
                                 </button>
@@ -148,7 +190,7 @@
                     <!-- Mobile menu button -->
                     <div class="md:hidden">
                         <button @click="sidebarOpen = !sidebarOpen" 
-                                class="text-primary-200 hover:text-white p-2">
+                                class="text-blue-200 hover:text-white p-2">
                             <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
                                       d="M4 6h16M4 12h16M4 18h16" />
@@ -191,7 +233,7 @@
                      hx-swap="innerHTML"
                      class="flex-1 overflow-y-auto p-4">
                     <div class="htmx-indicator text-center py-4">
-                        <svg class="animate-spin h-8 w-8 text-primary-600 mx-auto" fill="none" viewBox="0 0 24 24">
+                        <svg class="animate-spin h-8 w-8 text-teal-500 mx-auto" fill="none" viewBox="0 0 24 24">
                             <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                             <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                         </svg>

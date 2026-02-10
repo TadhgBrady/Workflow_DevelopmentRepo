@@ -15,7 +15,7 @@
 
     {# Loading indicator #}
     <div x-show="!loaded" class="p-6 text-center">
-        <svg class="animate-spin h-8 w-8 text-primary-600 mx-auto" fill="none" viewBox="0 0 24 24">
+        <svg class="animate-spin h-8 w-8 text-teal-600 mx-auto" fill="none" viewBox="0 0 24 24">
             <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
             <path class="opacity-75" fill="currentColor"
                   d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
@@ -26,8 +26,8 @@
     <div x-show="loaded && customer" class="p-6 space-y-6">
         {# Contact header #}
         <div class="flex items-center space-x-4">
-            <div class="h-14 w-14 rounded-full bg-primary-100 flex items-center justify-center">
-                <span class="text-lg font-semibold text-primary-700"
+            <div class="h-14 w-14 rounded-full bg-teal-100 flex items-center justify-center">
+                <span class="text-lg font-semibold text-teal-700"
                       x-text="((customer?.first_name?.[0] || '') + (customer?.last_name?.[0] || '')).toUpperCase()"></span>
             </div>
             <div>
@@ -41,11 +41,11 @@
         <dl class="divide-y divide-gray-200">
             <div class="py-3 flex justify-between text-sm" x-show="customer?.email">
                 <dt class="text-gray-500">Email</dt>
-                <dd><a :href="'mailto:' + customer?.email" class="text-primary-600" x-text="customer?.email"></a></dd>
+                <dd><a :href="'mailto:' + customer?.email" class="text-teal-600" x-text="customer?.email"></a></dd>
             </div>
             <div class="py-3 flex justify-between text-sm" x-show="customer?.phone">
                 <dt class="text-gray-500">Phone</dt>
-                <dd><a :href="'tel:' + customer?.phone" class="text-primary-600" x-text="customer?.phone"></a></dd>
+                <dd><a :href="'tel:' + customer?.phone" class="text-teal-600" x-text="customer?.phone"></a></dd>
             </div>
             <div class="py-3 flex justify-between text-sm" x-show="customer?.address">
                 <dt class="text-gray-500">Address</dt>
