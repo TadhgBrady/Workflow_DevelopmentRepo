@@ -81,7 +81,7 @@ class Job(Base):
     owner_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
     
     # Basic info
-    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     
     # Scheduling
@@ -90,15 +90,15 @@ class Job(Base):
     all_day: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     
     # Status and priority
-    status: Mapped[JobStatus] = mapped_column(
-        SQLEnum(JobStatus),
-        default=JobStatus.PENDING,
+    status: Mapped[str] = mapped_column(
+        String(50),
+        default="pending",
         nullable=False,
         index=True
     )
-    priority: Mapped[JobPriority] = mapped_column(
-        SQLEnum(JobPriority),
-        default=JobPriority.NORMAL,
+    priority: Mapped[str] = mapped_column(
+        String(50),
+        default="normal",
         nullable=False
     )
     
@@ -116,7 +116,7 @@ class Job(Base):
     
     # Location
     location: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
-    eircode: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    eircode: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
     
     # Duration tracking
     estimated_duration: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # minutes

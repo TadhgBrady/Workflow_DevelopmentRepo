@@ -307,10 +307,12 @@ async def create_employee(db: AsyncSession, employee_data: EmployeeCreate) -> Em
     """
     db_employee = Employee(
         user_id=employee_data.user_id,
+        owner_id=employee_data.owner_id,
+        department=employee_data.department,
         position=employee_data.position,
-        hourly_rate=employee_data.hourly_rate,
-        skills=employee_data.skills,
-        notes=employee_data.notes,
+        phone=employee_data.phone,
+        hire_date=employee_data.hire_date,
+        is_active=employee_data.is_active,
     )
 
     db.add(db_employee)

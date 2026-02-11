@@ -13,14 +13,16 @@ CREATE TABLE IF NOT EXISTS users (
     id SERIAL PRIMARY KEY,
     email VARCHAR(255) UNIQUE NOT NULL,
     hashed_password VARCHAR(255) NOT NULL,
-    full_name VARCHAR(255) NOT NULL,
+    first_name VARCHAR(255) NOT NULL,
+    last_name VARCHAR(255) NOT NULL,
+    phone VARCHAR(50),
     role VARCHAR(50) NOT NULL DEFAULT 'employee',
     is_active BOOLEAN DEFAULT TRUE,
     owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     
-    CONSTRAINT valid_role CHECK (role IN ('owner', 'admin', 'employee'))
+    CONSTRAINT valid_role CHECK (role IN ('owner', 'admin', 'manager', 'employee', 'viewer'))
 );
 
 -- Employees table (sub-users under business owners)
@@ -101,10 +103,14 @@ CREATE TABLE IF NOT EXISTS jobs (
     estimated_duration INTEGER, -- in minutes
     actual_duration INTEGER, -- in minutes
     notes TEXT,
+    color VARCHAR(20),
+    is_recurring BOOLEAN DEFAULT FALSE,
+    recurrence_rule VARCHAR(500),
+    parent_job_id INTEGER REFERENCES jobs(id),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     
-    CONSTRAINT valid_status CHECK (status IN ('pending', 'scheduled', 'in_progress', 'completed', 'cancelled')),
+    CONSTRAINT valid_status CHECK (status IN ('pending', 'scheduled', 'in_progress', 'completed', 'cancelled', 'on_hold')),
     CONSTRAINT valid_priority CHECK (priority IN ('low', 'normal', 'high', 'urgent'))
 );
 
@@ -113,7 +119,8 @@ CREATE TABLE IF NOT EXISTS job_history (
     id SERIAL PRIMARY KEY,
     job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
     changed_by_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    field_name VARCHAR(100) NOT NULL,
+    change_type VARCHAR(50),
+    field_changed VARCHAR(100),
     old_value TEXT,
     new_value TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
@@ -166,21 +173,23 @@ CREATE INDEX IF NOT EXISTS idx_token_blacklist_expires_at ON token_blacklist(exp
 -- ============================================
 
 -- Insert demo owner user (password: "password123")
-INSERT INTO users (email, hashed_password, full_name, role, is_active)
+INSERT INTO users (email, hashed_password, first_name, last_name, role, is_active)
 VALUES (
     'owner@demo.com',
-    '$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewKy0ii/xkMr9yji',
-    'Demo Owner',
+    '$2b$12$HyJZyi8NViS4R.tlKYvaqO/IfnFY3Iy7B41z7oy4doo9bpTXZVQJm',
+    'Demo',
+    'Owner',
     'owner',
     TRUE
 ) ON CONFLICT (email) DO NOTHING;
 
 -- Insert demo employee user (password: "password123")
-INSERT INTO users (email, hashed_password, full_name, role, owner_id, is_active)
+INSERT INTO users (email, hashed_password, first_name, last_name, role, owner_id, is_active)
 SELECT 
     'employee@demo.com',
-    '$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewKy0ii/xkMr9yji',
-    'Demo Employee',
+    '$2b$12$HyJZyi8NViS4R.tlKYvaqO/IfnFY3Iy7B41z7oy4doo9bpTXZVQJm',
+    'Demo',
+    'Employee',
     'employee',
     id,
     TRUE
@@ -238,9 +247,9 @@ ON CONFLICT DO NOTHING;
 
 INSERT INTO jobs (title, description, owner_id, created_by_id, status, priority, location, estimated_duration)
 SELECT 
-    id,
     'Follow-up Call',
     'Schedule follow-up with potential client',
+    id,
     id,
     'pending',
     'high',

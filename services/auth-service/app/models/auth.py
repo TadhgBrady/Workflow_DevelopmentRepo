@@ -60,7 +60,7 @@ class RefreshToken(Base):
         String(64), unique=True, nullable=False, index=True
     )
     device_info: Mapped[Optional[str]] = mapped_column(
-        String(500), nullable=True
+        String(255), nullable=True
     )
     ip_address: Mapped[Optional[str]] = mapped_column(
         String(45), nullable=True          # supports IPv6
@@ -110,7 +110,7 @@ class TokenBlacklist(Base):
         Integer, primary_key=True, index=True
     )
     jti: Mapped[str] = mapped_column(
-        String(64), unique=True, nullable=False, index=True
+        String(36), unique=True, nullable=False, index=True
     )
     user_id: Mapped[int] = mapped_column(
         Integer, nullable=False, index=True

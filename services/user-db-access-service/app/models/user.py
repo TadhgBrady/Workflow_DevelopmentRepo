@@ -40,7 +40,9 @@ class User(Base):
         id: Primary key
         email: Unique email address
         hashed_password: Bcrypt hashed password
-        full_name: User's full name
+        first_name: User's first name
+        last_name: User's last name
+        phone: User's phone number
         role: User's permission role
         is_active: Whether the user can log in
         owner_id: If employee, reference to owner user
@@ -55,9 +57,9 @@ class User(Base):
     first_name: Mapped[str] = mapped_column(String(255), nullable=False)
     last_name: Mapped[str] = mapped_column(String(255), nullable=False)
     phone: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
-    role: Mapped[UserRole] = mapped_column(
-        SQLEnum(UserRole), 
-        default=UserRole.EMPLOYEE, 
+    role: Mapped[str] = mapped_column(
+        String(50), 
+        default="employee", 
         nullable=False
     )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
@@ -100,15 +102,17 @@ class Employee(Base):
     Employee model for detailed employee information.
     
     Extends basic user info with employee-specific fields like
-    position, skills, and hourly rate.
+    position, department, and phone.
     
     Attributes:
         id: Primary key
         user_id: Reference to User model
+        owner_id: Reference to owner User
+        department: Department name
         position: Job title/position
-        hourly_rate: Pay rate per hour
-        skills: Comma-separated skills list
-        notes: Internal notes about employee
+        phone: Contact phone number
+        hire_date: Date of hire
+        is_active: Whether the employee is active
     """
     __tablename__ = "employees"
     
@@ -116,14 +120,20 @@ class Employee(Base):
     user_id: Mapped[int] = mapped_column(
         Integer, 
         ForeignKey("users.id"), 
-        unique=True, 
         nullable=False,
         index=True
     )
+    owner_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("users.id"),
+        nullable=False,
+        index=True
+    )
+    department: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     position: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
-    hourly_rate: Mapped[Optional[float]] = mapped_column(nullable=True)
-    skills: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # JSON or comma-separated
-    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    phone: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    hire_date: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=True)
     
     # Timestamps
     created_at: Mapped[datetime] = mapped_column(
@@ -139,7 +149,7 @@ class Employee(Base):
     )
     
     # Relationship to User
-    user: Mapped["User"] = relationship("User", backref="employee_details")
+    user: Mapped["User"] = relationship("User", backref="employee_details", foreign_keys=[user_id])
     
     def __repr__(self) -> str:
         return f"<Employee(id={self.id}, user_id={self.user_id}, position='{self.position}')>"

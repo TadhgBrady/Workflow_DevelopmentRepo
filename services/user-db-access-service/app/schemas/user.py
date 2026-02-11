@@ -31,10 +31,11 @@ class UserBase(BaseModel):
 
 class EmployeeBase(BaseModel):
     """Base employee schema with common fields."""
+    department: Optional[str] = Field(None, max_length=100)
     position: Optional[str] = Field(None, max_length=100)
-    hourly_rate: Optional[float] = Field(None, ge=0)
-    skills: Optional[str] = None
-    notes: Optional[str] = None
+    phone: Optional[str] = Field(None, max_length=50)
+    hire_date: Optional[datetime] = None
+    is_active: bool = True
 
 
 # ==============================================================================
@@ -54,6 +55,7 @@ class UserCreate(UserBase):
 class EmployeeCreate(EmployeeBase):
     """Schema for creating employee details."""
     user_id: int
+    owner_id: int
 
 
 # ==============================================================================
@@ -80,10 +82,11 @@ class EmployeeUpdate(BaseModel):
     """Schema for updating employee details."""
     model_config = ConfigDict(extra="forbid")
     
+    department: Optional[str] = Field(None, max_length=100)
     position: Optional[str] = Field(None, max_length=100)
-    hourly_rate: Optional[float] = Field(None, ge=0)
-    skills: Optional[str] = None
-    notes: Optional[str] = None
+    phone: Optional[str] = Field(None, max_length=50)
+    hire_date: Optional[datetime] = None
+    is_active: Optional[bool] = None
 
 
 class PasswordUpdate(BaseModel):
