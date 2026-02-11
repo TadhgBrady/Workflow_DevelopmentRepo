@@ -87,9 +87,8 @@ async def enrich_job_with_details(job_data: dict) -> dict:
     if customer_id:
         try:
             customer = await service_client.get_customer(customer_id)
-            first = customer.get("first_name", "")
-            last = customer.get("last_name", "")
-            job_data["customer_name"] = f"{first} {last}".strip()
+            # Customer DB stores a single "name" field
+            job_data["customer_name"] = customer.get("name", "")
         except Exception:
             job_data["customer_name"] = None
 

@@ -8,8 +8,9 @@ These models map directly to PostgreSQL tables.
 from datetime import datetime
 from typing import Optional, List
 from sqlalchemy import (
-    Column, Integer, String, Boolean, DateTime, 
-    ForeignKey, Enum as SQLEnum, Text
+    Column, Integer, String, Boolean, DateTime, Date,
+    ForeignKey, Enum as SQLEnum, Text, Numeric,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import relationship, Mapped, mapped_column
 import enum
@@ -32,6 +33,57 @@ class UserRole(str, enum.Enum):
     VIEWER = "viewer"
 
 
+class Company(Base):
+    """
+    Company model representing a business tenant.
+    
+    Each company is a distinct tenant in the multi-tenancy model.
+    Users belong to a company, and all resources (customers, jobs)
+    are scoped by the owner_id of the company's owner user.
+    
+    Attributes:
+        id: Primary key
+        name: Company display name
+        address: Business address
+        phone: Contact phone number
+        email: Contact email address
+        eircode: Irish postal code
+        logo_url: URL to company logo image
+        is_active: Whether the company is active
+        created_at: Record creation timestamp
+        updated_at: Last update timestamp
+    """
+    __tablename__ = "companies"
+    
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    address: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    phone: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    eircode: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    logo_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    
+    # Timestamps
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, 
+        default=datetime.utcnow, 
+        nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, 
+        default=datetime.utcnow, 
+        onupdate=datetime.utcnow,
+        nullable=False
+    )
+    
+    # Relationships
+    users: Mapped[List["User"]] = relationship("User", back_populates="company")
+    
+    def __repr__(self) -> str:
+        return f"<Company(id={self.id}, name='{self.name}')>"
+
+
 class User(Base):
     """
     User model representing business owners and their team members.
@@ -46,6 +98,7 @@ class User(Base):
         role: User's permission role
         is_active: Whether the user can log in
         owner_id: If employee, reference to owner user
+        company_id: Reference to the company this user belongs to
         created_at: Account creation timestamp
         updated_at: Last update timestamp
     """
@@ -72,6 +125,14 @@ class User(Base):
         index=True
     )
     
+    # Company relationship for tenant metadata
+    company_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("companies.id"),
+        nullable=True,
+        index=True
+    )
+    
     # Timestamps
     created_at: Mapped[datetime] = mapped_column(
         DateTime, 
@@ -91,6 +152,9 @@ class User(Base):
         backref="owner",
         remote_side=[id],
         foreign_keys=[owner_id]
+    )
+    company: Mapped[Optional["Company"]] = relationship(
+        "Company", back_populates="users", foreign_keys=[company_id]
     )
     
     def __repr__(self) -> str:
@@ -112,6 +176,9 @@ class Employee(Base):
         position: Job title/position
         phone: Contact phone number
         hire_date: Date of hire
+        hourly_rate: Employee hourly rate
+        skills: Employee skills (comma-separated)
+        notes: Additional notes about employee
         is_active: Whether the employee is active
     """
     __tablename__ = "employees"
@@ -132,9 +199,17 @@ class Employee(Base):
     department: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     position: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     phone: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
-    hire_date: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    hire_date: Mapped[Optional[datetime]] = mapped_column(Date, nullable=True)
+    hourly_rate: Mapped[Optional[float]] = mapped_column(Numeric(10, 2), nullable=True)
+    skills: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=True)
-    
+
+    # Unique constraint matching DB schema
+    __table_args__ = (
+        UniqueConstraint("user_id", "owner_id", name="employees_user_id_owner_id_key"),
+    )
+
     # Timestamps
     created_at: Mapped[datetime] = mapped_column(
         DateTime, 

@@ -123,12 +123,15 @@ class TestEmployeeCRUD:
     async def test_create_employee(
         self,
         db_session: AsyncSession,
+        sample_owner_data: dict,
         sample_user_data: dict,
         sample_employee_data: dict,
     ) -> None:
-        user = await create_user(db_session, UserCreate(**sample_user_data))
+        owner = await create_user(db_session, UserCreate(**sample_owner_data))
+        user_data = {**sample_user_data, "owner_id": owner.id}
+        user = await create_user(db_session, UserCreate(**user_data))
         emp = await create_employee(
-            db_session, EmployeeCreate(user_id=user.id, **sample_employee_data)
+            db_session, EmployeeCreate(user_id=user.id, owner_id=owner.id, **sample_employee_data)
         )
         assert emp.id is not None
         assert emp.user_id == user.id
@@ -137,12 +140,15 @@ class TestEmployeeCRUD:
     async def test_get_employee_by_user_id(
         self,
         db_session: AsyncSession,
+        sample_owner_data: dict,
         sample_user_data: dict,
         sample_employee_data: dict,
     ) -> None:
-        user = await create_user(db_session, UserCreate(**sample_user_data))
+        owner = await create_user(db_session, UserCreate(**sample_owner_data))
+        user_data = {**sample_user_data, "owner_id": owner.id}
+        user = await create_user(db_session, UserCreate(**user_data))
         created = await create_employee(
-            db_session, EmployeeCreate(user_id=user.id, **sample_employee_data)
+            db_session, EmployeeCreate(user_id=user.id, owner_id=owner.id, **sample_employee_data)
         )
         retrieved = await get_employee_by_user_id(db_session, user.id)
         assert retrieved is not None
@@ -239,14 +245,17 @@ class TestEmployeeAPI:
     async def test_create_employee_endpoint(
         self,
         client: AsyncClient,
+        sample_owner_data: dict,
         sample_user_data: dict,
         sample_employee_data: dict,
     ) -> None:
-        user_resp = await client.post("/api/v1/users", json=sample_user_data)
+        owner_resp = await client.post("/api/v1/users", json=sample_owner_data)
+        owner_id: int = owner_resp.json()["id"]
+        user_resp = await client.post("/api/v1/users", json={**sample_user_data, "owner_id": owner_id})
         user_id: int = user_resp.json()["id"]
         response = await client.post(
             "/api/v1/employees",
-            json={**sample_employee_data, "user_id": user_id},
+            json={**sample_employee_data, "user_id": user_id, "owner_id": owner_id},
         )
         assert response.status_code == 201
         assert response.json()["user_id"] == user_id
@@ -254,14 +263,17 @@ class TestEmployeeAPI:
     async def test_get_employee_endpoint(
         self,
         client: AsyncClient,
+        sample_owner_data: dict,
         sample_user_data: dict,
         sample_employee_data: dict,
     ) -> None:
-        user_resp = await client.post("/api/v1/users", json=sample_user_data)
+        owner_resp = await client.post("/api/v1/users", json=sample_owner_data)
+        owner_id: int = owner_resp.json()["id"]
+        user_resp = await client.post("/api/v1/users", json={**sample_user_data, "owner_id": owner_id})
         user_id: int = user_resp.json()["id"]
         emp_resp = await client.post(
             "/api/v1/employees",
-            json={**sample_employee_data, "user_id": user_id},
+            json={**sample_employee_data, "user_id": user_id, "owner_id": owner_id},
         )
         emp_id: int = emp_resp.json()["id"]
         response = await client.get(f"/api/v1/employees/{emp_id}")
@@ -382,19 +394,22 @@ class TestEmployeeUserRelationship:
     ) -> None:
         response = await client.post(
             "/api/v1/employees",
-            json={**sample_employee_data, "user_id": 99999},
+            json={**sample_employee_data, "user_id": 99999, "owner_id": 99999},
         )
         assert response.status_code == 404
 
     async def test_one_user_can_have_only_one_employee_record(
         self,
         client: AsyncClient,
+        sample_owner_data: dict,
         sample_user_data: dict,
         sample_employee_data: dict,
     ) -> None:
-        user_resp = await client.post("/api/v1/users", json=sample_user_data)
+        owner_resp = await client.post("/api/v1/users", json=sample_owner_data)
+        owner_id: int = owner_resp.json()["id"]
+        user_resp = await client.post("/api/v1/users", json={**sample_user_data, "owner_id": owner_id})
         user_id: int = user_resp.json()["id"]
-        emp_data = {**sample_employee_data, "user_id": user_id}
+        emp_data = {**sample_employee_data, "user_id": user_id, "owner_id": owner_id}
         resp1 = await client.post("/api/v1/employees", json=emp_data)
         assert resp1.status_code == 201
         resp2 = await client.post("/api/v1/employees", json=emp_data)

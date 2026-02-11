@@ -28,7 +28,7 @@ class JobCreateRequest(BaseModel):
     customer_id: int
     assigned_to: Optional[int] = None
     status: str = Field(default="pending", description="pending | scheduled | in_progress | completed | cancelled")
-    priority: str = Field(default="medium", description="low | medium | high | urgent")
+    priority: str = Field(default="normal", description="low | normal | high | urgent")
     start_time: Optional[datetime] = None
     end_time: Optional[datetime] = None
     estimated_duration: Optional[int] = Field(None, ge=0, description="Duration in minutes")

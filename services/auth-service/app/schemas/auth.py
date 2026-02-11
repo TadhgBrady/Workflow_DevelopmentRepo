@@ -23,14 +23,15 @@ class TokenPayload(BaseModel):
     Decoded JWT payload used internally by all services.
 
     Attributes:
-        sub:       Subject — the user ID as a string.
-        email:     User's email address.
-        role:      User's role (owner | admin | employee | viewer).
-        owner_id:  Tenant identifier — the business-owner user ID.
-                   For owners ``owner_id == sub``.
-        jti:       Unique token identifier (UUID4 hex).
-        exp:       Expiry timestamp (epoch seconds).
-        iat:       Issued-at timestamp (epoch seconds).
+        sub:        Subject — the user ID as a string.
+        email:      User's email address.
+        role:       User's role (owner | admin | employee | viewer).
+        owner_id:   Tenant identifier — the business-owner user ID.
+                    For owners ``owner_id == sub``.
+        company_id: Company identifier for tenant metadata.
+        jti:        Unique token identifier (UUID4 hex).
+        exp:        Expiry timestamp (epoch seconds).
+        iat:        Issued-at timestamp (epoch seconds).
         token_type: ``"access"`` or ``"refresh"``.
     """
 
@@ -38,6 +39,7 @@ class TokenPayload(BaseModel):
     email: str
     role: str
     owner_id: int
+    company_id: Optional[int] = None
     jti: str
     exp: int
     iat: int
@@ -78,6 +80,7 @@ class LoginResponse(BaseModel):
         expires_in:    Access-token lifetime in seconds.
         user_id:       Authenticated user's ID.
         owner_id:      Tenant (business-owner) ID.
+        company_id:    Company identifier for tenant metadata.
         role:          User's role string.
     """
 
@@ -87,6 +90,7 @@ class LoginResponse(BaseModel):
     expires_in: int
     user_id: int
     owner_id: int
+    company_id: Optional[int] = None
     role: str
 
 
@@ -143,12 +147,13 @@ class TokenVerifyResponse(BaseModel):
     Result of token verification.
 
     Attributes:
-        valid:    Whether the token is valid and not blacklisted.
-        user_id:  Extracted user ID (None when invalid).
-        email:    Extracted email (None when invalid).
-        role:     Extracted role (None when invalid).
-        owner_id: Extracted tenant / owner ID (None when invalid).
-        message:  Human-readable status message.
+        valid:      Whether the token is valid and not blacklisted.
+        user_id:    Extracted user ID (None when invalid).
+        email:      Extracted email (None when invalid).
+        role:       Extracted role (None when invalid).
+        owner_id:   Extracted tenant / owner ID (None when invalid).
+        company_id: Extracted company ID (None when invalid).
+        message:    Human-readable status message.
     """
 
     valid: bool
@@ -156,6 +161,7 @@ class TokenVerifyResponse(BaseModel):
     email: Optional[str] = None
     role: Optional[str] = None
     owner_id: Optional[int] = None
+    company_id: Optional[int] = None
     message: str = "Token is valid"
 
 

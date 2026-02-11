@@ -105,16 +105,20 @@ class UserResponse(BaseModel):
     role: str
     is_active: bool
     owner_id: Optional[int] = None
+    company_id: Optional[int] = None
     created_at: datetime
     updated_at: datetime
 
 
 class EmployeeResponse(BaseModel):
-    """Public employee response schema."""
+    """Public employee response schema with user data."""
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     user_id: int
+    first_name: str
+    last_name: str
+    email: str
     position: Optional[str] = None
     hourly_rate: Optional[float] = None
     skills: Optional[str] = None
@@ -135,3 +139,45 @@ class UserListResponse(BaseModel):
     page: int
     per_page: int
     pages: int
+
+
+# ==============================================================================
+# Company Schemas
+# ==============================================================================
+
+class CompanyCreateRequest(BaseModel):
+    """Public request body for creating a company."""
+    name: str = Field(..., min_length=1, max_length=255)
+    address: Optional[str] = None
+    phone: Optional[str] = Field(None, max_length=50)
+    email: Optional[str] = Field(None, max_length=255)
+    eircode: Optional[str] = Field(None, max_length=10)
+    logo_url: Optional[str] = Field(None, max_length=500)
+
+
+class CompanyUpdateRequest(BaseModel):
+    """Public request body for updating a company."""
+    model_config = ConfigDict(extra="forbid")
+
+    name: Optional[str] = Field(None, min_length=1, max_length=255)
+    address: Optional[str] = None
+    phone: Optional[str] = Field(None, max_length=50)
+    email: Optional[str] = Field(None, max_length=255)
+    eircode: Optional[str] = Field(None, max_length=10)
+    logo_url: Optional[str] = Field(None, max_length=500)
+
+
+class CompanyResponse(BaseModel):
+    """Public company response schema."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    address: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    eircode: Optional[str] = None
+    logo_url: Optional[str] = None
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime

@@ -124,6 +124,7 @@ async def create_job(
 
     payload = body.model_dump(mode="json")
     payload["owner_id"] = current_user.owner_id
+    payload["created_by_id"] = current_user.user_id
     return await service_client.create_job(payload)
 
 

@@ -23,16 +23,17 @@ AUTH_SERVICE_URL: str = getattr(settings, "auth_service_url", "http://auth-servi
 class CurrentUser:
     """Authenticated user context populated from auth-service /verify."""
 
-    __slots__ = ("user_id", "email", "role", "owner_id")
+    __slots__ = ("user_id", "email", "role", "owner_id", "company_id")
 
-    def __init__(self, user_id: int, email: str, role: str, owner_id: int) -> None:
+    def __init__(self, user_id: int, email: str, role: str, owner_id: int, company_id: Optional[int] = None) -> None:
         self.user_id = user_id
         self.email = email
         self.role = role
         self.owner_id = owner_id
+        self.company_id = company_id
 
     def __repr__(self) -> str:
-        return f"CurrentUser(user_id={self.user_id}, role='{self.role}', owner_id={self.owner_id})"
+        return f"CurrentUser(user_id={self.user_id}, role='{self.role}', owner_id={self.owner_id}, company_id={self.company_id})"
 
 
 def _extract_token(
@@ -69,6 +70,7 @@ async def get_current_user(token: str = Depends(_extract_token)) -> CurrentUser:
         email=data.get("email", ""),
         role=data.get("role", ""),
         owner_id=data["owner_id"],
+        company_id=data.get("company_id"),
     )
 
 

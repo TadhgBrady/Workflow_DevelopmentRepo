@@ -74,6 +74,55 @@ def _unavailable(service: str) -> HTTPException:
 
 
 # ==============================================================================
+# Field Translation (BL ↔ DB)
+# ==============================================================================
+
+# BL public name → DB internal name
+_BL_TO_DB_FIELDS = {
+    "assigned_to": "assigned_employee_id",
+    "address": "location",
+}
+
+# DB internal name → BL public name
+_DB_TO_BL_FIELDS = {v: k for k, v in _BL_TO_DB_FIELDS.items()}
+
+
+def _to_db_payload(data: dict) -> dict:
+    """
+    Translate BL field names to DB field names before sending to job-db-access.
+
+    Mapping:
+        assigned_to  → assigned_employee_id
+        address      → location
+    """
+    translated = {}
+    for key, value in data.items():
+        db_key = _BL_TO_DB_FIELDS.get(key, key)
+        translated[db_key] = value
+    return translated
+
+
+def _from_db_response(data: dict) -> dict:
+    """
+    Translate DB field names to BL field names in responses.
+
+    Mapping:
+        assigned_employee_id → assigned_to
+        location             → address
+    """
+    translated = {}
+    for key, value in data.items():
+        bl_key = _DB_TO_BL_FIELDS.get(key, key)
+        translated[bl_key] = value
+    return translated
+
+
+def _from_db_response_list(data: list[dict]) -> list[dict]:
+    """Translate a list of DB dicts to BL dicts."""
+    return [_from_db_response(item) for item in data]
+
+
+# ==============================================================================
 # Job DB Access Service
 # ==============================================================================
 
@@ -101,13 +150,16 @@ async def get_jobs(
     if status_filter:
         params["status"] = status_filter
     if assigned_to is not None:
-        params["assigned_to"] = assigned_to
+        params["employee_id"] = assigned_to
     if customer_id is not None:
         params["customer_id"] = customer_id
 
     try:
         resp = await _job_client.get(f"{_API}/jobs", params=params)
         data = await _handle(resp)
+        # Translate DB field names → BL field names in response items
+        if isinstance(data, dict) and "items" in data:
+            data["items"] = _from_db_response_list(data["items"])
         await cache_set(cache_key, data, settings.cache_ttl_short)
         return data
     except httpx.ConnectError:
@@ -124,6 +176,7 @@ async def get_job(job_id: int) -> dict:
     try:
         resp = await _job_client.get(f"{_API}/jobs/{job_id}")
         data = await _handle(resp)
+        data = _from_db_response(data)
         await cache_set(cache_key, data, settings.cache_ttl_medium)
         return data
     except httpx.ConnectError:
@@ -133,8 +186,10 @@ async def get_job(job_id: int) -> dict:
 async def create_job(payload: dict) -> dict:
     """Create a new job and invalidate cache."""
     try:
-        resp = await _job_client.post(f"{_API}/jobs", json=payload)
+        db_payload = _to_db_payload(payload)
+        resp = await _job_client.post(f"{_API}/jobs", json=db_payload)
         data = await _handle(resp)
+        data = _from_db_response(data)
         await cache_delete_pattern(f"{_CK_JOBS}:*")
         await cache_delete_pattern(f"{_CK_CALENDAR}:*")
         await cache_delete_pattern(f"{_CK_QUEUE}:*")
@@ -146,8 +201,10 @@ async def create_job(payload: dict) -> dict:
 async def update_job(job_id: int, payload: dict) -> dict:
     """Update a job and invalidate cache."""
     try:
-        resp = await _job_client.put(f"{_API}/jobs/{job_id}", json=payload)
+        db_payload = _to_db_payload(payload)
+        resp = await _job_client.put(f"{_API}/jobs/{job_id}", json=db_payload)
         data = await _handle(resp)
+        data = _from_db_response(data)
         await cache_delete(f"{_CK_JOB}:{job_id}")
         await cache_delete_pattern(f"{_CK_JOBS}:*")
         await cache_delete_pattern(f"{_CK_CALENDAR}:*")
@@ -194,8 +251,12 @@ async def get_calendar_jobs(
             },
         )
         data = await _handle(resp)
-        await cache_set(cache_key, data, settings.cache_ttl_short)
-        return data
+        # Extract events from the CalendarViewResponse
+        # DB service returns: {events: [...], start_date, end_date, total}
+        events = data.get("events", []) if isinstance(data, dict) else data
+        events = _from_db_response_list(events)
+        await cache_set(cache_key, events, settings.cache_ttl_short)
+        return events
     except httpx.ConnectError:
         raise _unavailable("Job DB Access Service")
 
@@ -209,12 +270,16 @@ async def get_unscheduled_jobs(owner_id: int) -> list[dict]:
 
     try:
         resp = await _job_client.get(
-            f"{_API}/jobs/unscheduled",
+            f"{_API}/jobs/queue",
             params={"owner_id": owner_id},
         )
         data = await _handle(resp)
-        await cache_set(cache_key, data, settings.cache_ttl_short)
-        return data
+        # Extract items from the JobQueueResponse
+        # DB service returns: {items: [...], total}
+        items = data.get("items", []) if isinstance(data, dict) else data
+        items = _from_db_response_list(items)
+        await cache_set(cache_key, items, settings.cache_ttl_short)
+        return items
     except httpx.ConnectError:
         raise _unavailable("Job DB Access Service")
 
@@ -234,7 +299,7 @@ async def get_jobs_by_assignee_and_date(
         resp = await _job_client.get(
             f"{_API}/jobs",
             params={
-                "assigned_to": assigned_to,
+                "employee_id": assigned_to,
                 "owner_id": owner_id,
                 "start_date": target_date.isoformat(),
                 "end_date": target_date.isoformat(),
@@ -243,6 +308,7 @@ async def get_jobs_by_assignee_and_date(
         data = await _handle(resp)
         # Response might be paginated dict or a list
         items = data.get("items", []) if isinstance(data, dict) else data
+        items = _from_db_response_list(items)
         await cache_set(cache_key, items, settings.cache_ttl_short)
         return items
     except httpx.ConnectError:

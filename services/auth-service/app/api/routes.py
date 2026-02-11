@@ -145,6 +145,7 @@ async def login(
     # For an owner, owner_id is their own ID.
     # For employees, owner_id is the owner they belong to.
     owner_id: int = user_data.get("owner_id") or user_id
+    company_id: Optional[int] = user_data.get("company_id")
 
     # ---- Create tokens ----
     access_token, jti, expires_at = create_access_token(
@@ -152,6 +153,7 @@ async def login(
         email=email,
         role=role,
         owner_id=owner_id,
+        company_id=company_id,
     )
 
     raw_refresh: str = create_refresh_token()
@@ -173,6 +175,7 @@ async def login(
         expires_in=settings.access_token_expire_minutes * 60,
         user_id=user_id,
         owner_id=owner_id,
+        company_id=company_id,
         role=role,
     )
 
@@ -208,6 +211,7 @@ async def refresh_token(
     user_svc_url: str = settings.user_service_url
     email: str = ""
     role: str = ""
+    company_id: Optional[int] = None
 
     try:
         user_resp = await _http_client.get(
@@ -217,6 +221,7 @@ async def refresh_token(
             user_info: dict = user_resp.json()
             email = user_info.get("email", "")
             role = user_info.get("role", "")
+            company_id = user_info.get("company_id")
         else:
             logger.warning(
                 "Could not fetch user %d for refresh (status %d)",
@@ -234,6 +239,7 @@ async def refresh_token(
         email=email,
         role=role,
         owner_id=db_token.owner_id,
+        company_id=company_id,
     )
 
     return TokenRefreshResponse(
@@ -281,6 +287,7 @@ async def verify_token(
         email=payload.email,
         role=payload.role,
         owner_id=payload.owner_id,
+        company_id=payload.company_id,
         message="Token is valid",
     )
 
@@ -375,6 +382,7 @@ async def get_me(
         email=current_user.email,
         role=current_user.role,
         owner_id=current_user.owner_id,
+        company_id=current_user.company_id,
         message="Authenticated",
     )
 

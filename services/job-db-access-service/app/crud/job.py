@@ -298,7 +298,8 @@ async def update_job_status(
     await create_job_history(
         db, job_id, changed_by_id,
         "status_change", "status",
-        old_status.value, status_data.status.value,
+        old_status if isinstance(old_status, str) else old_status.value,
+        status_data.status.value if hasattr(status_data.status, 'value') else str(status_data.status),
     )
 
     await db.commit()

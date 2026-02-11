@@ -3,11 +3,15 @@
 from .user import (
     UserCreate, UserUpdate, UserResponse, UserListResponse,
     EmployeeCreate, EmployeeUpdate, EmployeeResponse,
-    UserWithEmployeeResponse, PasswordUpdate, UserInternal
+    UserWithEmployeeResponse, EmployeeWithUserResponse, 
+    PasswordUpdate, UserInternal,
+    CompanyCreate, CompanyUpdate, CompanyResponse
 )
 
 __all__ = [
     "UserCreate", "UserUpdate", "UserResponse", "UserListResponse",
     "EmployeeCreate", "EmployeeUpdate", "EmployeeResponse",
-    "UserWithEmployeeResponse", "PasswordUpdate", "UserInternal"
+    "UserWithEmployeeResponse", "EmployeeWithUserResponse",
+    "PasswordUpdate", "UserInternal",
+    "CompanyCreate", "CompanyUpdate", "CompanyResponse"
 ]

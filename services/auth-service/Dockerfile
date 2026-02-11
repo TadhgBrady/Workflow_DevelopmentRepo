@@ -25,6 +25,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 # Copy shared library and application code
 COPY shared /app/shared
 COPY auth-service/app /app/app
+COPY auth-service/pytest.ini .
 
 # Create non-root user for security
 RUN useradd --create-home --shell /bin/bash appuser && \

@@ -39,6 +39,9 @@ from ..schemas import (
     UserResponse,
     UserUpdateRequest,
     UserWithEmployeeResponse,
+    CompanyCreateRequest,
+    CompanyUpdateRequest,
+    CompanyResponse,
 )
 from .. import service_client
 
@@ -99,6 +102,7 @@ async def create_user(
     """
     payload = body.model_dump()
     payload["owner_id"] = current_user.owner_id
+    payload["company_id"] = current_user.company_id
     return await service_client.create_user(payload)
 
 
@@ -170,6 +174,46 @@ async def delete_user(
 
 
 # ==============================================================================
+# Company Endpoints
+# ==============================================================================
+
+@router.get("/company", response_model=CompanyResponse)
+async def get_company(
+    current_user: CurrentUser = Depends(get_current_user),
+) -> dict:
+    """
+    Get the current user's company details.
+
+    Uses the ``company_id`` from the JWT to fetch company metadata.
+    """
+    if not current_user.company_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No company associated with this account",
+        )
+    return await service_client.get_company(current_user.company_id)
+
+
+@router.put("/company", response_model=CompanyResponse)
+async def update_company(
+    body: CompanyUpdateRequest,
+    current_user: CurrentUser = Depends(require_role("owner", "admin")),
+) -> dict:
+    """
+    Update the current user's company details.
+
+    Only owners and admins may update company information.
+    """
+    if not current_user.company_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No company associated with this account",
+        )
+    payload = body.model_dump(exclude_unset=True)
+    return await service_client.update_company(current_user.company_id, payload)
+
+
+# ==============================================================================
 # Employee Invite (Convenience)
 # ==============================================================================
 
@@ -197,6 +241,7 @@ async def invite_employee(
         "phone": body.phone,
         "role": "employee",
         "owner_id": current_user.owner_id,
+        "company_id": current_user.company_id,
     }
     user_data = await service_client.create_user(user_payload)
 
@@ -208,6 +253,11 @@ async def invite_employee(
         "skills": body.skills,
     }
     emp_data = await service_client.create_employee(emp_payload)
+
+    # Enrich employee data with user fields for the BL response
+    emp_data["first_name"] = user_data["first_name"]
+    emp_data["last_name"] = user_data["last_name"]
+    emp_data["email"] = user_data["email"]
 
     user_data["employee_details"] = emp_data
     return user_data

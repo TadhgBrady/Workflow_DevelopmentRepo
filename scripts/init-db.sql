@@ -5,6 +5,24 @@
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
 -- ============================================
+-- Company Table (Tenant Metadata)
+-- ============================================
+
+-- Companies table (represents a business / tenant)
+CREATE TABLE IF NOT EXISTS companies (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    address TEXT,
+    phone VARCHAR(50),
+    email VARCHAR(255),
+    eircode VARCHAR(10),
+    logo_url VARCHAR(500),
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ============================================
 -- User Service Tables
 -- ============================================
 
@@ -19,6 +37,7 @@ CREATE TABLE IF NOT EXISTS users (
     role VARCHAR(50) NOT NULL DEFAULT 'employee',
     is_active BOOLEAN DEFAULT TRUE,
     owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     
@@ -34,6 +53,9 @@ CREATE TABLE IF NOT EXISTS employees (
     position VARCHAR(100),
     phone VARCHAR(50),
     hire_date DATE,
+    hourly_rate DECIMAL(10, 2),
+    skills TEXT,
+    notes TEXT,
     is_active BOOLEAN DEFAULT TRUE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
@@ -42,8 +64,10 @@ CREATE TABLE IF NOT EXISTS employees (
 );
 
 -- Index for faster lookups
+CREATE INDEX IF NOT EXISTS idx_companies_name ON companies(name);
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 CREATE INDEX IF NOT EXISTS idx_users_owner_id ON users(owner_id);
+CREATE INDEX IF NOT EXISTS idx_users_company_id ON users(company_id);
 CREATE INDEX IF NOT EXISTS idx_employees_owner_id ON employees(owner_id);
 
 -- ============================================
@@ -172,39 +196,56 @@ CREATE INDEX IF NOT EXISTS idx_token_blacklist_expires_at ON token_blacklist(exp
 -- Seed Data (Optional Demo Data)
 -- ============================================
 
--- Insert demo owner user (password: "password123")
-INSERT INTO users (email, hashed_password, first_name, last_name, role, is_active)
+-- Insert demo company
+INSERT INTO companies (name, address, phone, email, eircode, is_active)
 VALUES (
+    'Demo Services Ltd.',
+    '456 Business Park, Dublin',
+    '+353 1 555 0100',
+    'info@demoservices.ie',
+    'D04 AB12',
+    TRUE
+) ON CONFLICT DO NOTHING;
+
+-- Insert demo owner user (password: "password123")
+INSERT INTO users (email, hashed_password, first_name, last_name, role, is_active, company_id)
+SELECT
     'owner@demo.com',
     '$2b$12$HyJZyi8NViS4R.tlKYvaqO/IfnFY3Iy7B41z7oy4doo9bpTXZVQJm',
     'Demo',
     'Owner',
     'owner',
-    TRUE
-) ON CONFLICT (email) DO NOTHING;
+    TRUE,
+    c.id
+FROM companies c WHERE c.name = 'Demo Services Ltd.'
+ON CONFLICT (email) DO NOTHING;
 
 -- Insert demo employee user (password: "password123")
-INSERT INTO users (email, hashed_password, first_name, last_name, role, owner_id, is_active)
+INSERT INTO users (email, hashed_password, first_name, last_name, role, owner_id, is_active, company_id)
 SELECT 
     'employee@demo.com',
     '$2b$12$HyJZyi8NViS4R.tlKYvaqO/IfnFY3Iy7B41z7oy4doo9bpTXZVQJm',
     'Demo',
     'Employee',
     'employee',
-    id,
-    TRUE
-FROM users WHERE email = 'owner@demo.com'
+    o.id,
+    TRUE,
+    o.company_id
+FROM users o WHERE o.email = 'owner@demo.com'
 ON CONFLICT (email) DO NOTHING;
 
 -- Insert demo employee record
-INSERT INTO employees (user_id, owner_id, department, position, phone, hire_date, is_active)
+INSERT INTO employees (user_id, owner_id, department, position, phone, hire_date, hourly_rate, skills, notes, is_active)
 SELECT 
     e.id,
     o.id,
     'Operations',
-    'Technician',
-    '+353 1 234 5678',
+    'Field Technician',
+    '+353 85 123 4567',
     CURRENT_DATE - INTERVAL '6 months',
+    35.50,
+    'Electrical, Plumbing, Carpentry',
+    'Experienced field technician with 5 years of experience',
     TRUE
 FROM users e, users o 
 WHERE e.email = 'employee@demo.com' 
@@ -268,6 +309,12 @@ END;
 $$ language 'plpgsql';
 
 -- Create triggers for updated_at
+DROP TRIGGER IF EXISTS update_companies_updated_at ON companies;
+CREATE TRIGGER update_companies_updated_at
+    BEFORE UPDATE ON companies
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+
 DROP TRIGGER IF EXISTS update_users_updated_at ON users;
 CREATE TRIGGER update_users_updated_at
     BEFORE UPDATE ON users

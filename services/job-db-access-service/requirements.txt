@@ -10,9 +10,10 @@ python-multipart>=0.0.6
 httpx>=0.26.0
 
 # Testing
-pytest>=7.4.0
-pytest-asyncio>=0.23.0
+pytest>=7.4.0,<9.0.0  # pytest 9.x has compatibility issues with pytest-asyncio 0.21.x
+pytest-asyncio==0.21.2  # Use 0.21.x for stable asyncio_mode=auto support
 pytest-cov>=4.1.0
+aiosqlite>=0.19.0  # For in-memory SQLite tests
 
 # Development
 black>=23.12.0

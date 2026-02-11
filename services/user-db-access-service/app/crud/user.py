@@ -9,10 +9,11 @@ from typing import Optional, List, Tuple
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 from passlib.context import CryptContext
 
-from ..models.user import User, Employee, UserRole
-from ..schemas.user import UserCreate, UserUpdate, EmployeeCreate, EmployeeUpdate
+from ..models.user import User, Employee, Company, UserRole
+from ..schemas.user import UserCreate, UserUpdate, EmployeeCreate, EmployeeUpdate, CompanyCreate, CompanyUpdate
 
 # Password hashing context
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -144,6 +145,7 @@ async def create_user(db: AsyncSession, user_data: UserCreate) -> User:
         phone=user_data.phone,
         role=user_data.role,
         owner_id=user_data.owner_id,
+        company_id=user_data.company_id,
     )
 
     db.add(db_user)
@@ -271,7 +273,7 @@ async def get_employees_by_owner(
     limit: int = 100,
 ) -> Tuple[List[Employee], int]:
     """
-    Retrieve all employees under a specific owner.
+    Retrieve all employees under a specific owner with user data.
 
     Args:
         db: Async database session
@@ -280,9 +282,14 @@ async def get_employees_by_owner(
         limit: Maximum results
 
     Returns:
-        Tuple[List[Employee], int]: Employees and total count
+        Tuple[List[Employee], int]: Employees (with user eager-loaded) and total count
     """
-    stmt = select(Employee).join(User).filter(User.owner_id == owner_id)
+    stmt = (
+        select(Employee)
+        .join(User, Employee.user_id == User.id)
+        .options(selectinload(Employee.user))
+        .filter(Employee.owner_id == owner_id)
+    )
 
     count_stmt = select(func.count()).select_from(stmt.subquery())
     total_result = await db.execute(count_stmt)
@@ -312,6 +319,9 @@ async def create_employee(db: AsyncSession, employee_data: EmployeeCreate) -> Em
         position=employee_data.position,
         phone=employee_data.phone,
         hire_date=employee_data.hire_date,
+        hourly_rate=employee_data.hourly_rate,
+        skills=employee_data.skills,
+        notes=employee_data.notes,
         is_active=employee_data.is_active,
     )
 
@@ -350,3 +360,79 @@ async def update_employee(
     await db.refresh(db_employee)
 
     return db_employee
+
+
+# ==============================================================================
+# Company CRUD Operations
+# ==============================================================================
+
+async def get_company(db: AsyncSession, company_id: int) -> Optional[Company]:
+    """
+    Retrieve a company by ID.
+
+    Args:
+        db: Async database session
+        company_id: Company's primary key
+
+    Returns:
+        Optional[Company]: Company if found, None otherwise
+    """
+    result = await db.execute(select(Company).filter(Company.id == company_id))
+    return result.scalar_one_or_none()
+
+
+async def create_company(db: AsyncSession, company_data: CompanyCreate) -> Company:
+    """
+    Create a new company.
+
+    Args:
+        db: Async database session
+        company_data: Company creation data
+
+    Returns:
+        Company: Newly created company
+    """
+    db_company = Company(
+        name=company_data.name,
+        address=company_data.address,
+        phone=company_data.phone,
+        email=company_data.email,
+        eircode=company_data.eircode,
+        logo_url=company_data.logo_url,
+    )
+
+    db.add(db_company)
+    await db.commit()
+    await db.refresh(db_company)
+
+    return db_company
+
+
+async def update_company(
+    db: AsyncSession,
+    company_id: int,
+    company_data: CompanyUpdate,
+) -> Optional[Company]:
+    """
+    Update an existing company.
+
+    Args:
+        db: Async database session
+        company_id: Company's primary key
+        company_data: Fields to update
+
+    Returns:
+        Optional[Company]: Updated company if found, None otherwise
+    """
+    db_company = await get_company(db, company_id)
+    if not db_company:
+        return None
+
+    update_data = company_data.model_dump(exclude_unset=True)
+    for field, value in update_data.items():
+        setattr(db_company, field, value)
+
+    await db.commit()
+    await db.refresh(db_company)
+
+    return db_company

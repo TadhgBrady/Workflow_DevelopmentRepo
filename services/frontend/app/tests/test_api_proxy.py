@@ -52,6 +52,16 @@ class TestUsersProxy:
         assert response.status_code != 404 or response.status_code == 503
 
 
+class TestEmployeesProxy:
+    """Tests for employee-related API proxy endpoints."""
+    
+    def test_get_employees_endpoint_exists(self, client: TestClient):
+        """Test that the employees endpoint exists."""
+        response = client.get("/api/employees/")
+        # Will likely fail without backend, but shouldn't be 404
+        assert response.status_code != 404 or response.status_code == 503
+
+
 class TestHealthCheck:
     """Tests for health check endpoints."""
     

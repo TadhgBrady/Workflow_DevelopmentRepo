@@ -62,6 +62,7 @@ def create_access_token(
     email: str,
     role: str,
     owner_id: int,
+    company_id: Optional[int] = None,
     expires_delta: Optional[timedelta] = None,
 ) -> tuple[str, str, datetime]:
     """
@@ -72,6 +73,7 @@ def create_access_token(
         email:         User email embedded in the token.
         role:          User role string (owner / admin / employee / viewer).
         owner_id:      Tenant identifier (business-owner user ID).
+        company_id:    Company identifier for tenant metadata.
         expires_delta: Custom lifetime; falls back to config default.
 
     Returns:
@@ -86,6 +88,7 @@ def create_access_token(
         "email": email,
         "role": role,
         "owner_id": owner_id,
+        "company_id": company_id,
         "jti": jti,
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp()),

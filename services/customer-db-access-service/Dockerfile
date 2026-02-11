@@ -21,6 +21,8 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 # Copy shared library and application code
 COPY shared /app/shared
 COPY customer-db-access-service/app /app/app
+COPY customer-db-access-service/tests /app/tests
+COPY customer-db-access-service/pytest.ini .
 
 # Non-root user for security
 RUN useradd --create-home --shell /bin/bash appuser && \

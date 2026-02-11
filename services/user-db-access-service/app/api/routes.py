@@ -17,12 +17,14 @@ from common.exceptions import NotFoundError, ConflictError
 from ..schemas import (
     UserCreate, UserUpdate, UserResponse, UserListResponse,
     EmployeeCreate, EmployeeUpdate, EmployeeResponse,
-    UserWithEmployeeResponse
+    UserWithEmployeeResponse, EmployeeWithUserResponse,
+    CompanyCreate, CompanyUpdate, CompanyResponse
 )
 from ..crud import (
     get_user, get_user_by_email, get_users, create_user,
     update_user, delete_user, get_employee, get_employee_by_user_id,
-    get_employees_by_owner, create_employee, update_employee
+    get_employees_by_owner, create_employee, update_employee,
+    get_company, create_company, update_company
 )
 from ..models.user import UserRole
 
@@ -323,15 +325,15 @@ async def update_employee_details(
     return EmployeeResponse.model_validate(employee)
 
 
-@router.get("/users/{user_id}/employees", response_model=list[EmployeeResponse])
+@router.get("/users/{user_id}/employees", response_model=list[EmployeeWithUserResponse])
 async def list_user_employees(
     user_id: int,
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
     db: AsyncSession = Depends(get_async_db),
-) -> list[EmployeeResponse]:
+) -> list[EmployeeWithUserResponse]:
     """
-    List all employees under a specific owner.
+    List all employees under a specific owner with user information.
 
     Args:
         user_id: Owner's user ID
@@ -340,10 +342,99 @@ async def list_user_employees(
         db: Async database session
 
     Returns:
-        list[EmployeeResponse]: List of employees
+        list[EmployeeWithUserResponse]: List of employees with associated user data
     """
     employees, _ = await get_employees_by_owner(db, user_id, skip, limit)
-    return [EmployeeResponse.model_validate(e) for e in employees]
+    
+    # Build enriched response with user data
+    return [
+        EmployeeWithUserResponse(
+            **EmployeeResponse.model_validate(e).model_dump(),
+            first_name=e.user.first_name,
+            last_name=e.user.last_name,
+            email=e.user.email,
+        )
+        for e in employees
+    ]
+
+
+# ==============================================================================
+# Company Endpoints
+# ==============================================================================
+
+@router.post("/companies", response_model=CompanyResponse, status_code=status.HTTP_201_CREATED)
+async def create_new_company(
+    company_data: CompanyCreate,
+    db: AsyncSession = Depends(get_async_db),
+) -> CompanyResponse:
+    """
+    Create a new company.
+
+    Args:
+        company_data: Company creation payload
+        db: Async database session
+
+    Returns:
+        CompanyResponse: Created company data
+    """
+    company = await create_company(db, company_data)
+    return CompanyResponse.model_validate(company)
+
+
+@router.get("/companies/{company_id}", response_model=CompanyResponse)
+async def get_company_by_id(
+    company_id: int,
+    db: AsyncSession = Depends(get_async_db),
+) -> CompanyResponse:
+    """
+    Get a specific company by ID.
+
+    Args:
+        company_id: Company's primary key
+        db: Async database session
+
+    Returns:
+        CompanyResponse: Company data
+
+    Raises:
+        HTTPException: 404 if company not found
+    """
+    company = await get_company(db, company_id)
+    if not company:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Company not found",
+        )
+    return CompanyResponse.model_validate(company)
+
+
+@router.put("/companies/{company_id}", response_model=CompanyResponse)
+async def update_existing_company(
+    company_id: int,
+    company_data: CompanyUpdate,
+    db: AsyncSession = Depends(get_async_db),
+) -> CompanyResponse:
+    """
+    Update a company's information.
+
+    Args:
+        company_id: Company's primary key
+        company_data: Fields to update
+        db: Async database session
+
+    Returns:
+        CompanyResponse: Updated company data
+
+    Raises:
+        HTTPException: 404 if company not found
+    """
+    company = await update_company(db, company_id, company_data)
+    if not company:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Company not found",
+        )
+    return CompanyResponse.model_validate(company)
 
 
 # ==============================================================================
@@ -364,6 +455,7 @@ class AuthenticateResponse(BaseModel):
     email: str | None = None
     role: str | None = None
     owner_id: int | None = None
+    company_id: int | None = None
     is_active: bool | None = None
 
 
@@ -398,5 +490,6 @@ async def internal_authenticate(
         email=user.email,
         role=user.role.value if hasattr(user.role, "value") else str(user.role),
         owner_id=user.owner_id if user.owner_id else user.id,
+        company_id=user.company_id,
         is_active=user.is_active,
     )

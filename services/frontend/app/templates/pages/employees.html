@@ -100,42 +100,120 @@
 
 {% block scripts %}
 <script>
+    /**
+     * Alpine.js component for employee management.
+     * Handles loading, displaying, and interacting with employee data.
+     * 
+     * @returns {Object} Alpine.js component object
+     */
     function employeesApp() {
         return {
+            /** @type {Array<Object>} List of employee objects */
             employees: [],
+            
+            /** @type {boolean} Loading state indicator */
             loading: true,
+            
+            /** @type {string|null} Error message to display to user */
             error: null,
 
+            /**
+             * Initialize the component on page load.
+             * Automatically loads employee data from the API.
+             * 
+             * @returns {Promise<void>}
+             */
             async init() {
                 await this.loadEmployees();
             },
 
+            /**
+             * Load all employees from the backend API.
+             * Uses authFetch to automatically inject JWT authentication token.
+             * Handles token refresh on 401 errors automatically via authFetch.
+             * 
+             * API Endpoint: GET /api/employees/
+             * 
+             * @returns {Promise<void>}
+             * @throws {Error} If authentication fails or server returns error
+             */
             async loadEmployees() {
                 this.loading = true;
                 this.error = null;
+                
                 try {
-                    const resp = await fetch('/api/employees/');
+                    // Use authFetch (from base.html) to automatically inject Bearer token
+                    const resp = await authFetch('/api/employees/', {
+                        method: 'GET',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        }
+                    });
+                    
+                    // Check for HTTP errors
                     if (!resp.ok) {
+                        // Handle 401 Unauthorized
+                        if (resp.status === 401) {
+                            throw new Error('Missing authentication credentials');
+                        }
+                        
+                        // Handle 403 Forbidden
+                        if (resp.status === 403) {
+                            throw new Error('You do not have permission to view employees');
+                        }
+                        
+                        // Parse error response if available
                         const data = await resp.json().catch(() => null);
-                        throw new Error(data?.detail || `Error ${resp.status}`);
+                        const errorMsg = data?.detail || data?.message || `Server error (${resp.status})`;
+                        throw new Error(errorMsg);
                     }
+                    
+                    // Parse successful response
                     this.employees = await resp.json();
+                    
+                    console.log(`Successfully loaded ${this.employees.length} employees`);
+                    
                 } catch (err) {
                     console.error('Failed to load employees:', err);
-                    this.error = err.message || 'Failed to load employees';
+                    
+                    // Set user-friendly error message
+                    if (err.message.includes('authentication')) {
+                        this.error = 'Authentication required. Please log in again.';
+                    } else if (err.message.includes('permission')) {
+                        this.error = 'You do not have permission to view employees.';
+                    } else if (err.message.includes('fetch')) {
+                        this.error = 'Unable to connect to server. Please check your connection.';
+                    } else {
+                        this.error = err.message || 'Failed to load employees. Please try again.';
+                    }
                 } finally {
                     this.loading = false;
                 }
             },
 
+            /**
+             * Open modal to invite/add a new employee.
+             * TODO: Implement invite modal functionality.
+             * 
+             * @returns {void}
+             */
             openInviteModal() {
-                console.log('Open invite employee modal');
+                console.log('[TODO] Open invite employee modal');
                 // TODO: implement invite modal
+                // Should show modal with form to invite new employee
             },
 
+            /**
+             * Navigate to employee detail view.
+             * TODO: Implement employee detail page.
+             * 
+             * @param {number} id - Employee ID to view
+             * @returns {void}
+             */
             viewEmployee(id) {
-                console.log('View employee', id);
+                console.log(`[TODO] View employee with ID: ${id}`);
                 // TODO: implement employee detail view
+                // Could navigate to /employees/{id} or show modal
             }
         };
     }

@@ -103,6 +103,21 @@
         .priority-high { border-left: 4px solid #f97316; }
         .priority-normal { border-left: 4px solid #14b8a6; }
         .priority-low { border-left: 4px solid #9ca3af; }
+        
+        /* Navbar enhancements */
+        nav {
+            position: relative;
+        }
+        
+        nav::after {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: linear-gradient(90deg, #14b8a6 0%, #0ea5e9 50%, #14b8a6 100%);
+        }
     </style>
     
     {% block head %}{% endblock %}
@@ -112,34 +127,35 @@
         <!-- Navigation -->
         <nav class="bg-navy-600 shadow-lg">
             <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-                <div class="flex h-16 items-center justify-between">
-                    <!-- Logo -->
+                <div class="flex h-20 items-center justify-between">
+                    <!-- Logo Section with White Background -->
                     <div class="flex items-center">
-                        <div class="flex-shrink-0">
-                            <a href="/" class="flex items-center space-x-2 text-white font-bold text-xl">
-                                <svg class="h-8 w-8" viewBox="0 0 40 40" fill="none">
-                                    <rect x="4" y="8" width="32" height="28" rx="2" stroke="currentColor" stroke-width="2" class="text-teal-400"/>
-                                    <path d="M10 8V4M30 8V4" stroke="currentColor" stroke-width="2" stroke-linecap="round" class="text-teal-400"/>
-                                    <path d="M4 14H36" stroke="currentColor" stroke-width="2" class="text-teal-400"/>
-                                    <path d="M18 22L24 28L32 20" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="text-orange-400"/>
-                                </svg>
-                                <span>Workflow Platform</span>
+                        <div class="flex-shrink-0 bg-white rounded-lg shadow-md px-4 py-2 -ml-2">
+                            <a href="/" class="flex items-center space-x-3">
+                                <img src="/static/images/logo-icon.png" alt="Logo" class="h-14 w-14 object-contain">
+                                <div class="flex flex-col">
+                                    <span class="text-navy-700 font-bold text-xl leading-tight">Workflow</span>
+                                    <span class="text-teal-600 font-semibold text-sm leading-tight">Platform</span>
+                                </div>
                             </a>
                         </div>
                         
+                        <!-- Vertical Divider -->
+                        <div class="hidden md:block h-12 w-px bg-navy-400 mx-6"></div>
+                        
                         <!-- Desktop Nav -->
-                        <div class="hidden md:block ml-10">
+                        <div class="hidden md:block">
                             <div class="flex items-baseline space-x-4">
                                 <a href="/calendar" 
-                                   class="text-white hover:bg-teal-500 px-3 py-2 rounded-md text-sm font-medium">
+                                   class="text-white hover:bg-teal-500 px-3 py-2 rounded-md text-sm font-medium transition-colors">
                                     Calendar
                                 </a>
                                 <a href="/employees" 
-                                   class="text-blue-200 hover:bg-teal-500 hover:text-white px-3 py-2 rounded-md text-sm font-medium">
+                                   class="text-blue-200 hover:bg-teal-500 hover:text-white px-3 py-2 rounded-md text-sm font-medium transition-colors">
                                     Employees
                                 </a>
                                 <a href="/customers" 
-                                   class="text-blue-200 hover:bg-teal-500 hover:text-white px-3 py-2 rounded-md text-sm font-medium">
+                                   class="text-blue-200 hover:bg-teal-500 hover:text-white px-3 py-2 rounded-md text-sm font-medium transition-colors">
                                     Customers
                                 </a>
                             </div>
@@ -151,7 +167,7 @@
                         <div class="flex items-center space-x-4">
                             <!-- Job Queue Toggle -->
                             <button @click="jobQueueOpen = !jobQueueOpen"
-                                    class="text-blue-200 hover:text-white p-2 rounded-md"
+                                    class="text-blue-200 hover:text-white hover:bg-navy-700 p-2 rounded-md transition-colors"
                                     title="Job Queue">
                                 <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
@@ -162,10 +178,10 @@
                             <!-- User Menu -->
                             <div class="relative" x-data="{ open: false }">
                                 <button @click="open = !open" 
-                                        class="flex items-center text-sm rounded-full text-white focus:outline-none">
+                                        class="flex items-center text-sm rounded-full text-white focus:outline-none focus:ring-2 focus:ring-teal-400 focus:ring-offset-2 focus:ring-offset-navy-600 transition-all">
                                     <span class="sr-only">Open user menu</span>
-                                    <div class="h-8 w-8 rounded-full bg-teal-400 flex items-center justify-center">
-                                        <span class="text-sm font-medium">U</span>
+                                    <div class="h-10 w-10 rounded-full bg-gradient-to-br from-teal-400 to-teal-600 flex items-center justify-center shadow-md hover:shadow-lg transition-shadow">
+                                        <span class="text-base font-semibold">U</span>
                                     </div>
                                 </button>
                                 
@@ -173,13 +189,13 @@
                                      @click.away="open = false"
                                      x-transition
                                      class="absolute right-0 mt-2 w-48 rounded-md bg-white shadow-lg ring-1 ring-black ring-opacity-5 z-50">
-                                    <a href="/profile" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
+                                    <a href="/profile" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition-colors">
                                         Your Profile
                                     </a>
-                                    <a href="/settings" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
+                                    <a href="/settings" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition-colors">
                                         Settings
                                     </a>
-                                    <a href="/logout" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
+                                    <a href="/logout" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition-colors">
                                         Sign out
                                     </a>
                                 </div>
@@ -190,7 +206,7 @@
                     <!-- Mobile menu button -->
                     <div class="md:hidden">
                         <button @click="sidebarOpen = !sidebarOpen" 
-                                class="text-blue-200 hover:text-white p-2">
+                                class="text-blue-200 hover:text-white hover:bg-navy-700 p-2 rounded-md transition-colors">
                             <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
                                       d="M4 6h16M4 12h16M4 18h16" />

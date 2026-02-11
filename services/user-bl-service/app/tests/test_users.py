@@ -26,12 +26,12 @@ from app.dependencies import CurrentUser, get_current_user
 
 def _make_owner_user() -> CurrentUser:
     """Create a mock owner CurrentUser."""
-    return CurrentUser(user_id=1, email="owner@test.com", role="owner", owner_id=1)
+    return CurrentUser(user_id=1, email="owner@test.com", role="owner", owner_id=1, company_id=1)
 
 
 def _make_employee_user() -> CurrentUser:
     """Create a mock employee CurrentUser."""
-    return CurrentUser(user_id=2, email="emp@test.com", role="employee", owner_id=1)
+    return CurrentUser(user_id=2, email="emp@test.com", role="employee", owner_id=1, company_id=1)
 
 
 @pytest.fixture
@@ -338,3 +338,77 @@ class TestListEmployees:
         assert response.status_code == 200
         mock_get.assert_called_once()
         assert mock_get.call_args.kwargs["owner_id"] == 1
+
+
+# ==============================================================================
+# Company Endpoints
+# ==============================================================================
+
+class TestGetCompany:
+    """Tests for GET /api/v1/company."""
+
+    @patch("app.service_client.get_company", new_callable=AsyncMock)
+    def test_get_company_returns_company_details(
+        self, mock_get: AsyncMock, owner_client: TestClient,
+    ) -> None:
+        """Test that authenticated user can retrieve their company details."""
+        mock_get.return_value = {
+            "id": 1,
+            "name": "Test Company",
+            "email": "info@testcompany.com",
+            "phone": "555-0100",
+            "address": "123 Main St",
+            "eircode": None,
+            "logo_url": None,
+            "is_active": True,
+            "created_at": datetime.utcnow().isoformat(),
+            "updated_at": datetime.utcnow().isoformat(),
+        }
+        response = owner_client.get("/api/v1/company")
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert data["name"] == "Test Company"
+        mock_get.assert_called_once_with(1)  # company_id from CurrentUser
+
+
+class TestUpdateCompany:
+    """Tests for PUT /api/v1/company."""
+
+    @patch("app.service_client.update_company", new_callable=AsyncMock)
+    def test_owner_can_update_company(
+        self, mock_update: AsyncMock, owner_client: TestClient,
+    ) -> None:
+        """Test that owner can update company details."""
+        mock_update.return_value = {
+            "id": 1,
+            "name": "Updated Company Name",
+            "email": "info@testcompany.com",
+            "phone": "555-0100",
+            "address": "123 Main St",
+            "eircode": None,
+            "logo_url": None,
+            "is_active": True,
+            "created_at": datetime.utcnow().isoformat(),
+            "updated_at": datetime.utcnow().isoformat(),
+        }
+        response = owner_client.put(
+            "/api/v1/company",
+            json={"name": "Updated Company Name"},
+        )
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert data["name"] == "Updated Company Name"
+        mock_update.assert_called_once()
+
+    def test_employee_cannot_update_company(
+        self, employee_client: TestClient,
+    ) -> None:
+        """Test that employees cannot update company details."""
+        response = employee_client.put(
+            "/api/v1/company",
+            json={"name": "Hacked Company Name"},
+        )
+        # Should be denied due to role check
+        assert response.status_code == 403

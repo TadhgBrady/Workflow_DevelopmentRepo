@@ -73,8 +73,7 @@ def sample_job() -> dict:
 def sample_customer() -> dict:
     return {
         "id": 10,
-        "first_name": "Alice",
-        "last_name": "Smith",
+        "name": "Alice Smith",
         "email": "alice@example.com",
         "owner_id": 1,
     }
@@ -161,7 +160,7 @@ class TestGetJob:
         sample_job: dict,
     ) -> None:
         mock_job.return_value = dict(sample_job)
-        mock_cust.return_value = {"first_name": "Alice", "last_name": "Smith"}
+        mock_cust.return_value = {"name": "Alice Smith"}
         mock_user.return_value = {"first_name": "Bob", "last_name": "Jones"}
 
         response = owner_client.get("/api/v1/jobs/1")
@@ -504,8 +503,7 @@ class TestDataEnrichment:
         mock_job.return_value = sample_job
         mock_cust.return_value = {
             "id": 10,
-            "first_name": "Alice",
-            "last_name": "Smith",
+            "name": "Alice Smith",
         }
         mock_user.return_value = {
             "id": 5,
@@ -537,7 +535,7 @@ class TestDataEnrichment:
         without additional lookups. Essential for scheduling UI.
         """
         mock_job.return_value = sample_job
-        mock_cust.return_value = {"first_name": "Alice", "last_name": "Smith"}
+        mock_cust.return_value = {"name": "Alice Smith"}
         mock_user.return_value = {"first_name": "Bob", "last_name": "Jones"}
         
         response = owner_client.get("/api/v1/jobs/1")
@@ -563,7 +561,7 @@ class TestDataEnrichment:
         """
         unassigned_job = {**sample_job, "assigned_to": None}
         mock_job.return_value = unassigned_job
-        mock_cust.return_value = {"first_name": "Alice", "last_name": "Smith"}
+        mock_cust.return_value = {"name": "Alice Smith"}
         
         response = owner_client.get("/api/v1/jobs/1")
         

@@ -37,6 +37,7 @@ _API = "/api/v1"
 _CK_USER = "user:bl:user"
 _CK_USERS = "user:bl:users"
 _CK_EMPLOYEES = "user:bl:employees"
+_CK_COMPANY = "user:bl:company"
 
 
 # ==============================================================================
@@ -221,6 +222,37 @@ async def get_employee(employee_id: int) -> dict:
         resp = await _client.get(f"{_API}/employees/{employee_id}")
         data = await _handle_response(resp)
         await cache_set(cache_key, data, settings.cache_ttl_medium)
+        return data
+    except httpx.ConnectError:
+        raise _service_unavailable()
+
+
+# ==============================================================================
+# Company Operations
+# ==============================================================================
+
+async def get_company(company_id: int) -> dict:
+    """Fetch a single company by ID (cached)."""
+    cache_key = f"{_CK_COMPANY}:{company_id}"
+    cached = await cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    try:
+        resp = await _client.get(f"{_API}/companies/{company_id}")
+        data = await _handle_response(resp)
+        await cache_set(cache_key, data, settings.cache_ttl_long)
+        return data
+    except httpx.ConnectError:
+        raise _service_unavailable()
+
+
+async def update_company(company_id: int, payload: dict) -> dict:
+    """Update a company's fields and invalidate cache."""
+    try:
+        resp = await _client.put(f"{_API}/companies/{company_id}", json=payload)
+        data = await _handle_response(resp)
+        await cache_delete(f"{_CK_COMPANY}:{company_id}")
         return data
     except httpx.ConnectError:
         raise _service_unavailable()

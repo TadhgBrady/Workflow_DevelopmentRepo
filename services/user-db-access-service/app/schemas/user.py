@@ -13,6 +13,48 @@ from ..models.user import UserRole
 
 
 # ==============================================================================
+# Company Schemas
+# ==============================================================================
+
+class CompanyBase(BaseModel):
+    """Base company schema with common fields."""
+    name: str = Field(..., min_length=1, max_length=255)
+    address: Optional[str] = None
+    phone: Optional[str] = Field(None, max_length=50)
+    email: Optional[str] = Field(None, max_length=255)
+    eircode: Optional[str] = Field(None, max_length=10)
+    logo_url: Optional[str] = Field(None, max_length=500)
+
+
+class CompanyCreate(CompanyBase):
+    """Schema for creating a new company."""
+    pass
+
+
+class CompanyUpdate(BaseModel):
+    """Schema for updating company fields. All fields optional."""
+    model_config = ConfigDict(extra="forbid")
+    
+    name: Optional[str] = Field(None, min_length=1, max_length=255)
+    address: Optional[str] = None
+    phone: Optional[str] = Field(None, max_length=50)
+    email: Optional[str] = Field(None, max_length=255)
+    eircode: Optional[str] = Field(None, max_length=10)
+    logo_url: Optional[str] = Field(None, max_length=500)
+    is_active: Optional[bool] = None
+
+
+class CompanyResponse(CompanyBase):
+    """Schema for company API responses."""
+    model_config = ConfigDict(from_attributes=True)
+    
+    id: int
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+# ==============================================================================
 # Base Schemas
 # ==============================================================================
 
@@ -35,6 +77,9 @@ class EmployeeBase(BaseModel):
     position: Optional[str] = Field(None, max_length=100)
     phone: Optional[str] = Field(None, max_length=50)
     hire_date: Optional[datetime] = None
+    hourly_rate: Optional[float] = Field(None, ge=0, description="Hourly rate in currency units")
+    skills: Optional[str] = Field(None, description="Comma-separated list of skills")
+    notes: Optional[str] = Field(None, description="Additional notes about employee")
     is_active: bool = True
 
 
@@ -50,6 +95,7 @@ class UserCreate(UserBase):
     """
     password: str = Field(..., min_length=8, max_length=100)
     owner_id: Optional[int] = None  # If creating an employee under an owner
+    company_id: Optional[int] = None  # The company this user belongs to
 
 
 class EmployeeCreate(EmployeeBase):
@@ -86,6 +132,9 @@ class EmployeeUpdate(BaseModel):
     position: Optional[str] = Field(None, max_length=100)
     phone: Optional[str] = Field(None, max_length=50)
     hire_date: Optional[datetime] = None
+    hourly_rate: Optional[float] = Field(None, ge=0)
+    skills: Optional[str] = None
+    notes: Optional[str] = None
     is_active: Optional[bool] = None
 
 
@@ -110,6 +159,7 @@ class UserResponse(UserBase):
     id: int
     is_active: bool
     owner_id: Optional[int] = None
+    company_id: Optional[int] = None
     created_at: datetime
     updated_at: datetime
 
@@ -120,6 +170,7 @@ class EmployeeResponse(EmployeeBase):
     
     id: int
     user_id: int
+    owner_id: int
     created_at: datetime
     updated_at: datetime
 
@@ -127,6 +178,18 @@ class EmployeeResponse(EmployeeBase):
 class UserWithEmployeeResponse(UserResponse):
     """User response including employee details if available."""
     employee_details: Optional[EmployeeResponse] = None
+
+
+class EmployeeWithUserResponse(EmployeeResponse):
+    """
+    Employee response enriched with user information.
+    
+    Contains all employee fields plus the associated user's
+    first_name, last_name, and email for display purposes.
+    """
+    first_name: str
+    last_name: str
+    email: str
 
 
 class UserListResponse(BaseModel):

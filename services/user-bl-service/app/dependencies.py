@@ -37,13 +37,14 @@ class CurrentUser:
     Populated from the auth-service's ``/verify`` response.
 
     Attributes:
-        user_id:  Authenticated user's primary key.
-        email:    User email.
-        role:     Role string (owner | admin | employee | viewer).
-        owner_id: Tenant (business-owner) ID — the multi-tenancy key.
+        user_id:    Authenticated user's primary key.
+        email:      User email.
+        role:       Role string (owner | admin | employee | viewer).
+        owner_id:   Tenant (business-owner) ID — the multi-tenancy key.
+        company_id: Company identifier for tenant metadata.
     """
 
-    __slots__ = ("user_id", "email", "role", "owner_id")
+    __slots__ = ("user_id", "email", "role", "owner_id", "company_id")
 
     def __init__(
         self,
@@ -51,16 +52,18 @@ class CurrentUser:
         email: str,
         role: str,
         owner_id: int,
+        company_id: Optional[int] = None,
     ) -> None:
         self.user_id = user_id
         self.email = email
         self.role = role
         self.owner_id = owner_id
+        self.company_id = company_id
 
     def __repr__(self) -> str:
         return (
             f"CurrentUser(user_id={self.user_id}, role='{self.role}', "
-            f"owner_id={self.owner_id})"
+            f"owner_id={self.owner_id}, company_id={self.company_id})"
         )
 
 
@@ -118,6 +121,7 @@ async def get_current_user(
         email=data.get("email", ""),
         role=data.get("role", ""),
         owner_id=data["owner_id"],
+        company_id=data.get("company_id"),
     )
 
 
