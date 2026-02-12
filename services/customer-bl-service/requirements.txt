@@ -25,6 +25,7 @@ python-multipart>=0.0.6
 pytest>=7.4.0
 pytest-asyncio>=0.23.0
 pytest-cov>=4.1.0
+pytest-xdist>=3.5.0  # Parallel test execution
 
 # Development
 black>=23.12.0

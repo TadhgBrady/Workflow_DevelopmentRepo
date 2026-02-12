@@ -4,10 +4,20 @@ stages:
 variables:
   DOCKER_DRIVER: overlay2
   DOCKER_TLS_CERTDIR: "/certs"
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
 
 default:
   tags:
     - docker
+  image: python:3.11-slim
+  cache:
+    key:
+      files:
+        - "**/requirements.txt"
+    paths:
+      - .cache/pip
+  before_script:
+    - pip install --upgrade pip
 
 # ============================================================================
 # TEST STAGE - Run unit tests for all services
@@ -17,8 +27,8 @@ test:auth-service:
   stage: test
   script:
     - cd services/auth-service
-    - python3 -m pip install -r requirements.txt
-    - python3 -m pytest app/tests/ -v --cov=app --cov-report=xml
+    - pip install -r requirements.txt
+    - pytest app/tests/ -n auto --cov=app --cov-report=xml
   coverage: '/TOTAL.*\s+(\d+%)$/'
   artifacts:
     reports:
@@ -34,9 +44,9 @@ test:auth-service:
 
 test:customer-db-access-service:
   stage: test
-  image: python:3.11
   services:
-    - postgres:15
+    - name: postgres:15-alpine
+      alias: postgres
   variables:
     POSTGRES_DB: test_db
     POSTGRES_USER: testuser
@@ -45,7 +55,7 @@ test:customer-db-access-service:
   script:
     - cd services/customer-db-access-service
     - pip install -r requirements.txt
-    - python -m pytest tests/ -v --cov=app --cov-report=xml
+    - pytest tests/ -n auto --cov=app --cov-report=xml
   coverage: '/TOTAL.*\s+(\d+%)$/'
   artifacts:
     reports:
@@ -59,11 +69,10 @@ test:customer-db-access-service:
 
 test:customer-bl-service:
   stage: test
-  image: python:3.11
   script:
     - cd services/customer-bl-service
     - pip install -r requirements.txt
-    - python -m pytest app/tests/ -v --cov=app --cov-report=xml
+    - pytest app/tests/ -n auto --cov=app --cov-report=xml
   coverage: '/TOTAL.*\s+(\d+%)$/'
   artifacts:
     reports:
@@ -77,9 +86,9 @@ test:customer-bl-service:
 
 test:job-db-access-service:
   stage: test
-  image: python:3.11
   services:
-    - postgres:15
+    - name: postgres:15-alpine
+      alias: postgres
   variables:
     POSTGRES_DB: test_db
     POSTGRES_USER: testuser
@@ -88,7 +97,7 @@ test:job-db-access-service:
   script:
     - cd services/job-db-access-service
     - pip install -r requirements.txt
-    - python -m pytest tests/ -v --cov=app --cov-report=xml
+    - pytest tests/ -n auto --cov=app --cov-report=xml
   coverage: '/TOTAL.*\s+(\d+%)$/'
   artifacts:
     reports:
@@ -102,11 +111,10 @@ test:job-db-access-service:
 
 test:job-bl-service:
   stage: test
-  image: python:3.11
   script:
     - cd services/job-bl-service
     - pip install -r requirements.txt
-    - python -m pytest app/tests/ -v --cov=app --cov-report=xml
+    - pytest app/tests/ -n auto --cov=app --cov-report=xml
   coverage: '/TOTAL.*\s+(\d+%)$/'
   artifacts:
     reports:
@@ -120,9 +128,9 @@ test:job-bl-service:
 
 test:user-db-access-service:
   stage: test
-  image: python:3.11
   services:
-    - postgres:15
+    - name: postgres:15-alpine
+      alias: postgres
   variables:
     POSTGRES_DB: test_db
     POSTGRES_USER: testuser
@@ -131,7 +139,7 @@ test:user-db-access-service:
   script:
     - cd services/user-db-access-service
     - pip install -r requirements.txt
-    - python -m pytest tests/ -v --cov=app --cov-report=xml
+    - pytest tests/ -n auto --cov=app --cov-report=xml
   coverage: '/TOTAL.*\s+(\d+%)$/'
   artifacts:
     reports:
@@ -145,11 +153,10 @@ test:user-db-access-service:
 
 test:user-bl-service:
   stage: test
-  image: python:3.11
   script:
     - cd services/user-bl-service
     - pip install -r requirements.txt
-    - python -m pytest app/tests/ -v --cov=app --cov-report=xml
+    - pytest app/tests/ -n auto --cov=app --cov-report=xml
   coverage: '/TOTAL.*\s+(\d+%)$/'
   artifacts:
     reports:
@@ -163,11 +170,10 @@ test:user-bl-service:
 
 test:frontend:
   stage: test
-  image: python:3.11
   script:
     - cd services/frontend
     - pip install -r requirements.txt
-    - python -m pytest app/tests/ -v --cov=app --cov-report=xml
+    - pytest app/tests/ -n auto --cov=app --cov-report=xml
   coverage: '/TOTAL.*\s+(\d+%)$/'
   artifacts:
     reports:
