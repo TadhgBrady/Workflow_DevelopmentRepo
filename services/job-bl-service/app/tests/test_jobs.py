@@ -2,81 +2,14 @@
 Unit tests for Job Service (Business Logic Layer).
 
 Tests API routes with mocked service-client calls.
+Fixtures (owner_client, employee_client, sample_job, sample_customer)
+are provided by conftest.py.
 """
 
-import pytest
-from datetime import datetime, date, timedelta
-from typing import Generator
+from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
-
-import sys
-from pathlib import Path
-sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
-
-from app.main import app
-from app.dependencies import CurrentUser, get_current_user
-
-
-# ==============================================================================
-# Fixtures
-# ==============================================================================
-
-def _make_owner() -> CurrentUser:
-    return CurrentUser(user_id=1, email="owner@test.com", role="owner", owner_id=1)
-
-
-def _make_employee() -> CurrentUser:
-    return CurrentUser(user_id=5, email="emp@test.com", role="employee", owner_id=1)
-
-
-@pytest.fixture
-def owner_client() -> Generator[TestClient, None, None]:
-    app.dependency_overrides[get_current_user] = lambda: _make_owner()
-    with TestClient(app) as c:
-        yield c
-    app.dependency_overrides.clear()
-
-
-@pytest.fixture
-def employee_client() -> Generator[TestClient, None, None]:
-    app.dependency_overrides[get_current_user] = lambda: _make_employee()
-    with TestClient(app) as c:
-        yield c
-    app.dependency_overrides.clear()
-
-
-@pytest.fixture
-def sample_job() -> dict:
-    now = datetime.utcnow()
-    return {
-        "id": 1,
-        "title": "Fix Sink",
-        "description": "Leaky sink repair",
-        "customer_id": 10,
-        "owner_id": 1,
-        "assigned_to": 5,
-        "status": "scheduled",
-        "priority": "medium",
-        "start_time": now.isoformat(),
-        "end_time": (now + timedelta(hours=2)).isoformat(),
-        "estimated_duration": 120,
-        "address": "123 Main St",
-        "notes": None,
-        "created_at": now.isoformat(),
-        "updated_at": now.isoformat(),
-    }
-
-
-@pytest.fixture
-def sample_customer() -> dict:
-    return {
-        "id": 10,
-        "name": "Alice Smith",
-        "email": "alice@example.com",
-        "owner_id": 1,
-    }
 
 
 # ==============================================================================

@@ -1,30 +1,20 @@
 """
-Frontend Service Test Configuration
+Frontend Service Test Configuration.
 
 Provides pytest fixtures for testing the frontend routes and templates.
+Path resolution is handled by pytest.ini (pythonpath setting), so no
+manual sys.path manipulation is needed here.
 """
 
-import sys
-import os
 from datetime import datetime, date
 from typing import Generator
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx import AsyncClient, ASGITransport
-
-# Add the frontend service root (parent of app/) to sys.path
-# so that "from app.main import app" resolves correctly.
-_frontend_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, _frontend_root)
-
-# Add the shared library to sys.path so ``common.*`` imports resolve
-# locally (in Docker this is handled by PYTHONPATH).
-_services_root = os.path.dirname(_frontend_root)
-sys.path.insert(0, os.path.join(_services_root, "shared"))
 
 
 @pytest.fixture

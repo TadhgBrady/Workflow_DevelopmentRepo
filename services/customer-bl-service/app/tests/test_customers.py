@@ -2,81 +2,14 @@
 Unit tests for Customer Service (Business Logic Layer).
 
 Tests API routes with mocked service-client calls.
+Fixtures (owner_client, employee_client, sample_customer, sample_note)
+are provided by conftest.py.
 """
 
-import pytest
 from datetime import datetime
-from typing import Generator
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
-
-import sys
-from pathlib import Path
-sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
-
-from app.main import app
-from app.dependencies import CurrentUser, get_current_user
-
-
-# ==============================================================================
-# Fixtures
-# ==============================================================================
-
-def _make_owner() -> CurrentUser:
-    return CurrentUser(user_id=1, email="owner@test.com", role="owner", owner_id=1)
-
-
-def _make_employee() -> CurrentUser:
-    return CurrentUser(user_id=5, email="emp@test.com", role="employee", owner_id=1)
-
-
-@pytest.fixture
-def owner_client() -> Generator[TestClient, None, None]:
-    app.dependency_overrides[get_current_user] = lambda: _make_owner()
-    with TestClient(app) as c:
-        yield c
-    app.dependency_overrides.clear()
-
-
-@pytest.fixture
-def employee_client() -> Generator[TestClient, None, None]:
-    app.dependency_overrides[get_current_user] = lambda: _make_employee()
-    with TestClient(app) as c:
-        yield c
-    app.dependency_overrides.clear()
-
-
-@pytest.fixture
-def sample_customer() -> dict:
-    now = datetime.utcnow()
-    return {
-        "id": 10,
-        "first_name": "Alice",
-        "last_name": "Smith",
-        "email": "alice@example.com",
-        "phone": "555-1234",
-        "company": "Smith Corp",
-        "address": "456 Oak Ave",
-        "eircode": "D04 AB12",
-        "owner_id": 1,
-        "is_active": True,
-        "created_at": now.isoformat(),
-        "updated_at": now.isoformat(),
-    }
-
-
-@pytest.fixture
-def sample_note() -> dict:
-    now = datetime.utcnow()
-    return {
-        "id": 1,
-        "customer_id": 10,
-        "content": "Great customer, very responsive.",
-        "created_by_id": 1,
-        "created_at": now.isoformat(),
-        "updated_at": now.isoformat(),
-    }
 
 
 # ==============================================================================

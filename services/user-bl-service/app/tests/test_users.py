@@ -3,102 +3,14 @@ Unit tests for User Service (Business Logic Layer).
 
 Tests the API routes with mocked service-client calls to
 user-db-access-service and auth-service.
+Fixtures (owner_client, employee_client, unauthenticated_client,
+sample_user_response, sample_user_list) are provided by conftest.py.
 """
 
-import pytest
 from datetime import datetime
-from typing import Generator
-from unittest.mock import AsyncMock, patch, MagicMock
+from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
-
-import sys
-from pathlib import Path
-sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
-
-from app.main import app
-from app.dependencies import CurrentUser, get_current_user
-
-
-# ==============================================================================
-# Fixtures
-# ==============================================================================
-
-def _make_owner_user() -> CurrentUser:
-    """Create a mock owner CurrentUser."""
-    return CurrentUser(user_id=1, email="owner@test.com", role="owner", owner_id=1, company_id=1)
-
-
-def _make_employee_user() -> CurrentUser:
-    """Create a mock employee CurrentUser."""
-    return CurrentUser(user_id=2, email="emp@test.com", role="employee", owner_id=1, company_id=1)
-
-
-@pytest.fixture
-def owner_client() -> Generator[TestClient, None, None]:
-    """Test client authenticated as an owner."""
-    app.dependency_overrides[get_current_user] = lambda: _make_owner_user()
-    with TestClient(app) as c:
-        yield c
-    app.dependency_overrides.clear()
-
-
-@pytest.fixture
-def employee_client() -> Generator[TestClient, None, None]:
-    """Test client authenticated as an employee."""
-    app.dependency_overrides[get_current_user] = lambda: _make_employee_user()
-    with TestClient(app) as c:
-        yield c
-    app.dependency_overrides.clear()
-
-
-@pytest.fixture
-def unauthenticated_client() -> Generator[TestClient, None, None]:
-    """Test client with no auth override (default behaviour)."""
-    with TestClient(app) as c:
-        yield c
-
-
-@pytest.fixture
-def sample_user_response() -> dict:
-    """Sample user response from user-db-access-service."""
-    return {
-        "id": 10,
-        "email": "new@test.com",
-        "first_name": "New",
-        "last_name": "User",
-        "phone": None,
-        "role": "employee",
-        "is_active": True,
-        "owner_id": 1,
-        "created_at": datetime.utcnow().isoformat(),
-        "updated_at": datetime.utcnow().isoformat(),
-    }
-
-
-@pytest.fixture
-def sample_user_list() -> dict:
-    """Sample paginated user list from user-db-access-service."""
-    return {
-        "items": [
-            {
-                "id": 1,
-                "email": "owner@test.com",
-                "first_name": "Owner",
-                "last_name": "User",
-                "phone": None,
-                "role": "owner",
-                "is_active": True,
-                "owner_id": None,
-                "created_at": datetime.utcnow().isoformat(),
-                "updated_at": datetime.utcnow().isoformat(),
-            }
-        ],
-        "total": 1,
-        "page": 1,
-        "per_page": 100,
-        "pages": 1,
-    }
 
 
 # ==============================================================================

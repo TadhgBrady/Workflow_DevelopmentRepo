@@ -28,7 +28,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 
 # Add shared package to the module search path.
-sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent.parent / "shared"))
+sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
 
 from common.config import settings  # noqa: E402
 

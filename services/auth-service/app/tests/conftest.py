@@ -3,11 +3,10 @@ Test configuration and fixtures for Auth Service.
 
 Uses async SQLite (aiosqlite) for database tests and patches Redis
 to ensure tests run without external dependencies.
+Path resolution is handled by pytest.ini (pythonpath setting).
 """
 
-import sys
 from datetime import datetime
-from pathlib import Path
 from typing import AsyncGenerator
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -21,18 +20,14 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import StaticPool
 
-# Ensure the shared module is importable
-# app/tests/ → app/ → auth-service/ → services/ → services/shared
-sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
-
-from common.database import Base, get_async_db  # noqa: E402
-from app.main import app  # noqa: E402
-from app.crud.auth import (  # noqa: E402
+from common.database import Base, get_async_db
+from app.main import app
+from app.crud.auth import (
     create_access_token,
     create_refresh_token,
     store_refresh_token,
 )
-from app.models.auth import RefreshToken  # noqa: E402
+from app.models.auth import RefreshToken
 
 # ---------------------------------------------------------------------------
 # Async in-memory SQLite engine

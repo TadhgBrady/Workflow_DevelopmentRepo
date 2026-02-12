@@ -3,10 +3,9 @@ Test configuration and fixtures for User Service.
 
 Uses async SQLite (aiosqlite) to accurately reflect the production
 async database layer.  Each test gets a freshly created schema.
+Path resolution is handled by pytest.ini (pythonpath setting).
 """
 
-import sys
-from pathlib import Path
 from typing import AsyncGenerator
 
 import pytest
@@ -18,12 +17,8 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import StaticPool
 
-# Ensure the shared module is importable
-# tests/ → user-db-access-service/ → services/ → services/shared
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "shared"))
-
-from common.database import Base, get_async_db  # noqa: E402
-from app.main import app  # noqa: E402
+from common.database import Base, get_async_db
+from app.main import app
 
 # ---------------------------------------------------------------------------
 # Async in-memory SQLite engine
