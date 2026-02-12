@@ -399,58 +399,68 @@ This section traces a complete **create job** request from button click to datab
   └──────────────────────────────┬───────────────────────────────────┘
                                  ▼
   ┌──────────────────────────────────────────────────────────────────┐
-  │  STEP 3 — JOB BL SERVICE  (Port 8006)                           │
+  │  STEP 3 — JOB BL SERVICE: AUTH CHECK  (Port 8006)               │
   │                                                                  │
   │  a) Extract Bearer token from Authorization header               │
   │  b) POST token to auth-service:8005/verify                      │
   │     → Auth service checks: is the token valid? Is it expired?    │
   │       Is the jti blacklisted in Redis?                           │
   │     → Returns: user_id=2, owner_id=1, role=employee              │
-  │                                                                  │
-  │  c) Validate the customer: GET customer-db:8002/customers/{id}  │
-  │     → Check customer.owner_id == current_user.owner_id           │
-  │     → If different tenant → 400 "Customer not found"             │
-  │                                                                  │
-  │  d) Validate time: start_time must be before end_time            │
-  │                                                                  │
-  │  e) Translate field names (BL → DB):                             │
-  │       assigned_to → assigned_employee_id                         │
-  │       address → location                                         │
-  │                                                                  │
-  │  f) Inject tenant context:                                       │
-  │       payload["owner_id"] = current_user.owner_id                │
-  │       payload["created_by_id"] = current_user.user_id            │
-  │                                                                  │
-  │  g) POST to job-db-access-service:8003/api/v1/jobs              │
   └──────────────────────────────┬───────────────────────────────────┘
                                  ▼
   ┌──────────────────────────────────────────────────────────────────┐
-  │  STEP 4 — JOB DB ACCESS SERVICE  (Port 8003)                    │
+  │  STEP 4 — JOB BL SERVICE: VALIDATE CUSTOMER  (Port 8006)        │
+  │                                                                  │
+  │  Before creating a job, the BL service must verify the           │
+  │  customer actually belongs to the same tenant. The job-db        │
+  │  service knows nothing about customers, so this cross-domain     │
+  │  check can only happen at the BL layer.                          │
+  │                                                                  │
+  │  a) GET customer-db-access:8002/customers/{id}                  │
+  │     → Fetches customer record including its owner_id             │
+  │  b) Compare: customer.owner_id == current_user.owner_id?         │
+  │     → If different tenant → 400 "Customer not found"             │
+  │     → If same tenant → proceed                                   │
+  └──────────────────────────────┬───────────────────────────────────┘
+                                 ▼
+  ┌──────────────────────────────────────────────────────────────────┐
+  │  STEP 5 — JOB BL SERVICE: PREPARE PAYLOAD  (Port 8006)          │
+  │                                                                  │
+  │  a) Validate time: start_time must be before end_time            │
+  │                                                                  │
+  │  b) Translate field names (BL → DB):                             │
+  │       assigned_to → assigned_employee_id                         │
+  │       address → location                                         │
+  │                                                                  │
+  │  c) Inject tenant context from JWT:                              │
+  │       payload["owner_id"] = current_user.owner_id                │
+  │       payload["created_by_id"] = current_user.user_id            │
+  └──────────────────────────────┬───────────────────────────────────┘
+                                 ▼
+  ┌──────────────────────────────────────────────────────────────────┐
+  │  STEP 6 — JOB DB ACCESS SERVICE  (Port 8003)                    │
   │                                                                  │
   │  • Validates the payload against the Pydantic schema             │
   │  • Creates a SQLAlchemy Job object                               │
   │  • INSERT INTO jobs (...) VALUES (...)                           │
-  │  • Returns the created job with its new ID                       │
+  │  • Returns the created job with its new ID and DB field names    │
   └──────────────────────────────┬───────────────────────────────────┘
                                  ▼
   ┌──────────────────────────────────────────────────────────────────┐
-  │  STEP 5 — CACHE INVALIDATION                                     │
+  │  STEP 7 — JOB BL SERVICE: POST-PROCESSING  (Port 8006)          │
   │                                                                  │
-  │  BL service wipes related Redis cache keys:                      │
-  │    job:bl:jobs:*       (list caches)                              │
-  │    job:bl:calendar:*   (calendar views)                           │
-  │    job:bl:queue:*      (job queue)                                │
-  │  Next GET request will fetch fresh data from the database.       │
-  └──────────────────────────────┬───────────────────────────────────┘
-                                 ▼
-  ┌──────────────────────────────────────────────────────────────────┐
-  │  STEP 6 — RESPONSE                                               │
+  │  a) Translate DB field names back to public API names:           │
+  │       assigned_employee_id → assigned_to                         │
+  │       location → address                                         │
   │                                                                  │
-  │  BL service translates DB field names back to BL names:          │
-  │    assigned_employee_id → assigned_to                             │
-  │    location → address                                            │
-  │  Returns 201 Created with the job data in the public format.     │
-  └──────────────────────────────────────────────────────────────────┘
+  │  b) Invalidate Redis cache keys:                                 │
+  │       job:bl:jobs:*       (list caches)                          │
+  │       job:bl:calendar:*   (calendar views)                       │
+  │       job:bl:queue:*      (job queue)                            │
+  │     Ensures next GET request fetches fresh data.                 │
+  │                                                                  │
+  │  c) Return 201 Created with the job in the public API format.    │
+  └─────────────────────────────────────────────────────────────────┘
 ```
 
 ### Field Translation (BL ↔ DB)
