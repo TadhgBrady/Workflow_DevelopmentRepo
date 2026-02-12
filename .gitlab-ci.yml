@@ -45,7 +45,7 @@ test:customer-db-access-service:
   script:
     - cd services/customer-db-access-service
     - pip install -r requirements.txt
-    - python -m pytest app/tests/ -v --cov=app --cov-report=xml
+    - python -m pytest tests/ -v --cov=app --cov-report=xml
   coverage: '/TOTAL.*\s+(\d+%)$/'
   artifacts:
     reports:
@@ -88,7 +88,7 @@ test:job-db-access-service:
   script:
     - cd services/job-db-access-service
     - pip install -r requirements.txt
-    - python -m pytest app/tests/ -v --cov=app --cov-report=xml
+    - python -m pytest tests/ -v --cov=app --cov-report=xml
   coverage: '/TOTAL.*\s+(\d+%)$/'
   artifacts:
     reports:
@@ -131,7 +131,7 @@ test:user-db-access-service:
   script:
     - cd services/user-db-access-service
     - pip install -r requirements.txt
-    - python -m pytest app/tests/ -v --cov=app --cov-report=xml
+    - python -m pytest tests/ -v --cov=app --cov-report=xml
   coverage: '/TOTAL.*\s+(\d+%)$/'
   artifacts:
     reports:
