@@ -331,6 +331,32 @@ try {
 
 ## Testing Standards
 
+### Test Infrastructure
+
+Every service uses the same test setup pattern — study `conftest.py` before writing tests:
+
+**Database:** Async in-memory SQLite (`sqlite+aiosqlite:///:memory:` with `StaticPool`). Tables are created before each test, dropped after. No real Postgres needed.
+
+**Redis mock:** Auto-use fixture patches `get_redis` to raise `Exception` — forces Postgres fallback path. Tests run without Redis.
+
+**HTTP mocks:** Service-to-service calls are mocked at the module-level `_http_client` variable. For auth-service tests, the mock returns `{"authenticated": True, ...}` by default. For frontend tests, the mock raises `httpx.ConnectError`.
+
+**Client types:**
+- Auth service / DB-access: `AsyncClient` via `ASGITransport(app=app)` — async tests with `@pytest.mark.asyncio`
+- Frontend: Sync `TestClient` for HTML rendering tests, `AsyncClient` available for async tests
+
+**Key fixtures available in most services:**
+```python
+# From conftest.py — use these, don't recreate them
+client          # TestClient or AsyncClient
+db_session      # AsyncSession (in-memory SQLite)
+access_token_for_owner    # Valid JWT for owner role
+access_token_for_employee # Valid JWT for employee role
+sample_users    # List of dict with user data (frontend)
+sample_jobs     # List of dict with job data (frontend)
+sample_customers # List of dict with customer data (frontend)
+```
+
 ### Test File Structure
 
 ```python
@@ -385,6 +411,54 @@ def test_example(client: TestClient, sample_users: List[Dict]) -> None:
 
 ## Architecture Patterns
 
+### How Requests Flow (Two Proxy Layers)
+
+There are **two routing paths** through the system — understand both to avoid misrouting:
+
+```
+Path A: Browser → NGINX → Frontend API Proxy → BL Service → DB-Access Service
+  /api/employees/  (no /v1/) — frontend proxy adds /v1/ and forwards to BL
+
+Path B: Direct API → NGINX → BL Service → DB-Access Service
+  /api/v1/employees/  (with /v1/) — NGINX routes directly to BL service
+```
+
+The frontend proxy (`services/frontend/app/routes/api_proxy.py`) maps browser-friendly routes:
+```
+/api/auth/*       → auth-service:8005
+/api/users/*      → user-bl-service:8004
+/api/employees/*  → user-bl-service:8004
+/api/customers/*  → customer-bl-service:8007
+/api/notes/*      → customer-bl-service:8007
+/api/jobs/*       → job-bl-service:8006
+```
+
+**Gotcha:** `/api/jobs/calendar` and `/api/jobs/queue` are registered as specific routes **before** the catch-all `/api/jobs/{path:path}` — order matters.
+
+### Service Communication Pattern
+
+```
+BL services NEVER touch the database directly.
+DB-access services NEVER perform auth checks.
+
+Every BL endpoint:
+  1. Extract Bearer token from request
+  2. POST token to auth-service:8005/api/v1/auth/verify (HTTP call, not local decode)
+  3. Auth service returns { valid: true/false, user_id, owner_id, role }
+  4. BL service enforces tenant isolation using owner_id
+  5. BL service calls DB-access service for CRUD
+  6. BL service translates field names and enriches response
+```
+
+**Key detail:** BL services delegate token validation entirely to the auth service via HTTP — they do NOT decode JWTs locally and do NOT share the JWT secret. This adds a network hop per request but provides security isolation.
+
+### Auth Service → User DB Access Dependency
+
+The auth service is special — it calls `user-db-access-service` directly (not through a BL layer):
+- **Login:** `POST user-db-access:8001/api/v1/internal/authenticate` to verify credentials
+- **Refresh:** `GET user-db-access:8001/api/v1/users/{id}` to fetch fresh claims for new JWT
+- **Verify endpoint** returns `{ valid: true/false }` — never raises HTTP errors, so callers check the response body
+
 ### Multi-Tenancy
 
 **ALWAYS scope queries by `owner_id`:**
@@ -402,22 +476,25 @@ users = await db.execute(
 users = await db.execute(select(User))
 ```
 
+**Isolation is enforced at THREE levels:**
+1. JWT embeds `owner_id` → extracted by BL service
+2. BL service passes `owner_id` as query param to DB-access service
+3. DB-access service includes `WHERE owner_id = ?` in every SQL query
+
+**No tenant isolation at the DB-access layer itself** — it's a raw CRUD service. Protection comes from NGINX blocking `/api/v1/internal/*` and the BL layer always filtering by `owner_id`.
+
 ### Field Name Translation (BL Services)
 
-BL services translate between public API names and internal DB names:
+BL services translate between public API names and internal DB column names. Translation happens in `service_client.py` via `_to_db_payload()` and `_from_db_response()`:
 
-```python
-# Public API: first_name, last_name
-# Database: name (concatenated)
+| Public API (BL) | Database Column (DB-access) | Service |
+|-----------------|----------------------------|---------|
+| `assigned_to` | `assigned_employee_id` | Job BL |
+| `address` | `location` | Job BL |
+| `first_name` + `last_name` | `name` (concatenated) | Customer BL |
+| `company` | `company_name` | Customer BL |
 
-def _to_db_payload(data: Dict[str, Any]) -> Dict[str, Any]:
-    """Convert public field names to DB field names."""
-    if "first_name" in data or "last_name" in data:
-        first = data.pop("first_name", "")
-        last = data.pop("last_name", "")
-        data["name"] = f"{first} {last}".strip()
-    return data
-```
+**Gotcha:** `assigned_employee_id` references `employees.id` (not `users.id`). The BL layer's `assigned_to` field maps to this.
 
 ### Redis Caching
 
@@ -436,6 +513,100 @@ return user
 # On write operations: invalidate cache
 await cache_delete(cache_key)
 await cache_delete_pattern("user:bl:users:*")  # Wipe list caches
+```
+
+**Redis DB allocation** (each BL service uses a separate Redis database):
+
+| Redis DB | Service | What It Caches |
+|----------|---------|----------------|
+| DB 0 | Auth Service | Token blacklist (jti → expiry) |
+| DB 1 | User BL | User/employee response caching |
+| DB 2 | Job BL | Job, calendar, queue response caching |
+| DB 3 | Customer BL | Customer/note response caching |
+
+**Cache key prefixes:** `{domain}:bl:{resource}:{id}` — e.g. `job:bl:job:42`, `job:bl:calendar:2026-02`
+
+**Redis is optional:** All cache operations silently catch exceptions and log at DEBUG. Auth blacklist falls back to Postgres. Cache misses just result in DB calls. The app functions correctly without Redis.
+
+### Shared Library (`services/shared/common/`)
+
+Every service imports from the shared library using a `sys.path.insert` hack:
+```python
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent.parent.parent / "shared"))
+from common.config import settings
+```
+
+Dockerfiles set `PYTHONPATH=/app:/app/shared` as a fallback.
+
+| File | What It Provides |
+|------|-----------------|
+| `config.py` | Pydantic `BaseSettings` singleton — all service URLs, JWT config, cache TTLs, overridable via env vars |
+| `database.py` | Async SQLAlchemy engine + `get_async_db()` / `get_db()` dependency generators, `async_init_db()` startup hook |
+| `redis.py` | `cache_get()`, `cache_set()`, `cache_delete()`, `cache_delete_pattern()` — all resilient to failures |
+| `exceptions.py` | `NotFoundError` (404), `ValidationError` (422), `UnauthorizedError` (401), `ForbiddenError` (403), `ConflictError` (409), `DatabaseError` (500) |
+| `schemas.py` | `BaseSchema`, `TimestampMixin`, `PaginatedResponse[T]`, `HealthResponse`, `ErrorResponse`, `SuccessResponse` |
+
+### Database Schema
+
+9 tables defined in `scripts/init-db.sql`. Key relationships:
+
+```
+companies ──1:N──► users ──1:N──► employees
+                     │                │
+                     │                └──► jobs (assigned_employee_id FK)
+                     │
+                     └──1:N──► customers ──1:N──► customer_notes
+                                    │
+                                    └──► jobs (customer_id FK)
+
+Auth tables: refresh_tokens, token_blacklist
+Audit: job_history (auto-logged changes)
+```
+
+**Key schema facts:**
+- `users.owner_id` is a self-referential FK — the owner user's `owner_id` equals their own `id`
+- `employees` has a UNIQUE constraint on `(user_id, owner_id)` — one employee record per user per tenant
+- `jobs.assigned_employee_id` references `employees.id` (NOT `users.id`)
+- `jobs.status` CHECK constraint: `pending`, `scheduled`, `in_progress`, `completed`, `cancelled`
+- `jobs.priority` CHECK constraint: `low`, `medium`, `high`, `urgent`
+- User deletion is soft-delete (`is_active = FALSE`), not row removal
+- Roles stored as strings with CHECK constraint: `owner`, `admin`, `manager`, `employee`, `viewer`
+
+### JWT Token Structure
+
+Every access token contains tenant context so services avoid database lookups:
+```json
+{
+  "sub": "2",           // user_id (string)
+  "email": "user@demo.com",
+  "role": "employee",
+  "owner_id": 1,        // tenant isolation key
+  "company_id": 1,
+  "jti": "unique-id",   // used for blacklisting
+  "exp": 1738444800,     // 30-minute expiry
+  "token_type": "access"
+}
+```
+
+Refresh tokens are opaque strings (`secrets.token_urlsafe(48)`), stored as SHA-256 hashes in Postgres. They are NOT rotated on refresh — same token stays valid for 7 days.
+
+### Role-Based Access Control
+
+| Role | Can View | Can Create/Edit | Can Delete | Can Invite | Can Manage Roles |
+|------|:---:|:---:|:---:|:---:|:---:|
+| `owner` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `admin` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `manager` | ✓ | ✓ | Limited | ✗ | ✗ |
+| `employee` | ✓ | Own jobs only | ✗ | ✗ | ✗ |
+| `viewer` | ✓ | ✗ | ✗ | ✗ | ✗ |
+
+Role enforcement uses `require_role()` dependency in BL services:
+```python
+@router.delete("/jobs/{job_id}")
+async def delete_job(current_user = Depends(require_role("owner", "admin"))):
+    ...
 ```
 
 ---
@@ -486,6 +657,110 @@ services/frontend/
 
 ---
 
+## API Endpoint Reference
+
+### Auth Service (`:8005`)
+
+| Route | Method | Purpose | Auth Required |
+|-------|--------|---------|:---:|
+| `/api/v1/auth/login` | POST | Exchange email/password for access+refresh tokens | ✗ |
+| `/api/v1/auth/refresh` | POST | Get new access token from refresh token | ✗ |
+| `/api/v1/auth/verify` | POST | S2S token validation (returns `valid: true/false`, never 401) | ✗ |
+| `/api/v1/auth/logout` | POST | Revoke refresh token + blacklist access token | ✓ |
+| `/api/v1/auth/revoke-all` | POST | Revoke all sessions for a user | ✓ (owner/admin) |
+| `/api/v1/auth/me` | GET | Current user context from JWT | ✓ |
+| `/api/v1/auth/cleanup` | POST | Prune expired tokens | ✓ (admin) |
+
+### User DB Access (`:8001`) — Internal Only
+
+| Route | Method | Purpose |
+|-------|--------|---------|
+| `/api/v1/users` | GET | List users (filterable by `owner_id`, `is_active`, `role`) |
+| `/api/v1/users` | POST | Create user (409 on duplicate email) |
+| `/api/v1/users/{id}` | GET | Get user with employee details |
+| `/api/v1/users/{id}` | PUT | Update user |
+| `/api/v1/users/{id}` | DELETE | Soft-delete (set `is_active=False`) |
+| `/api/v1/employees` | POST | Create employee details |
+| `/api/v1/employees/{id}` | GET/PUT | Get or update employee |
+| `/api/v1/users/{id}/employees` | GET | List employees under an owner |
+| `/api/v1/companies` | POST | Create company |
+| `/api/v1/companies/{id}` | GET/PUT | Get or update company |
+| `/api/v1/internal/authenticate` | POST | S2S credential verification (always returns 200) |
+
+### Job BL Service (`:8006`)
+
+| Route | Method | Purpose | Auth Required |
+|-------|--------|---------|:---:|
+| `/api/v1/jobs` | GET | List jobs (tenant-scoped) | ✓ |
+| `/api/v1/jobs` | POST | Create job (validates customer ownership) | ✓ |
+| `/api/v1/jobs/calendar` | GET | Calendar view (date range, grouped by day) | ✓ |
+| `/api/v1/jobs/queue` | GET | Unscheduled job queue | ✓ |
+| `/api/v1/jobs/{id}` | GET | Get job with enriched names | ✓ |
+| `/api/v1/jobs/{id}` | PUT | Update job | ✓ |
+| `/api/v1/jobs/{id}` | DELETE | Delete job | ✓ (owner/admin) |
+| `/api/v1/jobs/{id}/assign` | POST | Assign to employee (conflict detection) | ✓ (owner/admin) |
+| `/api/v1/jobs/{id}/schedule` | POST | Schedule to time slot (conflict detection) | ✓ (owner/admin) |
+| `/api/v1/jobs/{id}/status` | PUT | Update status only | ✓ |
+| `/api/v1/jobs/{id}/check-conflicts` | POST | Preview scheduling conflicts | ✓ |
+
+### Customer BL Service (`:8007`) and Customer DB Access (`:8002`)
+
+Follow the same pattern as Job BL/DB — CRUD for customers and customer_notes, tenant-scoped.
+
+### User BL Service (`:8004`)
+
+Follow the same pattern — CRUD for users and employees, tenant-scoped, role-gated.
+
+### All Services
+
+Every service exposes `GET /api/v1/health` → `{ status: "healthy", service: "...", version: "1.0.0" }`.
+
+---
+
+## Docker & Dockerfile Patterns
+
+### Build Context
+
+All Dockerfiles use `./services` as the build context (set in `docker-compose.yml`). This is why they can access the shared library:
+
+```dockerfile
+COPY shared /app/shared
+COPY auth-service/app /app/app
+```
+
+### Standard Dockerfile Template
+
+```dockerfile
+FROM python:3.11-slim
+ENV PYTHONPATH=/app:/app/shared
+# Install system deps for asyncpg
+RUN apt-get update && apt-get install -y gcc libpq-dev && rm -rf /var/lib/apt/lists/*
+# Layer caching: requirements first
+COPY <service>/requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r /app/requirements.txt
+COPY shared /app/shared
+COPY <service>/app /app/app
+RUN useradd -m appuser && chown -R appuser:appuser /app
+USER appuser
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "<port>"]
+```
+
+### Service Dependencies (docker-compose.yml)
+
+```
+nginx-gateway → frontend, auth, all BL services (healthy)
+frontend → auth, all BL services (healthy)
+BL services → their DB-access service + auth-service (healthy)
+auth-service → db + user-db-access + redis (healthy)
+DB-access services → db (healthy)
+```
+
+### Health Checks
+
+All services have health checks defined in `docker-compose.yml` using Python's `urllib.request` to hit `/health`. Health checks run every 5s with a 10s start period.
+
+---
+
 ## Common Pitfalls to Avoid
 
 ❌ **Don't create tests for features that don't exist**
@@ -508,6 +783,30 @@ services/frontend/
 
 ❌ **Don't create new test files when one already exists**
 ✅ Add to existing test modules (e.g., `test_employees.py`)
+
+❌ **Don't decode JWTs in BL services**
+✅ Call `auth-service /api/v1/auth/verify` via HTTP — BL services never see the JWT secret
+
+❌ **Don't add database queries to BL services**
+✅ BL services call DB-access services via HTTP — they never import SQLAlchemy models
+
+❌ **Don't add auth/role checks to DB-access services**
+✅ DB-access services are raw CRUD — all access control happens in BL services
+
+❌ **Don't confuse `assigned_to` (API) with `assigned_employee_id` (DB)**
+✅ Field translation happens in `service_client.py` — use the correct name for the layer you're editing
+
+❌ **Don't reference `users.id` for job assignment**
+✅ `jobs.assigned_employee_id` references `employees.id` — the employee table, not the users table
+
+❌ **Don't assume Redis is available**
+✅ All cache operations are wrapped in try/catch — the app must work without Redis
+
+❌ **Don't add `/api/jobs/{path}` routes before specific routes like `/api/jobs/calendar`**
+✅ Specific routes must be registered BEFORE catch-all `{path:path}` routes in the frontend proxy
+
+❌ **Don't call `async_init_db()` in BL services**
+✅ Only DB-access services and auth-service call this — BL services don't touch the database
 
 ---
 
@@ -546,9 +845,19 @@ For testing and development:
 |---------|----------|
 | Service URLs & config | `services/shared/common/config.py` |
 | Custom exceptions | `services/shared/common/exceptions.py` |
-| Database schema | `scripts/init-db.sql` |
+| Shared Pydantic schemas | `services/shared/common/schemas.py` |
+| Database engine & sessions | `services/shared/common/database.py` |
+| Redis cache helpers | `services/shared/common/redis.py` |
+| Database schema & seed data | `scripts/init-db.sql` |
 | JWT helper (frontend) | `services/frontend/app/templates/base.html:306-329` |
-| NGINX routing | `services/nginx/nginx.conf` |
+| Frontend API proxy routing | `services/frontend/app/routes/api_proxy.py` |
+| NGINX routing & security | `services/nginx/nginx.conf` |
+| Auth token CRUD (JWT, refresh, blacklist) | `services/auth-service/app/crud/auth.py` |
+| Auth endpoints | `services/auth-service/app/api/routes.py` |
+| Job BL field translation & caching | `services/job-bl-service/app/service_client.py` |
+| Job scheduling conflict logic | `services/job-bl-service/app/logic/scheduling.py` |
+| BL auth dependency (token verify via HTTP) | `services/job-bl-service/app/dependencies.py` |
+| Docker orchestration | `docker-compose.yml` |
 | Architecture docs | `CLAUDE.md`, `README.md` |
 
 ---
@@ -573,5 +882,5 @@ git commit -m "updates"
 
 ---
 
-**Last Updated:** February 11, 2026  
+**Last Updated:** February 13, 2026  
 **Maintained By:** Development Team
