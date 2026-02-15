@@ -15,6 +15,7 @@ from .auth import (
     LogoutRequest,
     RevokeAllRequest,
     PasswordChangeRequest,
+    PasswordResetRequest,
 )
 
 __all__ = [
@@ -28,4 +29,5 @@ __all__ = [
     "LogoutRequest",
     "RevokeAllRequest",
     "PasswordChangeRequest",
+    "PasswordResetRequest",
 ]

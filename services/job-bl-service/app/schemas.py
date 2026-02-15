@@ -104,10 +104,26 @@ class JobWithDetailsResponse(JobResponse):
     assigned_to_name: Optional[str] = None
 
 
+class CalendarJobResponse(BaseModel):
+    """Simplified job schema for calendar views (matches db-access CalendarEventResponse)."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    title: str
+    start_time: Optional[datetime] = None
+    end_time: Optional[datetime] = None
+    all_day: bool
+    status: str
+    priority: str
+    color: Optional[str] = None
+    assigned_to: Optional[int] = None
+    customer_id: Optional[int] = None
+
+
 class CalendarDayResponse(BaseModel):
     """Calendar view: jobs for a specific day."""
     date: date
-    jobs: List[JobResponse]
+    jobs: List[CalendarJobResponse]
     total_jobs: int
 
 

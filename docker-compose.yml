@@ -25,6 +25,8 @@ services:
         condition: service_healthy
       customer-bl-service:
         condition: service_healthy
+      admin-bl-service:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1/health"]
       interval: 5s
@@ -275,6 +277,36 @@ services:
       - crm_network
 
   # ===========================================================================
+  # Admin BL Service — superadmin-only platform administration
+  # ===========================================================================
+
+  admin-bl-service:
+    build:
+      context: ./services
+      dockerfile: admin-bl-service/Dockerfile
+    container_name: crm_admin_bl_service
+    restart: unless-stopped
+    environment:
+      USER_SERVICE_URL: http://user-db-access-service:8001
+      AUTH_SERVICE_URL: http://auth-service:8005
+      SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
+      REDIS_URL: redis://redis:6379/4
+      DEBUG: ${DEBUG:-false}
+    expose:
+      - "8008"
+    depends_on:
+      - user-db-access-service
+      - auth-service
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8008/api/v1/health')"]
+      interval: 5s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+    networks:
+      - crm_network
+
+  # ===========================================================================
   # Frontend (internal — served to clients through NGINX)
   # ===========================================================================
 
@@ -289,6 +321,7 @@ services:
       CUSTOMER_SERVICE_URL: http://customer-bl-service:8007
       JOB_SERVICE_URL: http://job-bl-service:8006
       AUTH_SERVICE_URL: http://auth-service:8005
+      ADMIN_BL_SERVICE_URL: http://admin-bl-service:8008
       DEBUG: ${DEBUG:-false}
     expose:
       - "8000"
@@ -297,6 +330,7 @@ services:
       - user-bl-service
       - customer-bl-service
       - job-bl-service
+      - admin-bl-service
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 5s

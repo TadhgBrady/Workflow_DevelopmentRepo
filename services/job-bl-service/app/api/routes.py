@@ -29,7 +29,7 @@ import sys
 sys.path.append("../../../shared")
 from common.schemas import HealthResponse
 
-from ..dependencies import CurrentUser, get_current_user, require_role
+from ..dependencies import CurrentUser, get_current_user, require_role, verify_tenant_access
 from ..schemas import (
     CalendarDayResponse,
     JobAssignRequest,
@@ -91,18 +91,19 @@ async def list_jobs(
 @router.post("/jobs", response_model=JobResponse, status_code=status.HTTP_201_CREATED)
 async def create_job(
     body: JobCreateRequest,
-    current_user: CurrentUser = Depends(get_current_user),
+    current_user: CurrentUser = Depends(require_role("owner", "admin", "manager", "employee")),
 ) -> dict:
     """
     Create a new job under the current tenant.
 
-    Validates that the referenced customer belongs to the same
-    tenant before creating.
+    Security: viewers are blocked from creating jobs via the role
+    hierarchy check.  Validates that the referenced customer belongs
+    to the same tenant before creating.
     """
     # Validate customer belongs to tenant
     try:
         customer = await service_client.get_customer(body.customer_id)
-        if customer.get("owner_id") != current_user.owner_id:
+        if not verify_tenant_access(current_user, customer.get("owner_id")):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Customer does not belong to your tenant",
@@ -200,7 +201,7 @@ async def get_job(
     """
     job_data = await service_client.get_job(job_id)
 
-    if job_data.get("owner_id") != current_user.owner_id:
+    if not verify_tenant_access(current_user, job_data.get("owner_id")):
         raise HTTPException(status_code=403, detail="Access denied: job belongs to a different tenant")
 
     return await enrich_job_with_details(job_data)
@@ -215,7 +216,7 @@ async def update_job(
     """Update a job's fields."""
     # Verify ownership
     existing = await service_client.get_job(job_id)
-    if existing.get("owner_id") != current_user.owner_id:
+    if not verify_tenant_access(current_user, existing.get("owner_id")):
         raise HTTPException(status_code=403, detail="Access denied")
 
     payload = body.model_dump(exclude_unset=True, mode="json")
@@ -229,7 +230,7 @@ async def delete_job(
 ) -> None:
     """Delete a job. Only owners and admins may do this."""
     existing = await service_client.get_job(job_id)
-    if existing.get("owner_id") != current_user.owner_id:
+    if not verify_tenant_access(current_user, existing.get("owner_id")):
         raise HTTPException(status_code=403, detail="Access denied")
 
     await service_client.delete_job(job_id)
@@ -252,7 +253,7 @@ async def assign_job(
     scheduling conflict detection runs automatically.
     """
     existing = await service_client.get_job(job_id)
-    if existing.get("owner_id") != current_user.owner_id:
+    if not verify_tenant_access(current_user, existing.get("owner_id")):
         raise HTTPException(status_code=403, detail="Access denied")
 
     update_payload: dict = {"assigned_to": body.assigned_to}
@@ -293,7 +294,7 @@ async def schedule_job(
     Runs conflict detection if the job is assigned to an employee.
     """
     existing = await service_client.get_job(job_id)
-    if existing.get("owner_id") != current_user.owner_id:
+    if not verify_tenant_access(current_user, existing.get("owner_id")):
         raise HTTPException(status_code=403, detail="Access denied")
 
     if body.start_time >= body.end_time:
@@ -342,7 +343,7 @@ async def update_job_status(
     (e.g., employees marking jobs as in_progress or completed).
     """
     existing = await service_client.get_job(job_id)
-    if existing.get("owner_id") != current_user.owner_id:
+    if not verify_tenant_access(current_user, existing.get("owner_id")):
         raise HTTPException(status_code=403, detail="Access denied")
 
     update_payload: dict = {"status": body.status}
@@ -367,7 +368,7 @@ async def check_conflicts(
     Useful for the UI to preview conflicts before confirming.
     """
     existing = await service_client.get_job(job_id)
-    if existing.get("owner_id") != current_user.owner_id:
+    if not verify_tenant_access(current_user, existing.get("owner_id")):
         raise HTTPException(status_code=403, detail="Access denied")
 
     assignee = body.assigned_to or existing.get("assigned_to")

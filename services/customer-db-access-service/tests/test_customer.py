@@ -645,3 +645,249 @@ class TestCustomerSoftDeleteAndReactivation:
         )
         customer_ids = [c.id for c in results]
         assert customer.id in customer_ids
+
+
+# ==============================================================================
+# Note Update API Tests
+# ==============================================================================
+
+
+class TestNoteUpdateAPI:
+    """Tests for PUT /api/v1/customer-notes/{note_id} endpoint."""
+
+    async def test_update_note_content_successfully(
+        self,
+        client: AsyncClient,
+        sample_customer_data: dict,
+        sample_note_data: dict,
+    ) -> None:
+        """PUT /customer-notes/{id} should update note content."""
+        customer_resp = await client.post(
+            "/api/v1/customers", json=sample_customer_data
+        )
+        customer_id: int = customer_resp.json()["id"]
+
+        note_data = {**sample_note_data, "customer_id": customer_id}
+        note_resp = await client.post("/api/v1/customer-notes/", json=note_data)
+        note_id: int = note_resp.json()["id"]
+
+        response = await client.put(
+            f"/api/v1/customer-notes/{note_id}",
+            json={"content": "Updated note content"},
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["id"] == note_id
+        assert data["content"] == "Updated note content"
+        assert data["customer_id"] == customer_id
+
+    async def test_update_nonexistent_note_returns_404(
+        self, client: AsyncClient
+    ) -> None:
+        """PUT /customer-notes/99999 should return 404."""
+        response = await client.put(
+            "/api/v1/customer-notes/99999",
+            json={"content": "Does not matter"},
+        )
+
+        assert response.status_code == 404
+        assert response.json()["detail"] == "Note not found"
+
+
+# ==============================================================================
+# Note Delete API Tests
+# ==============================================================================
+
+
+class TestNoteDeleteAPI:
+    """Tests for DELETE /api/v1/customer-notes/{note_id} endpoint."""
+
+    async def test_delete_note_successfully(
+        self,
+        client: AsyncClient,
+        sample_customer_data: dict,
+        sample_note_data: dict,
+    ) -> None:
+        """DELETE /customer-notes/{id} should remove the note."""
+        customer_resp = await client.post(
+            "/api/v1/customers", json=sample_customer_data
+        )
+        customer_id: int = customer_resp.json()["id"]
+
+        note_data = {**sample_note_data, "customer_id": customer_id}
+        note_resp = await client.post("/api/v1/customer-notes/", json=note_data)
+        note_id: int = note_resp.json()["id"]
+
+        delete_resp = await client.delete(f"/api/v1/customer-notes/{note_id}")
+        assert delete_resp.status_code == 204
+
+        # Verify the note is gone
+        get_resp = await client.get(f"/api/v1/customer-notes/note/{note_id}")
+        assert get_resp.status_code == 404
+
+    async def test_delete_nonexistent_note_returns_404(
+        self, client: AsyncClient
+    ) -> None:
+        """DELETE /customer-notes/99999 should return 404."""
+        response = await client.delete("/api/v1/customer-notes/99999")
+
+        assert response.status_code == 404
+        assert response.json()["detail"] == "Note not found"
+
+
+# ==============================================================================
+# Get Single Note API Tests
+# ==============================================================================
+
+
+class TestGetSingleNoteAPI:
+    """Tests for GET /api/v1/customer-notes/note/{note_id} endpoint."""
+
+    async def test_get_note_by_id(
+        self,
+        client: AsyncClient,
+        sample_customer_data: dict,
+        sample_note_data: dict,
+    ) -> None:
+        """GET /customer-notes/note/{id} should return note data."""
+        customer_resp = await client.post(
+            "/api/v1/customers", json=sample_customer_data
+        )
+        customer_id: int = customer_resp.json()["id"]
+
+        note_data = {**sample_note_data, "customer_id": customer_id}
+        note_resp = await client.post("/api/v1/customer-notes/", json=note_data)
+        note_id: int = note_resp.json()["id"]
+
+        response = await client.get(f"/api/v1/customer-notes/note/{note_id}")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["id"] == note_id
+        assert data["customer_id"] == customer_id
+        assert data["content"] == sample_note_data["content"]
+
+    async def test_get_nonexistent_note_returns_404(
+        self, client: AsyncClient
+    ) -> None:
+        """GET /customer-notes/note/99999 should return 404."""
+        response = await client.get("/api/v1/customer-notes/note/99999")
+
+        assert response.status_code == 404
+        assert response.json()["detail"] == "Note not found"
+
+
+# ==============================================================================
+# Customer Include Notes Tests
+# ==============================================================================
+
+
+class TestCustomerIncludeNotes:
+    """Tests for GET /api/v1/customers/{id}?include_notes=true."""
+
+    async def test_get_customer_with_notes(
+        self,
+        client: AsyncClient,
+        sample_customer_data: dict,
+        sample_note_data: dict,
+    ) -> None:
+        """include_notes=true should return customer with notes array."""
+        customer_resp = await client.post(
+            "/api/v1/customers", json=sample_customer_data
+        )
+        customer_id: int = customer_resp.json()["id"]
+
+        # Create two notes
+        for i in range(2):
+            note_data = {
+                **sample_note_data,
+                "customer_id": customer_id,
+                "content": f"Note {i}",
+            }
+            await client.post("/api/v1/customer-notes/", json=note_data)
+
+        response = await client.get(
+            f"/api/v1/customers/{customer_id}?include_notes=true"
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["id"] == customer_id
+        assert "notes" in data
+        assert len(data["notes"]) == 2
+
+
+# ==============================================================================
+# Customer 404 Path Tests
+# ==============================================================================
+
+
+class TestCustomer404Paths:
+    """Tests for 404 responses on nonexistent customer IDs."""
+
+    async def test_get_nonexistent_customer_returns_404(
+        self, client: AsyncClient
+    ) -> None:
+        """GET /customers/99999 should return 404."""
+        response = await client.get("/api/v1/customers/99999")
+
+        assert response.status_code == 404
+        assert response.json()["detail"] == "Customer not found"
+
+    async def test_update_nonexistent_customer_returns_404(
+        self, client: AsyncClient
+    ) -> None:
+        """PUT /customers/99999 should return 404."""
+        response = await client.put(
+            "/api/v1/customers/99999", json={"name": "Ghost"}
+        )
+
+        assert response.status_code == 404
+        assert response.json()["detail"] == "Customer not found"
+
+    async def test_delete_nonexistent_customer_returns_404(
+        self, client: AsyncClient
+    ) -> None:
+        """DELETE /customers/99999 should return 404."""
+        response = await client.delete("/api/v1/customers/99999")
+
+        assert response.status_code == 404
+        assert response.json()["detail"] == "Customer not found"
+
+
+# ==============================================================================
+# Customer Note Pagination Tests
+# ==============================================================================
+
+
+class TestCustomerNotePagination:
+    """Tests for note pagination via skip and limit query params."""
+
+    async def test_notes_pagination_skip_and_limit(
+        self,
+        client: AsyncClient,
+        sample_customer_data: dict,
+        sample_note_data: dict,
+    ) -> None:
+        """Create 5 notes, request skip=2&limit=2, verify 2 returned."""
+        customer_resp = await client.post(
+            "/api/v1/customers", json=sample_customer_data
+        )
+        customer_id: int = customer_resp.json()["id"]
+
+        for i in range(5):
+            note_data = {
+                **sample_note_data,
+                "customer_id": customer_id,
+                "content": f"Paginated note {i}",
+            }
+            await client.post("/api/v1/customer-notes/", json=note_data)
+
+        response = await client.get(
+            f"/api/v1/customer-notes/{customer_id}?skip=2&limit=2"
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data) == 2

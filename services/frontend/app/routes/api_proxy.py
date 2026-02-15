@@ -12,6 +12,7 @@ Route mapping
 /api/employees/*   -> user-bl-service    :8004
 /api/customers/*   -> customer-bl-service:8007
 /api/notes/*       -> customer-bl-service:8007
+/api/admin/*       -> admin-bl-service   :8008  (superadmin only)
 /api/jobs/*        -> job-bl-service     :8006
 /api/jobs/calendar -> job-bl-service     :8006  (specific -- before catch-all)
 /api/jobs/queue    -> job-bl-service     :8006  (specific -- before catch-all)
@@ -96,7 +97,7 @@ async def proxy_request(
         content: Any = response.json() if response.content else None
         return JSONResponse(content=content, status_code=response.status_code)
 
-    except httpx.ConnectError:
+    except httpx.RequestError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Backend service unavailable",
@@ -110,7 +111,7 @@ async def proxy_request(
 
 # -- Auth Service  (/api/auth/*) ----------------------------------------------
 
-@router.api_route("/auth/{path:path}", methods=["POST"])
+@router.api_route("/auth/{path:path}", methods=["GET", "POST"])
 async def proxy_auth_service(path: str, request: Request) -> JSONResponse:
     """Forward authentication requests to **auth-service** (:8005)."""
     return await proxy_request(
@@ -164,6 +165,23 @@ async def proxy_notes_service(path: str, request: Request) -> JSONResponse:
     return await proxy_request(
         settings.customer_bl_service_url,
         f"/api/v1/notes/{path}" if path else "/api/v1/notes",
+        request,
+        request.method,
+    )
+
+
+# -- Admin Service  (/api/admin/*) ---------------------------------------------
+
+@router.api_route("/admin/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
+async def proxy_admin_service(path: str, request: Request) -> JSONResponse:
+    """Forward admin requests to **admin-bl-service** (:8008).
+
+    All endpoints behind this proxy require the ``superadmin`` role.
+    Access control is enforced by the admin-bl-service itself.
+    """
+    return await proxy_request(
+        settings.admin_bl_service_url,
+        f"/api/v1/admin/{path}" if path else "/api/v1/admin",
         request,
         request.method,
     )

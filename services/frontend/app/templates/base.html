@@ -11,6 +11,8 @@
     <!-- HTMX -->
     <script src="https://unpkg.com/htmx.org@1.9.10"></script>
     
+    <!-- Alpine.js Collapse Plugin -->
+    <script defer src="https://unpkg.com/@alpinejs/collapse@3.x.x/dist/cdn.min.js"></script>
     <!-- Alpine.js -->
     <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
     
@@ -124,6 +126,25 @@
 </head>
 <body class="h-full" x-data="{ sidebarOpen: false, jobQueueOpen: false }">
     <div class="min-h-full">
+        <!-- Impersonation Banner -->
+        <div id="impersonation-banner" style="display:none;"
+             class="bg-red-600 text-white text-center py-2 px-4 text-sm font-semibold relative z-50 shadow-md">
+            <div class="flex items-center justify-center space-x-3">
+                <svg class="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                          d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z"/>
+                </svg>
+                <span>
+                    You are impersonating <strong id="impersonation-user-email"></strong>
+                    (<span id="impersonation-user-role"></span>)
+                </span>
+                <button onclick="returnToAdmin()"
+                        class="ml-4 bg-white text-red-600 hover:bg-red-50 px-3 py-1 rounded text-xs font-bold uppercase tracking-wide transition-colors">
+                    Return to Admin
+                </button>
+            </div>
+        </div>
+
         <!-- Navigation -->
         <nav class="bg-navy-600 shadow-lg">
             <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -131,7 +152,7 @@
                     <!-- Logo Section with White Background -->
                     <div class="flex items-center">
                         <div class="flex-shrink-0 bg-white rounded-lg shadow-md px-4 py-2 -ml-2">
-                            <a href="/" class="flex items-center space-x-3">
+                            <a href="/" id="logo-home-link" class="flex items-center space-x-3">
                                 <img src="/static/images/logo-icon.png" alt="Logo" class="h-14 w-14 object-contain">
                                 <div class="flex flex-col">
                                     <span class="text-navy-700 font-bold text-xl leading-tight">Workflow</span>
@@ -146,17 +167,22 @@
                         <!-- Desktop Nav -->
                         <div class="hidden md:block">
                             <div class="flex items-baseline space-x-4">
-                                <a href="/calendar" 
+                                <a href="/calendar" id="nav-calendar"
                                    class="text-white hover:bg-teal-500 px-3 py-2 rounded-md text-sm font-medium transition-colors">
                                     Calendar
                                 </a>
-                                <a href="/employees" 
+                                <a href="/employees" id="nav-employees"
                                    class="text-blue-200 hover:bg-teal-500 hover:text-white px-3 py-2 rounded-md text-sm font-medium transition-colors">
                                     Employees
                                 </a>
-                                <a href="/customers" 
+                                <a href="/customers" id="nav-customers"
                                    class="text-blue-200 hover:bg-teal-500 hover:text-white px-3 py-2 rounded-md text-sm font-medium transition-colors">
                                     Customers
+                                </a>
+                                <!-- Admin link — visible only to superadmin users -->
+                                <a href="/admin" id="admin-nav-link" style="display:none;"
+                                   class="text-purple-300 hover:bg-purple-500 hover:text-white px-3 py-2 rounded-md text-sm font-medium transition-colors">
+                                    Admin
                                 </a>
                             </div>
                         </div>
@@ -166,7 +192,7 @@
                     <div class="hidden md:block">
                         <div class="flex items-center space-x-4">
                             <!-- Job Queue Toggle -->
-                            <button @click="jobQueueOpen = !jobQueueOpen"
+                            <button @click="jobQueueOpen = !jobQueueOpen" id="nav-job-queue"
                                     class="text-blue-200 hover:text-white hover:bg-navy-700 p-2 rounded-md transition-colors"
                                     title="Job Queue">
                                 <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -379,6 +405,79 @@
                 window.location.href = '/login';
             }
         });
+
+        /**
+         * Get the current user's role from the stored JWT.
+         * @returns {string|null} The role string, or null if unavailable.
+         */
+        function getUserRole() {
+            try {
+                const token = getAccessToken();
+                if (!token) return null;
+                const payload = JSON.parse(atob(token.split('.')[1]));
+                return payload.role || null;
+            } catch (_) { return null; }
+        }
+
+        /**
+         * Return to the superadmin session after impersonation.
+         * Restores the original admin token and redirects to /admin.
+         */
+        function returnToAdmin() {
+            const originalToken = localStorage.getItem('admin_original_token');
+            if (originalToken) {
+                localStorage.setItem('access_token', originalToken);
+                localStorage.removeItem('admin_original_token');
+                localStorage.removeItem('impersonating');
+                window.location.href = '/admin';
+            }
+        }
+
+        // ----- Impersonation banner visibility -----
+        // Decode the JWT and check for impersonator_id claim.
+        // If present, the superadmin is viewing the app as another user.
+        (function showImpersonationBanner() {
+            try {
+                const token = getAccessToken();
+                if (!token) return;
+                const payload = JSON.parse(atob(token.split('.')[1]));
+                if (payload.impersonator_id) {
+                    const banner = document.getElementById('impersonation-banner');
+                    const emailSpan = document.getElementById('impersonation-user-email');
+                    const roleSpan = document.getElementById('impersonation-user-role');
+                    if (banner) {
+                        emailSpan.textContent = payload.email || 'unknown';
+                        roleSpan.textContent = payload.role || 'unknown';
+                        banner.style.display = '';
+                    }
+                }
+            } catch (_) { /* ignore — banner stays hidden */ }
+        })();
+
+        // ----- Role-based nav visibility -----
+        // Decode the JWT to check the role without a network call.
+        // Superadmin: show Admin link, hide tenant-specific links (Employees, Customers, Job Queue).
+        (function adjustNavForRole() {
+            try {
+                const token = getAccessToken();
+                if (!token) return;
+                const payload = JSON.parse(atob(token.split('.')[1]));
+                if (payload.role === 'superadmin') {
+                    const adminLink = document.getElementById('admin-nav-link');
+                    if (adminLink) adminLink.style.display = '';
+
+                    // Hide tenant-specific pages — superadmin has no owner_id
+                    ['nav-calendar', 'nav-employees', 'nav-customers', 'nav-job-queue'].forEach(id => {
+                        const el = document.getElementById(id);
+                        if (el) el.style.display = 'none';
+                    });
+
+                    // Point the logo home link to /admin instead of /
+                    const logoLink = document.getElementById('logo-home-link');
+                    if (logoLink) logoLink.href = '/admin';
+                }
+            } catch (_) { /* ignore — nav stays at defaults */ }
+        })();
     </script>
     
     {% block scripts %}{% endblock %}

@@ -64,6 +64,7 @@ NGINX (80)  ──►  Frontend (8000)  ──►  BL Services  ──►  DB-Ac
 | auth-service             | 8005 | JWT issue/verify/refresh, token blacklist          |
 | job-bl-service           | 8006 | Job scheduling, conflict detection, calendar       |
 | customer-bl-service      | 8007 | Customer management, job enrichment                |
+| admin-bl-service         | 8008 | Platform admin (superadmin only), org CRUD, audit  |
 
 ### Layer responsibilities
 
@@ -82,10 +83,13 @@ Imported by every backend service:
 | `redis.py`       | Async Redis client, `cache_get`/`cache_set`/`cache_delete`/`cache_delete_pattern` |
 | `exceptions.py`  | `BaseServiceException` hierarchy → auto-mapped to JSON HTTP responses |
 | `schemas.py`     | `PaginatedResponse`, `HealthResponse`, `ErrorResponse` |
+| `auth.py`        | Shared auth dependencies: `CurrentUser`, `require_role`, `require_superadmin`, `verify_tenant_access` |
+| `audit.py`       | Fire-and-forget `log_action()` for immutable audit trail |
 
 ## Key Patterns
 
-- **Auth flow**: Login → auth-service issues JWT (HS256, 30 min) + refresh token → BL services verify via `POST /api/v1/auth/verify` → `owner_id` from JWT scopes all queries.
+- **Auth flow**: Login → auth-service issues JWT (HS256, 30 min) + refresh token → BL services verify via `POST /api/v1/auth/verify` → `owner_id` from JWT scopes all queries. Superadmin tokens carry `owner_id=NULL`.
+- **Impersonation**: Superadmins can `POST /api/v1/auth/impersonate` to create a 15-min shadow token. The shadow JWT includes `acting_as` and `impersonator_id` claims for audit trail.
 - **Field translation**: BL services translate between public field names (`first_name`, `last_name`) and DB field names (`name`) in `service_client.py` via `_to_db_payload` / `_from_db_response`.
 - **Inter-service HTTP**: `httpx.AsyncClient` with 10 s timeout. Connection errors raise 503.
 - **Database**: PostgreSQL 15, 8 tables with `updated_at` triggers, `init-db.sql` seed script. No Alembic migrations yet — tables created via `async_init_db()` on startup.

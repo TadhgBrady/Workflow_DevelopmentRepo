@@ -7,7 +7,7 @@ Provides **async** database access functions for jobs and history.
 from datetime import datetime
 from typing import Optional, List, Tuple
 
-from sqlalchemy import and_, or_, func, select
+from sqlalchemy import and_, or_, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models.job import Job, JobHistory, JobStatus, JobPriority
@@ -35,7 +35,7 @@ async def get_job(db: AsyncSession, job_id: int) -> Optional[Job]:
 
 async def get_jobs(
     db: AsyncSession,
-    owner_id: int,
+    owner_id: Optional[int],
     skip: int = 0,
     limit: int = 100,
     status: Optional[List[JobStatus]] = None,
@@ -50,7 +50,7 @@ async def get_jobs(
 
     Args:
         db: Async database session
-        owner_id: Owner's user ID (required for tenant isolation)
+        owner_id: Owner's user ID (None for superadmin = all tenants)
         skip: Number of records to skip
         limit: Maximum number of records to return
         status: Filter by status(es)
@@ -63,7 +63,9 @@ async def get_jobs(
     Returns:
         Tuple[List[Job], int]: List of jobs and total count
     """
-    stmt = select(Job).filter(Job.owner_id == owner_id)
+    stmt = select(Job)
+    if owner_id is not None:
+        stmt = stmt.filter(Job.owner_id == owner_id)
 
     if status:
         stmt = stmt.filter(Job.status.in_(status))
@@ -94,7 +96,7 @@ async def get_jobs(
 
 async def get_jobs_for_calendar(
     db: AsyncSession,
-    owner_id: int,
+    owner_id: Optional[int],
     start_date: datetime,
     end_date: datetime,
     employee_id: Optional[int] = None,
@@ -104,7 +106,7 @@ async def get_jobs_for_calendar(
 
     Args:
         db: Async database session
-        owner_id: Owner's user ID
+        owner_id: Owner's user ID (None for superadmin = all tenants)
         start_date: Start of date range
         end_date: End of date range
         employee_id: Optional employee filter
@@ -112,15 +114,18 @@ async def get_jobs_for_calendar(
     Returns:
         List[Job]: Jobs within the date range
     """
-    stmt = select(Job).filter(
-        Job.owner_id == owner_id,
+    filters = [
         Job.start_time.isnot(None),
         or_(
             and_(Job.start_time >= start_date, Job.start_time <= end_date),
             and_(Job.end_time >= start_date, Job.end_time <= end_date),
             and_(Job.start_time <= start_date, Job.end_time >= end_date),
         ),
-    )
+    ]
+    if owner_id is not None:
+        filters.append(Job.owner_id == owner_id)
+
+    stmt = select(Job).filter(*filters)
 
     if employee_id:
         stmt = stmt.filter(Job.assigned_employee_id == employee_id)
@@ -131,7 +136,7 @@ async def get_jobs_for_calendar(
 
 async def get_unscheduled_jobs(
     db: AsyncSession,
-    owner_id: int,
+    owner_id: Optional[int],
     skip: int = 0,
     limit: int = 50,
 ) -> Tuple[List[Job], int]:
@@ -140,26 +145,39 @@ async def get_unscheduled_jobs(
 
     Args:
         db: Async database session
-        owner_id: Owner's user ID
+        owner_id: Owner's user ID (None for superadmin = all tenants)
         skip: Pagination offset
         limit: Maximum results
 
     Returns:
         Tuple[List[Job], int]: Unscheduled jobs and total count
     """
-    stmt = select(Job).filter(
-        Job.owner_id == owner_id,
+    filters = [
         Job.start_time.is_(None),
         Job.status == JobStatus.PENDING,
-    )
+    ]
+    if owner_id is not None:
+        filters.append(Job.owner_id == owner_id)
+
+    stmt = select(Job).filter(*filters)
 
     count_stmt = select(func.count()).select_from(stmt.subquery())
     total_result = await db.execute(count_stmt)
     total: int = total_result.scalar_one()
 
+    # Map priority strings to numeric rank for correct business ordering:
+    # urgent (4) > high (3) > normal (2) > low (1)
+    priority_rank = case(
+        (Job.priority == JobPriority.URGENT, 4),
+        (Job.priority == JobPriority.HIGH, 3),
+        (Job.priority == JobPriority.NORMAL, 2),
+        (Job.priority == JobPriority.LOW, 1),
+        else_=0,
+    )
+
     result = await db.execute(
         stmt.order_by(
-            Job.priority.desc(),   # Urgent first
+            priority_rank.desc(),  # Highest priority first
             Job.created_at.asc(),  # Oldest first
         ).offset(skip).limit(limit)
     )

@@ -119,11 +119,17 @@
 
             /**
              * Initialize the component on page load.
+             * Redirects superadmin to the admin portal (no tenant context).
              * Automatically loads employee data from the API.
              * 
              * @returns {Promise<void>}
              */
             async init() {
+                // Superadmin has no tenant — redirect to admin portal
+                if (getUserRole() === 'superadmin') {
+                    window.location.href = '/admin';
+                    return;
+                }
                 await this.loadEmployees();
             },
 

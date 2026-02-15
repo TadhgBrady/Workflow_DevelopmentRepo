@@ -23,7 +23,7 @@ import hashlib
 import logging
 import secrets
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from jose import JWTError, jwt
@@ -61,26 +61,41 @@ def create_access_token(
     user_id: int,
     email: str,
     role: str,
-    owner_id: int,
+    owner_id: Optional[int] = None,
     company_id: Optional[int] = None,
+    organization_id: Optional[int] = None,
+    acting_as: Optional[int] = None,
+    impersonator_id: Optional[int] = None,
     expires_delta: Optional[timedelta] = None,
 ) -> tuple[str, str, datetime]:
     """
     Create a signed JWT access token.
 
+    The token embeds tenant context so downstream services can
+    enforce multi-tenancy without a database lookup.  Optional
+    impersonation claims (``acting_as``, ``impersonator_id``) are
+    included only when a superadmin creates a shadow token.
+
     Args:
-        user_id:       Authenticated user's primary key.
-        email:         User email embedded in the token.
-        role:          User role string (owner / admin / employee / viewer).
-        owner_id:      Tenant identifier (business-owner user ID).
-        company_id:    Company identifier for tenant metadata.
-        expires_delta: Custom lifetime; falls back to config default.
+        user_id:         Authenticated user’s primary key.
+        email:           User email embedded in the token.
+        role:            User role string (superadmin / owner / admin /
+                         manager / employee / viewer).
+        owner_id:        Tenant identifier (business-owner user ID).
+                         ``None`` for superadmins.
+        company_id:      Company identifier for tenant metadata.
+        organization_id: Platform-level organization ID.
+        acting_as:       When impersonating, the effective owner_id.
+                         Omitted from JWT when ``None``.
+        impersonator_id: The superadmin’s real user ID during
+                         impersonation.  Omitted when ``None``.
+        expires_delta:   Custom lifetime; falls back to config default.
 
     Returns:
-        Tuple of (encoded_jwt, jti, expiry_datetime).
+        Tuple of ``(encoded_jwt, jti, expiry_datetime)``.
     """
     jti: str = uuid.uuid4().hex
-    now: datetime = datetime.utcnow()
+    now: datetime = datetime.now(timezone.utc)
     expire: datetime = now + (expires_delta or timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
 
     payload: dict = {
@@ -89,11 +104,18 @@ def create_access_token(
         "role": role,
         "owner_id": owner_id,
         "company_id": company_id,
+        "organization_id": organization_id,
         "jti": jti,
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp()),
         "token_type": "access",
     }
+
+    # --- Impersonation claims (only when actively impersonating) ---
+    if acting_as is not None:
+        payload["acting_as"] = acting_as
+    if impersonator_id is not None:
+        payload["impersonator_id"] = impersonator_id
 
     encoded_jwt: str = jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt, jti, expire
@@ -110,6 +132,64 @@ def create_refresh_token() -> str:
         A URL-safe random string of 64 characters.
     """
     return secrets.token_urlsafe(48)
+
+
+# ---- Impersonation shadow token -----------------------------------------
+
+IMPERSONATION_TOKEN_EXPIRE_MINUTES: int = 15
+"""Shadow tokens have a deliberately short lifetime (15 min)."""
+
+
+def create_impersonation_token(
+    target_user_id: int,
+    target_email: str,
+    target_role: str,
+    target_owner_id: Optional[int],
+    target_company_id: Optional[int],
+    target_organization_id: Optional[int],
+    impersonator_id: int,
+) -> tuple[str, str, datetime]:
+    """
+    Create a *shadow* access token for superadmin impersonation.
+
+    The resulting JWT looks like a normal access token for the
+    **target** user but carries two extra claims:
+
+    - ``acting_as``       — the target user’s ``owner_id`` so
+      downstream services apply the correct tenant scope.
+    - ``impersonator_id`` — the superadmin’s real user ID so
+      the audit trail can attribute the action.
+
+    The token lifetime is intentionally short
+    (``IMPERSONATION_TOKEN_EXPIRE_MINUTES``).
+
+    Args:
+        target_user_id:         ID of the user being impersonated.
+        target_email:           Email of the target user.
+        target_role:            Role of the target user.
+        target_owner_id:        Tenant owner_id of the target user.
+        target_company_id:      Company of the target user.
+        target_organization_id: Organization of the target user.
+        impersonator_id:        The superadmin’s own user ID.
+
+    Returns:
+        Tuple of ``(encoded_jwt, jti, expiry_datetime)``.
+
+    Security:
+        This function does **not** verify that the caller is a
+        superadmin — that check must happen in the route handler.
+    """
+    return create_access_token(
+        user_id=target_user_id,
+        email=target_email,
+        role=target_role,
+        owner_id=target_owner_id,
+        company_id=target_company_id,
+        organization_id=target_organization_id,
+        acting_as=target_owner_id,
+        impersonator_id=impersonator_id,
+        expires_delta=timedelta(minutes=IMPERSONATION_TOKEN_EXPIRE_MINUTES),
+    )
 
 
 # ==============================================================================
@@ -176,7 +256,7 @@ async def store_refresh_token(
         The newly created ``RefreshToken`` row.
     """
     token_hash: str = hash_token(raw_token)
-    expires_at: datetime = datetime.utcnow() + timedelta(days=expires_days)
+    expires_at: datetime = datetime.now(timezone.utc) + timedelta(days=expires_days)
 
     db_token = RefreshToken(
         user_id=user_id,
@@ -308,7 +388,9 @@ async def blacklist_access_token(
         expires_at: When the JWT would have naturally expired.
     """
     # ---- Redis (sub-millisecond lookups) ----
-    ttl_seconds: int = int((expires_at - datetime.utcnow()).total_seconds())
+    now = datetime.now(timezone.utc)
+    exp = expires_at if expires_at.tzinfo else expires_at.replace(tzinfo=timezone.utc)
+    ttl_seconds: int = int((exp - now).total_seconds())
     if ttl_seconds > 0:
         try:
             r = await get_redis()
@@ -378,13 +460,17 @@ async def cleanup_expired_tokens(db: AsyncSession) -> dict[str, int]:
     Returns:
         Dictionary with counts of deleted rows per table.
     """
-    now: datetime = datetime.utcnow()
+    now: datetime = datetime.now(timezone.utc)
 
     refresh_result = await db.execute(
-        delete(RefreshToken).where(RefreshToken.expires_at < now)
+        delete(RefreshToken)
+        .where(RefreshToken.expires_at < now)
+        .execution_options(synchronize_session=False)
     )
     blacklist_result = await db.execute(
-        delete(TokenBlacklist).where(TokenBlacklist.expires_at < now)
+        delete(TokenBlacklist)
+        .where(TokenBlacklist.expires_at < now)
+        .execution_options(synchronize_session=False)
     )
     await db.commit()
 

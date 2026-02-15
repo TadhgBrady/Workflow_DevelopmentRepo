@@ -120,3 +120,23 @@ class TestStaticAssets:
         # Static files might return 404 if not mounted properly in test
         # This is expected behavior - just ensure no 500 error
         assert response.status_code != 500
+
+
+class TestCalendarBoundaryNavigation:
+    """Test calendar boundary month navigation."""
+
+    def test_december_to_january_navigation(self, client: TestClient) -> None:
+        """Test that navigating next from December goes to January of the next year."""
+        response = client.get("/calendar/next?year=2025&month=12", follow_redirects=False)
+        assert response.status_code in (302, 307)
+        location = response.headers.get("location", "")
+        assert "2026" in location
+        assert "/1" in location or "month=1" in location
+
+    def test_january_to_december_navigation(self, client: TestClient) -> None:
+        """Test that navigating prev from January goes to December of the prior year."""
+        response = client.get("/calendar/prev?year=2026&month=1", follow_redirects=False)
+        assert response.status_code in (302, 307)
+        location = response.headers.get("location", "")
+        assert "2025" in location
+        assert "/12" in location or "month=12" in location

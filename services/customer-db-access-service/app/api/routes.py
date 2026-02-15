@@ -272,6 +272,37 @@ async def create_customer_note(
     return CustomerNoteResponse.model_validate(note)
 
 
+@router.get("/customer-notes/note/{note_id}", response_model=CustomerNoteResponse)
+async def get_customer_note_by_id(
+    note_id: int,
+    db: AsyncSession = Depends(get_async_db),
+) -> CustomerNoteResponse:
+    """
+    Get a single customer note by its primary key.
+
+    This endpoint supports tenant isolation checks in the BL layer
+    by allowing it to fetch note metadata (including ``customer_id``)
+    before performing mutations.
+
+    Args:
+        note_id: Note's primary key.
+        db: Async database session.
+
+    Returns:
+        CustomerNoteResponse: Note data including ``customer_id``.
+
+    Raises:
+        HTTPException: 404 if note not found.
+    """
+    note = await get_note(db, note_id)
+    if not note:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Note not found",
+        )
+    return CustomerNoteResponse.model_validate(note)
+
+
 @router.put("/customer-notes/{note_id}", response_model=CustomerNoteResponse)
 async def update_customer_note(
     note_id: int,
