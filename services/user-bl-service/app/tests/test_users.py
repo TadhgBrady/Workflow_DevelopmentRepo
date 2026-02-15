@@ -133,9 +133,12 @@ class TestUpdateUser:
     """Tests for PUT /api/v1/users/{id}."""
 
     @patch("app.service_client.update_user", new_callable=AsyncMock)
+    @patch("app.service_client.get_user", new_callable=AsyncMock)
     def test_owner_can_update_any_user(
-        self, mock_update: AsyncMock, owner_client: TestClient, sample_user_response: dict,
+        self, mock_get: AsyncMock, mock_update: AsyncMock,
+        owner_client: TestClient, sample_user_response: dict,
     ) -> None:
+        mock_get.return_value = {"id": 10, "owner_id": 1}
         mock_update.return_value = {**sample_user_response, "first_name": "Updated"}
         response = owner_client.put(
             "/api/v1/users/10",
@@ -144,9 +147,12 @@ class TestUpdateUser:
         assert response.status_code == 200
 
     @patch("app.service_client.update_user", new_callable=AsyncMock)
+    @patch("app.service_client.get_user", new_callable=AsyncMock)
     def test_employee_can_update_self(
-        self, mock_update: AsyncMock, employee_client: TestClient, sample_user_response: dict,
+        self, mock_get: AsyncMock, mock_update: AsyncMock,
+        employee_client: TestClient, sample_user_response: dict,
     ) -> None:
+        mock_get.return_value = {"id": 2, "owner_id": 1}
         mock_update.return_value = sample_user_response
         # Employee user_id is 2, updating user 2 = self
         response = employee_client.put(
@@ -155,9 +161,11 @@ class TestUpdateUser:
         )
         assert response.status_code == 200
 
+    @patch("app.service_client.get_user", new_callable=AsyncMock)
     def test_employee_cannot_update_other_user(
-        self, employee_client: TestClient,
+        self, mock_get: AsyncMock, employee_client: TestClient,
     ) -> None:
+        mock_get.return_value = {"id": 99, "owner_id": 1}
         response = employee_client.put(
             "/api/v1/users/99",
             json={"first_name": "Hacked"},
@@ -173,9 +181,11 @@ class TestDeleteUser:
     """Tests for DELETE /api/v1/users/{id}."""
 
     @patch("app.service_client.delete_user", new_callable=AsyncMock)
+    @patch("app.service_client.get_user", new_callable=AsyncMock)
     def test_owner_can_delete_user(
-        self, mock_delete: AsyncMock, owner_client: TestClient,
+        self, mock_get: AsyncMock, mock_delete: AsyncMock, owner_client: TestClient,
     ) -> None:
+        mock_get.return_value = {"id": 10, "owner_id": 1}
         mock_delete.return_value = None
         response = owner_client.delete("/api/v1/users/10")
         assert response.status_code == 204

@@ -191,9 +191,11 @@ class TestJobAPI:
         assert response.status_code == 200
         assert response.json()["id"] == job_id
 
-    async def test_list_jobs_requires_owner_id(self, client: AsyncClient) -> None:
+    async def test_list_jobs_without_owner_id_returns_all(self, client: AsyncClient) -> None:
+        """Without owner_id the endpoint returns all jobs (superadmin path)."""
         response = await client.get("/api/v1/jobs")
-        assert response.status_code == 422
+        assert response.status_code == 200
+        assert "items" in response.json()
 
     async def test_list_jobs_with_filters(
         self, client: AsyncClient, sample_job_data: dict
@@ -412,10 +414,11 @@ class TestJobPriorityAndQueueing:
             await create_job(db_session, JobCreate(**data))
 
         jobs, _ = await get_unscheduled_jobs(db_session, owner_id=1)
-        # Priority sorts descending on enum string value:
-        # "urgent" > "normal" > "low" > "high"
+        # Business priority order: urgent > high > normal > low
         assert jobs[0].priority == JobPriority.URGENT
-        assert jobs[1].priority == JobPriority.NORMAL
+        assert jobs[1].priority == JobPriority.HIGH
+        assert jobs[2].priority == JobPriority.NORMAL
+        assert jobs[3].priority == JobPriority.LOW
 
     async def test_completed_jobs_not_in_active_queue(
         self, db_session: AsyncSession, sample_job_data: dict
@@ -487,3 +490,274 @@ class TestJobHistoryAndAudit:
         history = await get_job_history(db_session, job.id)
         update_entries = [h for h in history if h.change_type == "update"]
         assert any(entry.changed_by_id == 5 for entry in update_entries)
+
+
+# ==============================================================================
+# 404 Not-Found Path Tests
+# ==============================================================================
+
+
+class TestJob404Paths:
+    """Tests that API returns 404 for nonexistent job IDs."""
+
+    async def test_get_nonexistent_job_returns_404(
+        self, client: AsyncClient
+    ) -> None:
+        """GET /api/v1/jobs/{id} returns 404 when job does not exist."""
+        response = await client.get("/api/v1/jobs/99999")
+        assert response.status_code == 404
+
+    async def test_update_nonexistent_job_returns_404(
+        self, client: AsyncClient
+    ) -> None:
+        """PUT /api/v1/jobs/{id} returns 404 when job does not exist."""
+        response = await client.put(
+            "/api/v1/jobs/99999?changed_by_id=1",
+            json={"title": "Ghost Job"},
+        )
+        assert response.status_code == 404
+
+    async def test_patch_status_nonexistent_job_returns_404(
+        self, client: AsyncClient
+    ) -> None:
+        """PATCH /api/v1/jobs/{id}/status returns 404 when job does not exist."""
+        response = await client.patch(
+            "/api/v1/jobs/99999/status?changed_by_id=1",
+            json={"status": "in_progress"},
+        )
+        assert response.status_code == 404
+
+    async def test_delete_nonexistent_job_returns_404(
+        self, client: AsyncClient
+    ) -> None:
+        """DELETE /api/v1/jobs/{id} returns 404 when job does not exist."""
+        response = await client.delete("/api/v1/jobs/99999")
+        assert response.status_code == 404
+
+    async def test_get_history_nonexistent_job_returns_404(
+        self, client: AsyncClient
+    ) -> None:
+        """GET /api/v1/jobs/{id}/history returns 404 when job does not exist."""
+        response = await client.get("/api/v1/jobs/99999/history")
+        assert response.status_code == 404
+
+
+# ==============================================================================
+# Include History Query Parameter Tests
+# ==============================================================================
+
+
+class TestJobIncludeHistory:
+    """Tests for GET /api/v1/jobs/{id}?include_history=true."""
+
+    async def test_get_job_with_history_flag(
+        self, client: AsyncClient, sample_job_data: dict
+    ) -> None:
+        """include_history=true should populate the history key."""
+        create_resp = await client.post("/api/v1/jobs", json=sample_job_data)
+        job_id: int = create_resp.json()["id"]
+
+        # Make an update so there's more than just the create entry
+        await client.put(
+            f"/api/v1/jobs/{job_id}?changed_by_id=1",
+            json={"title": "Revised Kitchen Renovation"},
+        )
+
+        response = await client.get(
+            f"/api/v1/jobs/{job_id}?include_history=true"
+        )
+        assert response.status_code == 200
+
+        data = response.json()
+        assert "history" in data
+        assert isinstance(data["history"], list)
+        assert len(data["history"]) >= 2  # create + update
+
+    async def test_get_job_without_history_flag(
+        self, client: AsyncClient, sample_job_data: dict
+    ) -> None:
+        """Without include_history the history list should be empty."""
+        create_resp = await client.post("/api/v1/jobs", json=sample_job_data)
+        job_id: int = create_resp.json()["id"]
+
+        response = await client.get(f"/api/v1/jobs/{job_id}")
+        assert response.status_code == 200
+
+        data = response.json()
+        assert "history" in data
+        assert data["history"] == []
+
+
+# ==============================================================================
+# Multi-Tenant Isolation Tests
+# ==============================================================================
+
+
+class TestJobMultiTenantIsolation:
+    """Tests that owner_id filtering correctly isolates tenants."""
+
+    async def test_list_jobs_filtered_by_owner_id(
+        self, client: AsyncClient, sample_job_data: dict
+    ) -> None:
+        """GET /api/v1/jobs?owner_id=N returns only that tenant's jobs."""
+        # Create jobs for two different owners
+        owner1_data = {**sample_job_data, "owner_id": 1, "title": "Owner 1 Job"}
+        owner2_data = {**sample_job_data, "owner_id": 2, "title": "Owner 2 Job"}
+
+        await client.post("/api/v1/jobs", json=owner1_data)
+        await client.post("/api/v1/jobs", json=owner2_data)
+
+        # Query for owner 1
+        resp1 = await client.get("/api/v1/jobs?owner_id=1")
+        assert resp1.status_code == 200
+        items1 = resp1.json()["items"]
+        assert all(j["owner_id"] == 1 for j in items1)
+        assert any(j["title"] == "Owner 1 Job" for j in items1)
+
+        # Query for owner 2
+        resp2 = await client.get("/api/v1/jobs?owner_id=2")
+        assert resp2.status_code == 200
+        items2 = resp2.json()["items"]
+        assert all(j["owner_id"] == 2 for j in items2)
+        assert any(j["title"] == "Owner 2 Job" for j in items2)
+
+    async def test_owner_1_does_not_see_owner_2_jobs(
+        self, client: AsyncClient, sample_job_data: dict
+    ) -> None:
+        """Owner 1's listing must not include Owner 2's jobs."""
+        await client.post(
+            "/api/v1/jobs",
+            json={**sample_job_data, "owner_id": 2, "title": "Secret Job"},
+        )
+
+        resp = await client.get("/api/v1/jobs?owner_id=1")
+        items = resp.json()["items"]
+        assert not any(j["title"] == "Secret Job" for j in items)
+
+
+# ==============================================================================
+# Calendar Date-Range Overlap Tests
+# ==============================================================================
+
+
+class TestJobCalendarOverlap:
+    """Tests that the calendar endpoint only returns overlapping jobs."""
+
+    async def test_calendar_returns_only_overlapping_jobs(
+        self, client: AsyncClient, sample_job_data: dict
+    ) -> None:
+        """
+        Jobs outside the queried date window should be excluded.
+
+        Creates three jobs:
+          - Job A: day 1–2 (inside window)
+          - Job B: day 3–4 (inside window)
+          - Job C: day 10–11 (outside window)
+        Query window: day 0–5 → should return A and B only.
+        """
+        base = datetime.utcnow().replace(
+            hour=9, minute=0, second=0, microsecond=0
+        )
+
+        job_a = {
+            **sample_job_data,
+            "title": "Job A",
+            "start_time": (base + timedelta(days=1)).isoformat(),
+            "end_time": (base + timedelta(days=1, hours=4)).isoformat(),
+        }
+        job_b = {
+            **sample_job_data,
+            "title": "Job B",
+            "start_time": (base + timedelta(days=3)).isoformat(),
+            "end_time": (base + timedelta(days=3, hours=4)).isoformat(),
+        }
+        job_c = {
+            **sample_job_data,
+            "title": "Job C",
+            "start_time": (base + timedelta(days=10)).isoformat(),
+            "end_time": (base + timedelta(days=10, hours=4)).isoformat(),
+        }
+
+        await client.post("/api/v1/jobs", json=job_a)
+        await client.post("/api/v1/jobs", json=job_b)
+        await client.post("/api/v1/jobs", json=job_c)
+
+        window_start = base.isoformat()
+        window_end = (base + timedelta(days=5)).isoformat()
+
+        response = await client.get(
+            f"/api/v1/jobs/calendar?owner_id=1"
+            f"&start_date={window_start}&end_date={window_end}"
+        )
+        assert response.status_code == 200
+        data = response.json()
+
+        titles = [e["title"] for e in data["events"]]
+        assert "Job A" in titles
+        assert "Job B" in titles
+        assert "Job C" not in titles
+
+    async def test_calendar_includes_job_spanning_window_boundary(
+        self, client: AsyncClient, sample_job_data: dict
+    ) -> None:
+        """A job that starts before the window but ends inside it should appear."""
+        base = datetime.utcnow().replace(
+            hour=9, minute=0, second=0, microsecond=0
+        )
+
+        spanning_job = {
+            **sample_job_data,
+            "title": "Spanning Job",
+            "start_time": (base - timedelta(days=1)).isoformat(),
+            "end_time": (base + timedelta(hours=4)).isoformat(),
+        }
+        await client.post("/api/v1/jobs", json=spanning_job)
+
+        window_start = base.isoformat()
+        window_end = (base + timedelta(days=3)).isoformat()
+
+        response = await client.get(
+            f"/api/v1/jobs/calendar?owner_id=1"
+            f"&start_date={window_start}&end_date={window_end}"
+        )
+        assert response.status_code == 200
+        titles = [e["title"] for e in response.json()["events"]]
+        assert "Spanning Job" in titles
+
+
+# ==============================================================================
+# Auto Status-Promotion on Create Tests
+# ==============================================================================
+
+
+class TestJobAutoStatusPromotion:
+    """Tests that creating a job with start_time auto-promotes pending → scheduled."""
+
+    async def test_pending_with_start_time_promotes_to_scheduled_via_api(
+        self, client: AsyncClient, sample_job_data: dict
+    ) -> None:
+        """
+        POST /api/v1/jobs with status=pending but a start_time should
+        auto-promote the returned status to 'scheduled'.
+        """
+        data = {
+            **sample_job_data,
+            "status": "pending",
+            # start_time & end_time already set in sample_job_data
+        }
+        response = await client.post("/api/v1/jobs", json=data)
+        assert response.status_code == 201
+        assert response.json()["status"] == "scheduled"
+
+    async def test_pending_without_start_time_stays_pending_via_api(
+        self, client: AsyncClient, sample_unscheduled_job_data: dict
+    ) -> None:
+        """
+        POST /api/v1/jobs with status=pending and no start_time should
+        remain 'pending' (no promotion).
+        """
+        response = await client.post(
+            "/api/v1/jobs", json=sample_unscheduled_job_data
+        )
+        assert response.status_code == 201
+        assert response.json()["status"] == "pending"

@@ -594,20 +594,30 @@ Refresh tokens are opaque strings (`secrets.token_urlsafe(48)`), stored as SHA-2
 
 ### Role-Based Access Control
 
-| Role | Can View | Can Create/Edit | Can Delete | Can Invite | Can Manage Roles |
-|------|:---:|:---:|:---:|:---:|:---:|
-| `owner` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `admin` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `manager` | ✓ | ✓ | Limited | ✗ | ✗ |
-| `employee` | ✓ | Own jobs only | ✗ | ✗ | ✗ |
-| `viewer` | ✓ | ✗ | ✗ | ✗ | ✗ |
+| Role | Can View | Can Create/Edit | Can Delete | Can Invite | Can Manage Roles | Platform Admin |
+|------|:---:|:---:|:---:|:---:|:---:|:---:|
+| `superadmin` | ✓ (all tenants) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `owner` | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ |
+| `admin` | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ |
+| `manager` | ✓ | ✓ | Limited | ✗ | ✗ | ✗ |
+| `employee` | ✓ | Own jobs only | ✗ | ✗ | ✗ | ✗ |
+| `viewer` | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ |
 
-Role enforcement uses `require_role()` dependency in BL services:
+Role enforcement uses a numeric hierarchy in `common/auth.py`:
 ```python
-@router.delete("/jobs/{job_id}")
-async def delete_job(current_user = Depends(require_role("owner", "admin"))):
-    ...
+ROLE_HIERARCHY = {
+    "superadmin": 100, "owner": 80, "admin": 60,
+    "manager": 40, "employee": 20, "viewer": 10,
+}
 ```
+
+`require_role()` checks `>=` against the hierarchy. `require_superadmin` is an alias for `require_role("superadmin")`.
+
+**Superadmin specifics:**
+- `owner_id=NULL`, `organization_id=NULL`, `company_id=NULL` in JWT
+- Can impersonate any non-superadmin user (creates 15-min shadow token)
+- All admin actions are logged to the immutable `audit_logs` table
+- Cannot impersonate other superadmins
 
 ---
 
@@ -669,6 +679,7 @@ services/frontend/
 | `/api/v1/auth/logout` | POST | Revoke refresh token + blacklist access token | ✓ |
 | `/api/v1/auth/revoke-all` | POST | Revoke all sessions for a user | ✓ (owner/admin) |
 | `/api/v1/auth/me` | GET | Current user context from JWT | ✓ |
+| `/api/v1/auth/impersonate` | POST | Create shadow token (impersonate a user) | ✓ (superadmin) |
 | `/api/v1/auth/cleanup` | POST | Prune expired tokens | ✓ (admin) |
 
 ### User DB Access (`:8001`) — Internal Only
@@ -710,6 +721,24 @@ Follow the same pattern as Job BL/DB — CRUD for customers and customer_notes, 
 ### User BL Service (`:8004`)
 
 Follow the same pattern — CRUD for users and employees, tenant-scoped, role-gated.
+
+### Admin BL Service (`:8008`)
+
+Platform administration — every endpoint requires `superadmin` role.
+
+| Route | Method | Purpose | Auth Required |
+|-------|--------|---------|:---:|
+| `/api/v1/admin/organizations` | GET | List all organizations | ✓ (superadmin) |
+| `/api/v1/admin/organizations` | POST | Create organization | ✓ (superadmin) |
+| `/api/v1/admin/organizations/{id}` | GET | Get organization | ✓ (superadmin) |
+| `/api/v1/admin/organizations/{id}` | PUT | Update organization | ✓ (superadmin) |
+| `/api/v1/admin/organizations/{id}/suspend` | POST | Suspend organization | ✓ (superadmin) |
+| `/api/v1/admin/organizations/{id}/unsuspend` | POST | Reactivate organization | ✓ (superadmin) |
+| `/api/v1/admin/audit-logs` | GET | Query audit trail | ✓ (superadmin) |
+| `/api/v1/admin/settings` | GET | List platform settings | ✓ (superadmin) |
+| `/api/v1/admin/settings/{key}` | GET/PUT | Get or update setting | ✓ (superadmin) |
+| `/api/v1/admin/users` | GET | Cross-tenant user list | ✓ (superadmin) |
+| `/api/v1/admin/users/{id}` | GET | Cross-tenant user detail | ✓ (superadmin) |
 
 ### All Services
 
@@ -808,6 +837,15 @@ All services have health checks defined in `docker-compose.yml` using Python's `
 ❌ **Don't call `async_init_db()` in BL services**
 ✅ Only DB-access services and auth-service call this — BL services don't touch the database
 
+❌ **Don't allow non-superadmin access to admin endpoints**
+✅ All admin-bl-service routes use `require_superadmin` — no exceptions
+
+❌ **Don't impersonate superadmin users**
+✅ The impersonation endpoint explicitly blocks superadmin-to-superadmin impersonation
+
+❌ **Don't skip audit logging on admin state changes**
+✅ Use `common.audit.log_action()` for all create/update/delete/suspend operations in admin-bl-service
+
 ---
 
 ## Demo Credentials
@@ -816,6 +854,7 @@ For testing and development:
 
 | Role | Email | Password |
 |------|-------|----------|
+| Superadmin | `superadmin@system.local` | `SuperAdmin123!` |
 | Owner | `owner@demo.com` | `password123` |
 | Employee | `employee@demo.com` | `password123` |
 
@@ -836,6 +875,7 @@ For testing and development:
 | Auth | 8005 | Internal (via NGINX) |
 | Job BL | 8006 | Internal (via NGINX) |
 | Customer BL | 8007 | Internal (via NGINX) |
+| Admin BL | 8008 | Internal (via NGINX, superadmin only) |
 | PostgreSQL | 5432 | Exposed (dev only) |
 | Redis | 6379 | Internal |
 
@@ -848,6 +888,8 @@ For testing and development:
 | Shared Pydantic schemas | `services/shared/common/schemas.py` |
 | Database engine & sessions | `services/shared/common/database.py` |
 | Redis cache helpers | `services/shared/common/redis.py` |
+| Shared auth dependencies | `services/shared/common/auth.py` |
+| Audit trail helper | `services/shared/common/audit.py` |
 | Database schema & seed data | `scripts/init-db.sql` |
 | JWT helper (frontend) | `services/frontend/app/templates/base.html:306-329` |
 | Frontend API proxy routing | `services/frontend/app/routes/api_proxy.py` |
@@ -857,6 +899,10 @@ For testing and development:
 | Job BL field translation & caching | `services/job-bl-service/app/service_client.py` |
 | Job scheduling conflict logic | `services/job-bl-service/app/logic/scheduling.py` |
 | BL auth dependency (token verify via HTTP) | `services/job-bl-service/app/dependencies.py` |
+| Admin BL service routes | `services/admin-bl-service/app/api/routes.py` |
+| Admin BL service client | `services/admin-bl-service/app/service_client.py` |
+| Admin frontend portal | `services/frontend/app/routes/admin.py` |
+| Admin portal template | `services/frontend/app/templates/pages/admin.html` |
 | Docker orchestration | `docker-compose.yml` |
 | Architecture docs | `CLAUDE.md`, `README.md` |
 
