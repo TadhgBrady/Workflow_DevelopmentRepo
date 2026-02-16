@@ -12,6 +12,7 @@ GET /health    -- Health check (for load balancers / Docker).
 /login, /logout          -- Auth page routes   (``auth.router``).
 /calendar, /calendar/*   -- Calendar routes     (``calendar.router``).
 /employees               -- Employees page      (``employees.router``).
+/admin                   -- Admin portal        (``admin.router``).
 /api/*                   -- Reverse-proxy       (``api_proxy.router``).
 """
 
@@ -31,7 +32,7 @@ from fastapi.templating import Jinja2Templates
 # -- Shared package path ------------------------------------------------------
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
 
-from .routes import auth, calendar, api_proxy, customers, employees  # noqa: E402
+from .routes import auth, calendar, api_proxy, customers, employees, admin, profile  # noqa: E402
 
 
 # -- Lifespan (replaces deprecated on_event) ----------------------------------
@@ -97,4 +98,6 @@ app.include_router(auth.router)
 app.include_router(calendar.router)
 app.include_router(customers.router)
 app.include_router(employees.router)
+app.include_router(profile.router)
+app.include_router(admin.router)
 app.include_router(api_proxy.router, prefix="/api")

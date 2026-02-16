@@ -261,6 +261,33 @@ async def update_customer_note(note_id: int, payload: dict) -> dict:
         raise _unavailable("Customer DB Access Service")
 
 
+async def get_customer_note(note_id: int) -> dict:
+    """
+    Fetch a single customer note by ID.
+
+    Used by BL routes for tenant isolation checks before mutations.
+    The returned dict includes ``customer_id`` which is needed
+    to trace the note back to its parent customer for ownership
+    verification.
+
+    Args:
+        note_id: Note's primary key.
+
+    Returns:
+        Note data dict containing at least ``id``, ``customer_id``,
+        ``content``, ``created_by_id``.
+
+    Raises:
+        HTTPException: 404 if note not found.
+        HTTPException: 503 if DB-access service is unreachable.
+    """
+    try:
+        resp = await _customer_client.get(f"{_API}/customer-notes/note/{note_id}")
+        return await _handle(resp)
+    except httpx.ConnectError:
+        raise _unavailable("Customer DB Access Service")
+
+
 async def delete_customer_note(note_id: int) -> None:
     """Delete a customer note and invalidate cache."""
     try:

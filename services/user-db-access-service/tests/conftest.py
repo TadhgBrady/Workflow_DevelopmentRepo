@@ -10,15 +10,26 @@ from typing import AsyncGenerator
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import BigInteger
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.pool import StaticPool
 
 from common.database import Base, get_async_db
 from app.main import app
+
+# ---------------------------------------------------------------------------
+# SQLite compatibility: BigInteger → INTEGER so that autoincrement works
+# (PostgreSQL uses BIGSERIAL; SQLite only auto-increments INTEGER PK)
+# ---------------------------------------------------------------------------
+
+@compiles(BigInteger, "sqlite")
+def _bi_as_integer(element, compiler, **kw):
+    return "INTEGER"
 
 # ---------------------------------------------------------------------------
 # Async in-memory SQLite engine

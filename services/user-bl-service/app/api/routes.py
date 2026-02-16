@@ -28,7 +28,7 @@ import sys
 sys.path.append("../../../shared")
 from common.schemas import HealthResponse
 
-from ..dependencies import CurrentUser, get_current_user, require_role
+from ..dependencies import CurrentUser, get_current_user, require_role, verify_tenant_access
 from ..schemas import (
     EmployeeCreateRequest,
     EmployeeResponse,
@@ -115,18 +115,18 @@ async def get_user(
     Get a user by ID.
 
     Enforces tenant isolation — the requested user must belong
-    to the caller's tenant.
+    to the caller's tenant.  Superadmins bypass this check.
     """
     user_data = await service_client.get_user(user_id)
 
-    # Tenant check: owner_id must match
-    if user_data.get("owner_id") and user_data["owner_id"] != current_user.owner_id:
-        # Also allow if the user IS the owner
-        if user_data.get("id") != current_user.owner_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied: user belongs to a different tenant",
-            )
+    # Security: tenant isolation — verify the resource belongs to the
+    # caller's tenant.  Uses effective_owner_id to handle impersonation.
+    resource_owner_id = user_data.get("owner_id") or user_data.get("id")
+    if not verify_tenant_access(current_user, resource_owner_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: user belongs to a different tenant",
+        )
 
     return user_data
 
@@ -142,9 +142,20 @@ async def update_user(
 
     Regular employees can only update their own profile.
     Owners and admins can update any user in their tenant.
+    Superadmins can update any user system-wide.
     """
-    # Self-update is always allowed
-    if current_user.user_id != user_id:
+    # Security: fetch target user and verify tenant boundary BEFORE mutation
+    target_user = await service_client.get_user(user_id)
+    resource_owner_id = target_user.get("owner_id") or target_user.get("id")
+
+    if not verify_tenant_access(current_user, resource_owner_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: user belongs to a different tenant",
+        )
+
+    # Self-update is always allowed; otherwise require owner/admin role
+    if current_user.user_id != user_id and not current_user.is_superadmin:
         if current_user.role not in ("owner", "admin"):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -161,13 +172,24 @@ async def delete_user(
     current_user: CurrentUser = Depends(require_role("owner", "admin")),
 ) -> None:
     """
-    Deactivate a user.  Only owners and admins may do this.
+    Deactivate a user.  Only owners/admins may do this.
+
+    Superadmins can deactivate any user system-wide.
     """
     # Prevent self-deletion
     if current_user.user_id == user_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="You cannot deactivate your own account",
+        )
+
+    # Security: verify tenant boundary before mutation
+    target_user = await service_client.get_user(user_id)
+    resource_owner_id = target_user.get("owner_id") or target_user.get("id")
+    if not verify_tenant_access(current_user, resource_owner_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: user belongs to a different tenant",
         )
 
     await service_client.delete_user(user_id)
@@ -292,8 +314,17 @@ async def create_employee(
     body: EmployeeCreateRequest,
     current_user: CurrentUser = Depends(require_role("owner", "admin")),
 ) -> dict:
-    """Create employee details for an existing user."""
-    return await service_client.create_employee(body.model_dump())
+    """
+    Create employee details for an existing user.
+
+    Security: the ``owner_id`` is injected from the caller's tenant
+    context — never accepted from the request body.
+    """
+    payload = body.model_dump()
+    # Security: inject owner_id from authenticated context to prevent
+    # cross-tenant employee creation
+    payload["owner_id"] = current_user.effective_owner_id
+    return await service_client.create_employee(payload)
 
 
 @router.get("/employees/{employee_id}", response_model=EmployeeResponse)
@@ -301,8 +332,22 @@ async def get_employee(
     employee_id: int,
     current_user: CurrentUser = Depends(get_current_user),
 ) -> dict:
-    """Get employee details by ID."""
-    return await service_client.get_employee(employee_id)
+    """
+    Get employee details by ID.
+
+    Enforces tenant isolation — the employee must belong
+    to the caller's tenant.
+    """
+    employee_data = await service_client.get_employee(employee_id)
+
+    # Security: tenant check on the employee resource
+    if not verify_tenant_access(current_user, employee_data.get("owner_id")):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: employee belongs to a different tenant",
+        )
+
+    return employee_data
 
 
 @router.put("/employees/{employee_id}", response_model=EmployeeResponse)
@@ -311,6 +356,19 @@ async def update_employee(
     body: EmployeeUpdateRequest,
     current_user: CurrentUser = Depends(require_role("owner", "admin")),
 ) -> dict:
-    """Update employee details."""
+    """
+    Update employee details.
+
+    Enforces tenant isolation — the employee must belong
+    to the caller's tenant before mutation is allowed.
+    """
+    # Security: verify tenant boundary before allowing update
+    employee_data = await service_client.get_employee(employee_id)
+    if not verify_tenant_access(current_user, employee_data.get("owner_id")):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: employee belongs to a different tenant",
+        )
+
     payload = body.model_dump(exclude_unset=True)
     return await service_client.update_employee(employee_id, payload)

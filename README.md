@@ -1,6 +1,6 @@
 # CRM Calendar — Multi-Tenant Workflow Platform
 
-A **multi-tenant workflow and calendar management platform** for small service businesses. Built as a layered microservices application with **11 Docker services**, **260 automated tests**, and enterprise-grade security.
+A **multi-tenant workflow and calendar management platform** for small service businesses. Built as a layered microservices application with **12 Docker services**, **417 automated tests**, and enterprise-grade security including a **superadmin** role for platform-wide administration.
 
 Business owners sign up, create their company workspace, invite employees, manage customers, and schedule jobs — all within an isolated tenant that is invisible to every other business on the platform.
 
@@ -13,6 +13,7 @@ Business owners sign up, create their company workspace, invite employees, manag
 - [How the Layers Work Together](#how-the-layers-work-together)
 - [Authentication & Login Flow](#authentication--login-flow)
 - [Multi-Tenancy — Data Isolation](#multi-tenancy--data-isolation)
+- [Superadmin — Platform Administration](#superadmin--platform-administration)
 - [Request Lifecycle — End to End](#request-lifecycle--end-to-end)
 - [Database Schema](#database-schema)
 - [Service Reference](#service-reference)
@@ -44,6 +45,7 @@ CRM Calendar is a platform for trades and service businesses (plumbers, electric
 | **Scheduling** | Assign jobs to employees with automatic conflict detection (no double-booking). |
 | **Job Queue** | Unscheduled jobs sit in a sidebar queue ready to be dragged onto the calendar. |
 | **Multi-Business** | Multiple businesses share the platform but each one's data is completely invisible to others. |
+| **Admin Portal** | Superadmin-only dashboard for managing organizations, viewing audit trails, platform settings, and user impersonation. |
 
 ---
 
@@ -102,7 +104,7 @@ The application follows a **layered microservices** design. Each layer has a cle
 | **Gateway** | NGINX (:80) | The only public port. Handles rate limiting, security headers, compression, and routes requests to the correct service. Blocks direct access to DB services. |
 | **Presentation** | Frontend (:8000) | Renders HTML pages using Jinja2 templates with HTMX for live partial updates and Alpine.js for interactive components. |
 | **Authentication** | Auth Service (:8005) | Issues and verifies JWT tokens, manages refresh tokens, maintains a token blacklist in Redis for instant revocation. |
-| **Business Logic** | User BL (:8004), Job BL (:8006), Customer BL (:8007) | Enforces permissions, tenant isolation, scheduling rules, and data enrichment. Validates every request through the Auth Service before touching data. |
+| **Business Logic** | User BL (:8004), Job BL (:8006), Customer BL (:8007), Admin BL (:8008) | Enforces permissions, tenant isolation, scheduling rules, and data enrichment. Validates every request through the Auth Service before touching data. The Admin BL service is restricted to the `superadmin` role and provides platform-wide administration. |
 | **Data Access** | User DB (:8001), Customer DB (:8002), Job DB (:8003) | Pure database CRUD. No authentication, no business rules. Only reachable from inside the Docker network. |
 | **Caching** | Redis (:6379) | Token blacklist (instant logout), response caching for BL services (reduces database load). |
 | **Storage** | PostgreSQL (:5432) | 9 tables with automatic timestamps, audit trails, and demo seed data. |
@@ -334,6 +336,90 @@ The system uses a **hybrid isolation model** combining two mechanisms:
 
 Every query is automatically scoped by `owner_id`. A user from Acme Plumbing (`owner_id=1`) can never see data belonging to Widget Services (`owner_id=10`), because every SQL query includes `WHERE owner_id = <value from JWT>`.
 
+### How `owner_id` Works — Step by Step
+
+The `owner_id` column is the single most important field in the entire system. It is the mechanism that keeps every tenant's data completely separate in a shared database. Here is exactly how it works:
+
+#### 1. Owner Registration
+
+When a business owner signs up, a new row is inserted into the `users` table. The key detail is that **the owner's `owner_id` is set to their own `id`**:
+
+```
+INSERT INTO users (email, role, owner_id, company_id)
+VALUES ('owner@acme.ie', 'owner', 1, 1);
+--                                   ^
+-- owner_id = their own user ID (self-referential)
+```
+
+This self-referential link is what makes the owner the root of their entire tenant hierarchy. Every piece of data created under this business will carry `owner_id = 1`.
+
+#### 2. Employee Invitation
+
+When the owner invites an employee, the new user's `owner_id` is set to **the owner's user ID** — not the employee's own ID:
+
+```
+INSERT INTO users (email, role, owner_id, company_id)
+VALUES ('emp@acme.ie', 'employee', 1, 1);
+--                                   ^
+-- owner_id = the OWNER's ID, not the employee's
+```
+
+This means every user in a tenant shares the same `owner_id` value, which equals the owner's `users.id`.
+
+#### 3. Data Creation
+
+Whenever any user in the tenant creates a resource (customer, job, note, employee record), the system injects `owner_id` from their JWT token into the new record:
+
+```python
+# BL service — before sending data to DB-access service
+payload["owner_id"] = current_user.owner_id  # From JWT, always 1 for this tenant
+```
+
+The user never sees or sets `owner_id` — it is injected automatically by the BL layer.
+
+#### 4. Data Retrieval
+
+Every list or get query passes `owner_id` as a filter to the DB-access layer:
+
+```python
+# BL service
+response = await http_client.get(
+    f"{db_service_url}/api/v1/customers",
+    params={"owner_id": current_user.owner_id},  # Always from JWT
+)
+
+# DB-access service — resulting SQL
+SELECT * FROM customers WHERE owner_id = 1;
+```
+
+Because the `owner_id` value comes from the **verified JWT** (which was signed by the auth service), a user can never tamper with it. They can only ever see data that belongs to their tenant.
+
+#### 5. The Full Picture
+
+Here is a concrete example with two separate businesses sharing the same database:
+
+```
+  Acme Plumbing (owner_id = 1)       Widget Services (owner_id = 10)
+  ──────────────────────────          ────────────────────────────────
+  users:                              users:
+    id=1, owner@acme.ie, owner_id=1     id=10, boss@widget.ie, owner_id=10
+    id=2, emp@acme.ie,   owner_id=1     id=11, staff@widget.ie, owner_id=10
+
+  customers:                          customers:
+    id=1, "John Smith",  owner_id=1     id=2, "Jane Doe",     owner_id=10
+
+  jobs:                               jobs:
+    id=1, "Fix sink",    owner_id=1     id=2, "Paint wall",   owner_id=10
+```
+
+When user `emp@acme.ie` (owner_id=1) requests `GET /api/v1/customers/`, the query returns **only** `John Smith`. `Jane Doe` is invisible because her `owner_id=10` does not match.
+
+If user `emp@acme.ie` tries to access `GET /api/v1/customers/2` (Jane Doe), the BL service fetches the customer, sees `customer.owner_id (10) ≠ current_user.owner_id (1)`, and returns **403 Forbidden**.
+
+#### 6. Superadmin Exception
+
+Superadmin users have `owner_id = NULL` in their JWT. When a superadmin makes a request, the BL services detect the null owner_id and **skip tenant filtering**, allowing cross-tenant visibility for platform administration. This is why the DB-access layer accepts `owner_id` as an optional query parameter — when omitted, it returns data across all tenants.
+
 ### Isolation is Enforced at Every Layer
 
 ```
@@ -362,14 +448,18 @@ Every query is automatically scoped by `owner_id`. A user from Acme Plumbing (`o
 
 Within a tenant, different roles have different permissions:
 
-| Role | Can View Data | Can Create/Edit | Can Delete | Can Invite Users |
-|------|:---:|:---:|:---:|:---:|
-| **Owner** | ✓ | ✓ | ✓ | ✓ |
-| **Admin** | ✓ | ✓ | ✓ | ✓ |
-| **Employee** | ✓ | ✓ (own assigned jobs) | ✗ | ✗ |
-| **Viewer** | ✓ | ✗ | ✗ | ✗ |
+| Role | Can View Data | Can Create/Edit | Can Delete | Can Invite Users | Platform Admin |
+|------|:---:|:---:|:---:|:---:|:---:|
+| **Superadmin** | ✓ (all tenants) | ✓ | ✓ | ✓ | ✓ |
+| **Owner** | ✓ | ✓ | ✓ | ✓ | ✗ |
+| **Admin** | ✓ | ✓ | ✓ | ✓ | ✗ |
+| **Manager** | ✓ | ✓ | Limited | ✗ | ✗ |
+| **Employee** | ✓ | ✓ (own assigned jobs) | ✗ | ✗ | ✗ |
+| **Viewer** | ✓ | ✗ | ✗ | ✗ | ✗ |
 
-Role enforcement happens in the BL layer using a `require_role()` dependency:
+**Superadmin** is a platform-level role with cross-tenant visibility. Superadmins can manage organizations, view audit logs, adjust platform settings, and impersonate any non-superadmin user for troubleshooting. Impersonation produces a short-lived shadow token (15 min) with full audit trail.
+
+Role enforcement happens in the BL layer using a `require_role()` dependency with a numeric hierarchy:
 
 ```python
 # Only owners and admins can delete
@@ -379,6 +469,162 @@ async def delete_job(
 ):
     ...
 ```
+
+---
+
+## Superadmin — Platform Administration
+
+The **superadmin** role provides platform-level management capabilities that sit *above* the normal tenant hierarchy. Superadmins manage organisations, monitor audit trails, configure system-wide settings, and — when necessary — impersonate tenant users for troubleshooting.
+
+### What Can a Superadmin Do?
+
+| Capability | Description |
+|---|---|
+| **Organisation Management** | Create, update, suspend, and reactivate organisations across the platform. |
+| **Cross-Tenant User Visibility** | List and inspect users from *any* tenant, filtered by role, organisation, or active status. |
+| **Audit Log Access** | Query the immutable audit trail with filters for actor, action, resource type, and organisation. |
+| **Platform Settings** | View and update global key-value settings (e.g. maintenance mode, feature flags). |
+| **User Impersonation** | Temporarily assume another user's identity to reproduce bugs or investigate support tickets. |
+
+### Role Hierarchy
+
+Every role is assigned a numeric level. Access checks use a **≥** comparison, so higher roles automatically inherit lower-role access:
+
+```
+superadmin : 100   ← platform-level, bypasses tenant scope
+owner      :  80
+admin      :  60
+manager    :  40
+employee   :  20
+viewer     :  10
+```
+
+- `require_role("employee")` permits employee, manager, admin, owner, **and** superadmin.
+- `require_superadmin()` performs a **direct role string check**, ignoring the hierarchy — only the literal `"superadmin"` role passes. This is used exclusively for admin-portal endpoints.
+
+### How Superadmin Identity Differs
+
+| JWT Claim | Normal User | Superadmin |
+|---|---|---|
+| `owner_id` | Tenant owner's user ID | `null` |
+| `organization_id` | Org ID | `null` |
+| `company_id` | Company ID | `null` |
+| `role` | `owner` / `admin` / … | `superadmin` |
+
+Because `owner_id` is `null`, superadmin requests **bypass tenant isolation** — they are not scoped to any single tenant's data.
+
+### Impersonation (Shadow Tokens)
+
+Impersonation allows a superadmin to act *as* another user without knowing their password. A **shadow token** is created with the target user's identity but retains a cryptographic audit trail to the superadmin.
+
+**How it works:**
+
+```
+1. Superadmin calls  POST /api/v1/auth/impersonate
+       body: { target_user_id: 42, reason: "Support ticket #1234" }
+
+2. Auth service verifies:
+   ✓ Caller is superadmin
+   ✓ Target user exists
+   ✓ Target user is NOT another superadmin
+
+3. A shadow JWT is minted containing:
+   - All of the target user's claims (sub, email, role, owner_id, …)
+   - acting_as:       target user's owner_id
+   - impersonator_id: superadmin's user ID
+   - exp:             15-minute lifetime (deliberately short)
+
+4. The shadow token is returned to the frontend, which:
+   - Stores the original superadmin token
+   - Replaces localStorage.access_token with the shadow token
+   - Redirects to the calendar view as the impersonated user
+```
+
+**Shadow token JWT structure:**
+
+```json
+{
+  "sub": "42",
+  "email": "target@demo.com",
+  "role": "employee",
+  "owner_id": 5,
+  "acting_as": 5,
+  "impersonator_id": 1,
+  "exp": 1738445700,
+  "token_type": "access"
+}
+```
+
+Every downstream BL service sees `impersonator_id` in the verified token and passes it to the audit logger. This means **every action taken during impersonation is fully traceable** back to the originating superadmin.
+
+### Safety Measures & Security Controls
+
+The superadmin feature includes multiple layers of defence:
+
+#### 1. Superadmin-to-Superadmin Impersonation is Blocked
+
+The `/auth/impersonate` endpoint explicitly rejects requests where the target user's role is `"superadmin"`. This prevents privilege escalation chains and ensures one superadmin cannot masquerade as another.
+
+```python
+if target.get("role") == "superadmin":
+    raise HTTPException(403, "Cannot impersonate another superadmin")
+```
+
+#### 2. Shadow Tokens Expire in 15 Minutes
+
+Normal access tokens last 30 minutes. Shadow (impersonation) tokens are deliberately limited to **15 minutes** to minimise the window of impersonated access. There is no refresh mechanism for shadow tokens — the superadmin must re-initiate impersonation if more time is needed.
+
+#### 3. Immutable Audit Trail
+
+Every state-changing admin operation is recorded in the `audit_logs` table, which is **append-only** — no update or delete operations are exposed. Each entry captures:
+
+- **Who** — actor ID, email, and role
+- **What** — action identifier (e.g. `auth.impersonate`, `org.suspend`)
+- **Target** — resource type and ID
+- **Context** — IP address, impersonator ID, free-form details JSON
+- **When** — server-side timestamp
+
+Impersonation events specifically record the target user, their role, and the reason provided by the superadmin.
+
+#### 4. NGINX Blocks Direct Internal Access
+
+The NGINX gateway blocks all requests to `/api/v1/internal/*` paths, ensuring DB-access services are never reachable from outside the Docker network. Admin BL service endpoints are only accessible via the authenticated proxy chain.
+
+#### 5. Explicit Role Check (Not Hierarchy)
+
+Admin-portal endpoints use `require_superadmin()`, which performs a **direct string comparison** (`role == "superadmin"`) rather than the hierarchy-based `>=` check. Even if a new role with a high numeric level were added, it would not gain admin access.
+
+#### 6. Double-Submit Protection
+
+The admin portal frontend disables mutation buttons during in-flight requests using a `submitting` guard, preventing accidental duplicate operations (e.g. creating the same organisation twice).
+
+#### 7. Mandatory Impersonation Reason
+
+The UI requires a non-empty reason string before submitting an impersonation request. This reason is recorded in the audit trail for accountability.
+
+#### 8. Client-Side Access Gating
+
+The admin portal page performs a server-side role verification on load via `GET /api/auth/me`. Non-superadmin users see an "Access Denied" message. This is **defence in depth** — the real enforcement happens at the API layer (admin-bl-service), not the frontend.
+
+### Admin BL Service Architecture
+
+The admin BL service follows the same layered pattern as all other BL services:
+
+```
+Browser → NGINX → Frontend Proxy → Admin BL Service → User DB-Access Service
+                    /api/admin/*       :8008                  :8001
+```
+
+- **No direct DB access** — all data operations delegate to `user-db-access-service` via HTTP.
+- **No JWT decoding** — token validation is delegated to `auth-service` via HTTP.
+- **Every endpoint** is gated with `require_superadmin`.
+- **Audit logging** uses the shared `common.audit.log_action()` fire-and-forget helper.
+
+### Demo Credentials
+
+| Role | Email | Password |
+|---|---|---|
+| Superadmin | `superadmin@system.local` | `SuperAdmin123!` |
 
 ---
 
@@ -482,68 +728,107 @@ The BL layer presents a user-friendly API with readable field names, while the D
 
 ## Database Schema
 
-PostgreSQL 15 with **9 tables**, automatic `updated_at` triggers, and demo seed data.
+PostgreSQL 15 with **12 tables**, automatic `updated_at` triggers, and demo seed data.
 All tables are created by [`scripts/init-db.sql`](scripts/init-db.sql) on first launch.
 
 ### Entity Relationship Diagram
 
 ```
-  ┌──────────────┐
-  │  companies   │
-  │──────────────│
-  │ PK id        │◄──────────────────────┐
-  │ name         │                       │
-  │ address      │                       │ company_id
-  │ phone        │                       │
-  │ email        │                       │
-  │ eircode      │          ┌────────────┼────────────────────────────┐
-  │ logo_url     │          │            │                            │
-  └──────────────┘          │  ┌─────────▼──────────┐                │
-                            │  │      users         │                │
-                            │  │────────────────────│                │
-                            │  │ PK id              │◄───────┐      │
-                            │  │ email (unique)     │        │      │
-                            │  │ hashed_password    │  owner_id     │
-                            │  │ first_name         │  (self-ref)   │
-                            │  │ last_name          │        │      │
-                            │  │ role               │────────┘      │
-                            │  │ FK owner_id        │               │
-                            │  │ FK company_id      │───────────────┘
-                            │  └──┬──────┬──────┬───┘
-                            │     │      │      │
-          ┌─────────────────┘     │      │      └─────────────────┐
-          │                       │      │                        │
-          ▼                       ▼      ▼                        ▼
-  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────────┐
-  │  employees   │  │  customers   │  │    jobs      │  │ refresh_tokens   │
-  │──────────────│  │──────────────│  │──────────────│  │──────────────────│
-  │ PK id        │  │ PK id        │  │ PK id        │  │ PK id            │
-  │ FK user_id   │  │ FK owner_id  │  │ FK owner_id  │  │ FK user_id       │
-  │ FK owner_id  │  │ name         │  │ FK customer  │  │ token_hash       │
-  │ department   │  │ email        │  │ FK employee  │  │ expires_at       │
-  │ position     │  │ phone        │  │ FK created_by│  │ is_revoked       │
-  │ hourly_rate  │  │ address      │  │ title        │  └──────────────────┘
-  │ skills       │  │ company_name │  │ status       │
-  └──────────────┘  └──────┬───────┘  │ priority     │  ┌──────────────────┐
-                           │          │ start_time   │  │ token_blacklist  │
-                           ▼          │ end_time     │  │──────────────────│
-                   ┌──────────────┐   │ location     │  │ PK id            │
-                   │customer_notes│   └──────┬───────┘  │ jti (unique)     │
-                   │──────────────│          │          │ FK user_id       │
-                   │ PK id        │          ▼          │ expires_at       │
-                   │ FK customer  │  ┌──────────────┐   └──────────────────┘
-                   │ FK created_by│  │ job_history  │
-                   │ content      │  │──────────────│
-                   └──────────────┘  │ PK id        │
-                                     │ FK job_id    │
-                                     │ FK changed_by│
-                                     │ field_changed│
-                                     │ old_value    │
-                                     │ new_value    │
-                                     └──────────────┘
+  ┌────────────────┐
+  │ organizations  │
+  │────────────────│
+  │ PK id          │◄──────────────────────────────────────────┐
+  │ name           │                                           │
+  │ slug (unique)  │                                           │
+  │ billing_email  │                               organization_id
+  │ billing_plan   │                                           │
+  │ max_users      │                                           │
+  │ max_customers  │                                           │
+  │ is_active      │          ┌──────────────┐                 │
+  │ suspended_at   │          │  companies   │                 │
+  └────────────────┘          │──────────────│                 │
+                              │ PK id        │◄──────────┐    │
+                              │ FK org_id    │───────────►│    │
+                              │ name         │            │    │
+                              │ address      │            │    │
+                              │ phone        │   company_id    │
+                              │ email        │            │    │
+                              │ eircode      │            │    │
+                              └──────────────┘            │    │
+                                                          │    │
+                                ┌─────────────────────────┼────┼─────────────┐
+                                │  ┌──────────────────┐   │    │             │
+                                │  │      users       │   │    │             │
+                                │  │──────────────────│   │    │             │
+                                │  │ PK id            │◄──┼────┼───────┐     │
+                                │  │ email (unique)   │   │    │       │     │
+                                │  │ hashed_password  │   │    │ owner_id    │
+                                │  │ first_name       │   │    │ (self-ref)  │
+                                │  │ last_name        │   │    │       │     │
+                                │  │ role             │───┼────┼───────┘     │
+                                │  │ FK owner_id      │   │    │             │
+                                │  │ FK company_id    │───┘    │             │
+                                │  │ FK org_id        │────────┘             │
+                                │  └──┬──────┬──────┬─┘                      │
+                                │     │      │      │                        │
+              ┌─────────────────┘     │      │      └──────────────────┐     │
+              │                       │      │                         │     │
+              ▼                       ▼      ▼                         ▼     │
+  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────────┐ │
+  │  employees   │  │  customers   │  │    jobs      │  │ refresh_tokens   │ │
+  │──────────────│  │──────────────│  │──────────────│  │──────────────────│ │
+  │ PK id        │  │ PK id        │  │ PK id        │  │ PK id            │ │
+  │ FK user_id   │  │ FK owner_id  │  │ FK owner_id  │  │ FK user_id       │ │
+  │ FK owner_id  │  │ name         │  │ FK customer  │  │ token_hash       │ │
+  │ department   │  │ email        │  │ FK employee  │  │ expires_at       │ │
+  │ position     │  │ phone        │  │ FK created_by│  │ is_revoked       │ │
+  │ hourly_rate  │  │ address      │  │ title        │  └──────────────────┘ │
+  │ skills       │  │ company_name │  │ status       │                       │
+  └──────────────┘  └──────┬───────┘  │ priority     │  ┌──────────────────┐ │
+                           │          │ start_time   │  │ token_blacklist  │ │
+                           ▼          │ end_time     │  │──────────────────│ │
+                   ┌──────────────┐   │ location     │  │ PK id            │ │
+                   │customer_notes│   └──────┬───────┘  │ jti (unique)     │ │
+                   │──────────────│          │          │ FK user_id       │ │
+                   │ PK id        │          ▼          │ expires_at       │ │
+                   │ FK customer  │  ┌──────────────┐   └──────────────────┘ │
+                   │ FK created_by│  │ job_history  │                        │
+                   │ content      │  │──────────────│  ┌──────────────────┐  │
+                   └──────────────┘  │ PK id        │  │   audit_logs     │  │
+                                     │ FK job_id    │  │──────────────────│  │
+                                     │ FK changed_by│  │ PK id            │  │
+                                     │ field_changed│  │ FK actor_id      │──┘
+                                     │ old_value    │  │ FK impersonator  │
+                                     │ new_value    │  │ FK org_id        │
+                                     └──────────────┘  │ action           │
+                                                       │ details (JSONB)  │
+                                                       └──────────────────┘
 ```
 
 ### Table Details
+
+#### `organizations` — Platform-Level Entities
+
+Top-level entity managed by superadmins. Each tenant (company + owner) belongs to exactly one organization. Superadmins can create, suspend, and manage organizations. Controls billing plans and resource limits.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | `SERIAL` | **PK** | Auto-incrementing ID |
+| `name` | `VARCHAR(255)` | `NOT NULL` | Display name (e.g. "Acme Plumbing Co") |
+| `slug` | `VARCHAR(100)` | `UNIQUE NOT NULL` | URL-friendly identifier (e.g. `acme-plumbing`) |
+| `billing_email` | `VARCHAR(255)` | — | Email for billing/invoicing |
+| `billing_plan` | `VARCHAR(50)` | `CHECK IN (free, starter, professional, enterprise)`, `DEFAULT 'free'` | Current subscription tier |
+| `max_users` | `INTEGER` | `DEFAULT 50` | Maximum users allowed under this org |
+| `max_customers` | `INTEGER` | `DEFAULT 500` | Maximum customer records allowed |
+| `is_active` | `BOOLEAN` | `DEFAULT TRUE` | Active status — set `FALSE` when suspended |
+| `suspended_at` | `TIMESTAMPTZ` | — | When the org was suspended (if applicable) |
+| `suspended_reason` | `TEXT` | — | Why the org was suspended |
+| `created_at` | `TIMESTAMPTZ` | auto | Record creation time |
+| `updated_at` | `TIMESTAMPTZ` | auto-trigger | Last modification |
+
+**Indexes:** `slug` (unique), `is_active`.
+
+---
 
 #### `companies` — Business Tenants
 
@@ -552,6 +837,7 @@ Each company represents one business using the platform. Links to all users via 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
 | `id` | `SERIAL` | **PK** | Auto-incrementing ID |
+| `organization_id` | `INTEGER` | `FK → organizations(id)` | Parent organization |
 | `name` | `VARCHAR(255)` | `NOT NULL` | Company display name |
 | `address` | `TEXT` | — | Business address |
 | `phone` | `VARCHAR(50)` | — | Contact phone |
@@ -578,8 +864,9 @@ Login credentials and identity. The `owner_id` self-reference creates the tenant
 | `phone` | `VARCHAR(50)` | — | Contact phone |
 | `role` | `VARCHAR(50)` | `CHECK IN (owner, admin, manager, employee, viewer)` | Permission level |
 | `is_active` | `BOOLEAN` | `DEFAULT TRUE` | Soft-delete flag |
-| `owner_id` | `INTEGER` | `FK → users(id)` | Tenant link — `NULL` for owners |
+| `owner_id` | `INTEGER` | `FK → users(id)` | Tenant link — self-referential for owners |
 | `company_id` | `INTEGER` | `FK → companies(id)` | Company metadata link |
+| `organization_id` | `INTEGER` | `FK → organizations(id)` | Parent organization |
 | `created_at` | `TIMESTAMPTZ` | auto | Record creation time |
 | `updated_at` | `TIMESTAMPTZ` | auto-trigger | Last modification |
 
@@ -725,26 +1012,151 @@ When a user logs out, their access token's `jti` is stored here (and in Redis) s
 | `expires_at` | `TIMESTAMPTZ` | `NOT NULL` | Can be pruned after this time |
 | `created_at` | `TIMESTAMPTZ` | auto | When blacklisted |
 
+---
+
+#### `audit_logs` — Platform Audit Trail
+
+Records all significant platform actions. Every superadmin action, impersonation, login, and sensitive operation writes a row here for compliance and traceability. Rows are immutable — no UPDATE/DELETE.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | `BIGSERIAL` | **PK** | Auto-incrementing ID (big integer for high volume) |
+| `timestamp` | `TIMESTAMPTZ` | `DEFAULT CURRENT_TIMESTAMP` | When the action occurred |
+| `actor_id` | `INTEGER` | `FK → users(id)` | Who performed the action |
+| `actor_email` | `VARCHAR(255)` | — | Denormalised email for fast display |
+| `actor_role` | `VARCHAR(50)` | — | Role at time of action |
+| `impersonator_id` | `INTEGER` | `FK → users(id)` | If acting under impersonation, the real superadmin |
+| `organization_id` | `INTEGER` | `FK → organizations(id)` | Which org the action affected |
+| `action` | `VARCHAR(100)` | `NOT NULL` | Action identifier (e.g. `user.create`, `org.suspend`) |
+| `resource_type` | `VARCHAR(100)` | — | Type of resource (e.g. `organization`, `user`) |
+| `resource_id` | `VARCHAR(100)` | — | ID of the affected resource |
+| `details` | `JSONB` | `DEFAULT '{}'` | Arbitrary structured metadata (reason, old/new values, etc.) |
+| `ip_address` | `VARCHAR(45)` | — | IP of the actor (supports IPv6) |
+
+**Indexes:** `timestamp`, `actor_id`, `organization_id`, `action`, composite `(resource_type, resource_id)`.
+
+---
+
+#### `platform_settings` — System Configuration
+
+Key-value store for system-wide configuration. Superadmins can read/write these via the admin API.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `key` | `VARCHAR(100)` | **PK** | Setting identifier (e.g. `maintenance_mode`) |
+| `value` | `JSONB` | `NOT NULL DEFAULT '{}'` | Setting value (JSON for flexibility) |
+| `description` | `TEXT` | — | Human-readable description |
+| `updated_by` | `INTEGER` | `FK → users(id)` | Last superadmin who changed it |
+| `updated_at` | `TIMESTAMPTZ` | auto-trigger | When last modified |
+
 ### Database Triggers & Functions
 
 | Object | Purpose |
 |--------|---------|
 | `update_updated_at_column()` | Trigger function that sets `updated_at = CURRENT_TIMESTAMP` on every `UPDATE` |
-| Triggers on 6 tables | `companies`, `users`, `employees`, `customers`, `customer_notes`, `jobs` — all auto-update `updated_at` |
+| Triggers on 7 tables | `organizations`, `companies`, `users`, `employees`, `customers`, `customer_notes`, `jobs` — all auto-update `updated_at` |
+| Trigger on `platform_settings` | Auto-updates `updated_at` when a superadmin changes a setting |
 | `cleanup_expired_auth_tokens()` | Maintenance function that prunes expired rows from `refresh_tokens` and `token_blacklist` |
 
 ### Seed Data
 
-The database is pre-loaded with demo data for immediate testing:
+The database is pre-loaded with demo data by [`scripts/init-db.sql`](scripts/init-db.sql) on first launch. This provides a fully functional environment for immediate testing without needing to create any data manually.
 
-| Record | Details |
-|--------|---------|
-| Company | Demo Services Ltd., 456 Business Park Dublin, D04 AB12 |
-| Owner | `owner@demo.com` / `password123` |
-| Employee | `employee@demo.com` / `password123` (Operations, Field Technician, €35.50/hr) |
-| Customer | John Smith, Smith & Co., 123 Main Street Dublin, D02 XY45 |
-| Job #1 | "Kitchen Renovation Consultation" — scheduled 2 days ahead, 120 min |
-| Job #2 | "Follow-up Call" — pending, high priority, 30 min |
+#### Organizations
+
+| Field | Value |
+|-------|-------|
+| **Name** | Default Organization |
+| **Slug** | `default-org` |
+| **Billing email** | `billing@demoservices.ie` |
+| **Billing plan** | `professional` |
+| **Max users** | 50 |
+| **Max customers** | 500 |
+| **Active** | Yes |
+
+The organization is the top-level grouping. All companies and users in the demo belong to this single organization. Superadmins manage organizations — they can create new ones, suspend them, change billing plans, or adjust user/customer limits.
+
+**What is stored about each organization:**
+- **Identity:** Name and URL-friendly slug (used in routing and lookups)
+- **Billing:** Contact email, subscription plan (free / starter / professional / enterprise)
+- **Resource limits:** Maximum number of users and customers the org is allowed to create
+- **Status:** Active flag, suspension timestamp and reason (for compliance/audit)
+- **Timestamps:** Created and last-updated dates (auto-managed by triggers)
+
+#### Company
+
+| Field | Value |
+|-------|-------|
+| **Name** | Demo Services Ltd. |
+| **Address** | 456 Business Park, Dublin |
+| **Phone** | +353 1 555 0100 |
+| **Email** | info@demoservices.ie |
+| **Eircode** | D04 AB12 |
+| **Organization** | Default Organization |
+| **Active** | Yes |
+
+The company represents the actual business (tenant). It belongs to one organization and all users within the tenant share the same `company_id`.
+
+#### Users
+
+| # | Email | Name | Role | Password | owner_id | company_id | Notes |
+|---|-------|------|------|----------|----------|-----------|-------|
+| 1 | `owner@demo.com` | Demo Owner | `owner` | `password123` | 1 (self) | 2 | Tenant owner — `owner_id` points to own `id` |
+| 2 | `employee@demo.com` | Demo Employee | `employee` | `password123` | 1 | 2 | Regular employee under the owner |
+| 5 | `superadmin@system.local` | System Administrator | `superadmin` | `SuperAdmin123!` | `NULL` | `NULL` | Platform admin — no tenant affiliation |
+
+The superadmin has `NULL` for `owner_id`, `company_id`, and `organization_id` because they operate above the tenant level and can manage all organizations.
+
+#### Employees (Staff Profiles)
+
+| # | User | Position | Department | Hourly Rate | Skills | Hire Date |
+|---|------|----------|------------|-------------|--------|-----------|
+| 1 | Demo Employee | Field Technician | Operations | €35.50 | Electrical, Plumbing, Carpentry | ~6 months ago |
+
+Employee records extend a user with HR-specific data: department, position, hourly rate, skills, notes, and hire date. The `(user_id, owner_id)` unique constraint ensures one employee profile per user per tenant.
+
+#### Customers
+
+| # | Name | Email | Phone | Address | Eircode | Company |
+|---|------|-------|-------|---------|---------| --------|
+| 1 | John Smith | john.smith@example.com | +353 1 987 6543 | 123 Main Street, Dublin | D02 XY45 | Smith & Co. |
+
+All customers are scoped to `owner_id = 1` (the demo owner). Customer data includes name, contact details, address, Irish postal code (Eircode), and an optional company name.
+
+#### Jobs
+
+| # | Title | Status | Priority | Customer | Scheduled | Duration |
+|---|-------|--------|----------|----------|-----------|----------|
+| 1 | Kitchen Renovation Consultation | `scheduled` | `normal` | John Smith | 2 days ahead | 120 min |
+| 2 | Follow-up Call | `pending` | `high` | — | Unscheduled | 30 min |
+
+Job #1 has a `start_time` + `end_time` so it appears on the calendar. Job #2 has no time slot, so it sits in the **Job Queue** sidebar until scheduled.
+
+#### Platform Settings
+
+| Key | Value | Description |
+|-----|-------|-------------|
+| `maintenance_mode` | `false` | When `true`, only superadmins can access the platform |
+| `max_login_attempts` | `5` | Maximum failed login attempts before account lockout |
+| `default_billing_plan` | `"free"` | Default billing plan assigned to new organizations |
+| `platform_version` | `"1.1.0"` | Current platform version string (reference only) |
+
+Platform settings are stored as JSONB values and managed by superadmins through the admin API. They control system-wide behaviour like maintenance windows, security thresholds, and default configuration for new tenants.
+
+#### How Seed Data Relates
+
+```
+Organization: Default Organization (slug: default-org)
+  └── Company: Demo Services Ltd. (id: 2)
+        ├── Owner: owner@demo.com (user 1, owner_id = 1)
+        │     ├── Employee: employee@demo.com (user 2)
+        │     │     └── Employee Profile: Field Technician, €35.50/hr
+        │     ├── Customer: John Smith (Smith & Co.)
+        │     │     └── Job: Kitchen Renovation Consultation (scheduled)
+        │     └── Job: Follow-up Call (pending, in queue)
+        └── Superadmin: superadmin@system.local (user 5)
+              └── No tenant affiliation (owner_id = NULL)
+```
 
 ---
 
@@ -771,6 +1183,7 @@ The **only publicly exposed port**. All other services communicate internally on
 | `/api/v1/users/*`, `/api/v1/employees/*`, `/api/v1/company` | user-bl-service:8004 | 30 req/s |
 | `/api/v1/jobs/*` | job-bl-service:8006 | 30 req/s |
 | `/api/v1/customers/*`, `/api/v1/notes/*` | customer-bl-service:8007 | 30 req/s |
+| `/api/v1/admin/*` | admin-bl-service:8008 | 10 req/s |
 | `/static/*` | frontend:8000 | cached |
 | `/*` (catch-all) | frontend:8000 | 30 req/s |
 
@@ -786,6 +1199,7 @@ The **only publicly exposed port**. All other services communicate internally on
 | `/api/v1/auth/logout` | POST | Revoke one session (blacklist access token, revoke refresh token) |
 | `/api/v1/auth/revoke-all` | POST | Revoke all sessions for a user |
 | `/api/v1/auth/me` | GET | Return current user context from token |
+| `/api/v1/auth/impersonate` | POST | Create a shadow token for user impersonation (superadmin only) |
 | `/api/v1/health` | GET | Health check |
 
 ---
@@ -844,6 +1258,27 @@ The **only publicly exposed port**. All other services communicate internally on
 
 ---
 
+### Admin BL Service (Port 8008)
+
+Platform administration — **superadmin role only**. Every endpoint verifies the caller has the `superadmin` role before processing. All state-changing operations are logged to the audit trail.
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/v1/admin/organizations` | GET | List all organizations on the platform |
+| `/api/v1/admin/organizations` | POST | Create a new organization |
+| `/api/v1/admin/organizations/{id}` | GET | Get organization details |
+| `/api/v1/admin/organizations/{id}` | PUT | Update organization |
+| `/api/v1/admin/organizations/{id}/suspend` | POST | Suspend organization (with reason) |
+| `/api/v1/admin/organizations/{id}/unsuspend` | POST | Reactivate a suspended organization |
+| `/api/v1/admin/audit-logs` | GET | Query audit trail (filterable by action, actor) |
+| `/api/v1/admin/settings` | GET | List all platform settings |
+| `/api/v1/admin/settings/{key}` | GET | Get a specific setting value |
+| `/api/v1/admin/settings/{key}` | PUT | Update a platform setting |
+| `/api/v1/admin/users` | GET | List users across all tenants |
+| `/api/v1/admin/users/{id}` | GET | Get user details (cross-tenant) |
+
+---
+
 ### DB Access Services (Internal Only)
 
 These three services handle all direct database operations. They have **no authentication** and are **blocked by NGINX** from external access. Only BL services can reach them via the Docker network.
@@ -866,6 +1301,7 @@ Redis 7 provides sub-millisecond caching across the platform. Each service uses 
 | DB 1 | User BL | User and employee query results | `user:bl:user:*`, `user:bl:users:*`, `user:bl:employees:*` |
 | DB 2 | Job BL | Jobs, calendar views, job queue | `job:bl:job:*`, `job:bl:jobs:*`, `job:bl:calendar:*`, `job:bl:queue:*` |
 | DB 3 | Customer BL | Customers and notes | `cust:bl:customer:*`, `cust:bl:customers:*`, `cust:bl:notes:*` |
+| DB 4 | Admin BL | Organization and settings cache | `admin:bl:org:*`, `admin:bl:settings:*` |
 
 ### Cache Behaviour
 
@@ -919,6 +1355,7 @@ Authentication is handled entirely in the browser — no server-side sessions:
 | `/calendar` | Main page — month-view calendar with job cards |
 | `/employees` | Employee list with details |
 | `/customers` | Customer list with search, detail panels, and modals |
+| `/admin` | Admin portal — organizations, audit logs, settings, user impersonation (superadmin only) |
 
 ### HTMX Partials
 
@@ -963,6 +1400,7 @@ docker-compose up -d --build
 
 | Role | Email | Password |
 |------|-------|----------|
+| Superadmin | `superadmin@system.local` | `SuperAdmin123!` |
 | Owner | `owner@demo.com` | `password123` |
 | Employee | `employee@demo.com` | `password123` |
 
@@ -1007,9 +1445,7 @@ uvicorn app.main:app --port 8005 --reload
 
 ## Running Tests
 
-The platform includes **260+ automated unit tests** across 8 services, plus **integration tests** that validate the full stack. Tests are per-service following microservices best practices — each service owns its tests, runs them independently, and has its own test dependencies.
-
-### Quick Start
+The platform includes **417 automated tests** across 9 services. Tests are per-service following microservices best practices.
 
 ```bash
 # Run all unit tests via Docker (per-service)
@@ -1031,15 +1467,16 @@ docker-compose exec -T frontend pytest app/tests/ -v
 
 | Service | Tests | What's Tested |
 |---------|:-----:|---------------|
-| Auth Service | 40 | Login, JWT creation, token refresh, blacklisting, session revocation |
-| User DB Access | 33 | User CRUD, employee profiles, password hashing, pagination, deactivation |
-| Job DB Access | 31 | Job CRUD, calendar views, queue ordering, status history, date range queries |
-| Customer DB Access | 30 | Customer CRUD, search, notes, soft-delete, reactivation |
-| Job BL | 22 | Tenant isolation, scheduling conflicts, data enrichment, role enforcement |
-| Frontend | 78 | Page rendering, HTMX partials, auth flow, UI elements, API proxy |
-| User BL | 14 | Tenant scoping, role-based access, employee invitations |
-| Customer BL | 12 | Tenant isolation, field translation, notes enrichment |
-| **Total** | **260** | |
+| Auth Service | 69 | Login, JWT creation, token refresh, blacklisting, session revocation, impersonation, cleanup endpoint, security |
+| User DB Access | 73 | User CRUD, employee profiles, company CRUD, organizations, audit logs, platform settings, internal auth, 404 paths |
+| Job DB Access | 44 | Job CRUD, calendar views, queue ordering, status history, include_history param, multi-tenant isolation, 404 paths |
+| Customer DB Access | 41 | Customer CRUD, search, notes CRUD, soft-delete, reactivation, include_notes param, pagination |
+| Job BL | 30 | Tenant isolation, scheduling conflicts, calendar endpoint, assign endpoint, data enrichment, role enforcement |
+| Frontend | 95 | Page rendering, HTMX partials, auth pages (login/logout), admin portal, API proxy, calendar navigation |
+| User BL | 17 | Tenant scoping, role-based access, employee invitations, company management |
+| Customer BL | 17 | Tenant isolation, field translation, notes enrichment, note update/delete endpoints, cross-tenant protection |
+| Admin BL | 31 | Organization CRUD, user endpoints, security access control, platform settings, audit logging |
+| **Total** | **417** | |
 
 ### Unit Testing Methodology
 
@@ -1402,13 +1839,7 @@ trivy fs --severity HIGH,CRITICAL ./services/
 | | NGINX 1.25 | Reverse proxy, rate limiting, security |
 | | PostgreSQL 15 | Relational database (9 tables, triggers) |
 | | Redis 7 | Caching + token blacklist (128 MB, LRU) |
-| **Testing** | pytest | Unit + integration testing framework (260+ tests) |
-| | httpx | HTTP client for integration tests against live stack |
-| | pytest-cov | Cobertura coverage reports for SonarQube |
-| **CI/CD & Security** | GitLab CI/CD | 7-stage automated pipeline |
-| | Trivy | Container image + code/dependency CVE scanning |
-| | SonarQube 10 CE | Static analysis, code quality gates, coverage tracking |
-| | sonar-scanner-cli | CLI tool to submit code to SonarQube |
+| | pytest | Testing framework (417 tests) |
 
 ---
 
@@ -1427,6 +1858,26 @@ trivy fs --severity HIGH,CRITICAL ./services/
 | 8005 | Auth Service | Docker network only |
 | 8006 | Job BL Service | Docker network only |
 | 8007 | Customer BL Service | Docker network only |
+
+---
+
+## Recent Updates
+
+**February 15, 2026** — Comprehensive test audit and improvements:
+- **Test coverage increased from 309 to 417 tests** (+108 tests, 35% increase)
+- Fixed critical auth bug: `require_role` hierarchy bypass that blocked superadmin from cleanup endpoint
+- Added 40 new tests to user-db-access covering previously untested company, organization, audit log, and platform settings endpoints
+- Added 16 new tests to job-db-access covering 404 paths, include_history, multi-tenant isolation, and calendar overlap detection
+- Added 14 new tests to customer-db-access covering note CRUD endpoints and pagination
+- Added 17 new tests to frontend covering login/logout pages, admin portal rendering, and calendar year-boundary navigation
+- Added comprehensive error path testing (404s, 503s) across all BL services
+- All 417 tests passing with zero failures
+
+**February 13, 2026** — Admin portal enhancements:
+- Audit log UI improvements: replaced truncated table with searchable, filterable, expandable card layout
+- Added Alpine.js Collapse plugin for smooth expand/collapse animations
+- Search bar filters across email, action, resource type, and details
+- Dynamic filter dropdowns for actions and resources
 
 ---
 

@@ -8,7 +8,8 @@ Sync functions (hashing, JWT creation) tested synchronously.
 Async functions (DB persistence, revocation) tested with async fixtures.
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock
 
 import pytest
 from httpx import AsyncClient
@@ -92,7 +93,10 @@ class TestAccessToken:
             user_id=1, email="a@b.com", role="owner", owner_id=1,
             expires_delta=delta,
         )
-        expected = datetime.utcnow() + delta
+        expected = datetime.now(timezone.utc) + delta
+        # Handle comparison between aware and naive datetimes
+        if expires.tzinfo is None:
+            expected = expected.replace(tzinfo=None)
         assert abs((expires - expected).total_seconds()) < 5
 
 
@@ -169,7 +173,7 @@ class TestRefreshTokenStorage:
             raw_token=raw,
             expires_days=0,
         )
-        row.expires_at = datetime.utcnow() - timedelta(seconds=10)
+        row.expires_at = datetime.now(timezone.utc) - timedelta(seconds=10)
         await db_session.commit()
 
         assert await verify_refresh_token(db_session, raw) is None
@@ -236,7 +240,7 @@ class TestBlacklist:
             db=db_session,
             jti=jti,
             user_id=1,
-            expires_at=datetime.utcnow() + timedelta(hours=1),
+            expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
         )
         assert await is_token_blacklisted(jti, db_session) is True
 
@@ -262,14 +266,14 @@ class TestCleanup:
             owner_id=sample_user["owner_id"],
             raw_token=raw,
         )
-        row.expires_at = datetime.utcnow() - timedelta(days=1)
+        row.expires_at = datetime.now(timezone.utc) - timedelta(days=1)
         await db_session.commit()
 
         await blacklist_access_token(
             db=db_session,
             jti="old-jti",
             user_id=sample_user["id"],
-            expires_at=datetime.utcnow() - timedelta(days=1),
+            expires_at=datetime.now(timezone.utc) - timedelta(days=1),
         )
 
         result = await cleanup_expired_tokens(db_session)
@@ -512,5 +516,652 @@ class TestLoginSecurityMeasures:
         response = await client.post(
             "/api/v1/auth/login",
             json={"email": "", "password": "anything123"},
+        )
+        assert response.status_code == 422
+
+    async def test_login_happy_path_returns_tokens(
+        self, client: AsyncClient
+    ) -> None:
+        """Successful login must return access + refresh tokens with correct claims."""
+        response = await client.post(
+            "/api/v1/auth/login",
+            json={"email": "owner@demo.com", "password": "password123"},
+        )
+        assert response.status_code == 200
+        data = response.json()
+
+        # Must contain both token types
+        assert "access_token" in data
+        assert "refresh_token" in data
+        assert data["token_type"] == "bearer"
+        assert data["expires_in"] > 0
+
+        # Must echo back user context
+        assert data["user_id"] == 1
+        assert data["role"] == "owner"
+        assert data["owner_id"] == 1
+
+        # Access token must be a valid, decodable JWT
+        from jose import jwt as jose_jwt
+        from common.config import settings
+
+        payload = jose_jwt.decode(
+            data["access_token"],
+            settings.secret_key,
+            algorithms=[settings.algorithm],
+        )
+        assert payload["sub"] == "1"
+        assert payload["email"] == "owner@demo.com"
+        assert payload["role"] == "owner"
+        assert payload["owner_id"] == 1
+        assert payload["token_type"] == "access"
+
+    async def test_login_with_invalid_credentials_returns_401(
+        self, client: AsyncClient, _mock_httpx_client,
+    ) -> None:
+        """Failed authentication must return 401."""
+        from unittest.mock import MagicMock
+        import httpx
+
+        # Override the autouse mock to return authenticated=False
+        mock_response = MagicMock(spec=httpx.Response)
+        mock_response.status_code = 200
+        mock_response.json.return_value = {"authenticated": False}
+
+        import app.api.routes as routes_mod
+        original_client = routes_mod._http_client
+        mock_client = MagicMock()
+        mock_client.post = AsyncMock(return_value=mock_response)
+        routes_mod._http_client = mock_client
+
+        try:
+            response = await client.post(
+                "/api/v1/auth/login",
+                json={"email": "wrong@demo.com", "password": "badpassword"},
+            )
+            assert response.status_code == 401
+            assert "Invalid" in response.json()["detail"]
+        finally:
+            routes_mod._http_client = original_client
+
+
+# ==============================================================================
+# Cleanup Endpoint Tests
+# ==============================================================================
+
+
+class TestCleanupEndpoint:
+    """Test suite for POST /api/v1/auth/cleanup endpoint."""
+
+    @pytest.mark.asyncio
+    async def test_owner_can_trigger_cleanup(
+        self, client: AsyncClient, access_token_for_owner: tuple
+    ) -> None:
+        """
+        Test that an owner can trigger token cleanup.
+
+        Verifies:
+        - Cleanup endpoint returns 200.
+        - Response contains refresh_tokens_deleted and blacklist_entries_deleted.
+        """
+        token, _, _ = access_token_for_owner
+        response = await client.post(
+            "/api/v1/auth/cleanup",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert "refresh_tokens_deleted" in data
+        assert "blacklist_entries_deleted" in data
+
+    @pytest.mark.asyncio
+    async def test_superadmin_can_trigger_cleanup(
+        self, client: AsyncClient, access_token_for_superadmin: tuple
+    ) -> None:
+        """
+        Test that a superadmin can trigger token cleanup via role hierarchy.
+
+        Verifies:
+        - Superadmin (role level 100) passes require_role("owner", "admin") check.
+        - Returns 200 with cleanup counts.
+        """
+        token, _, _ = access_token_for_superadmin
+        response = await client.post(
+            "/api/v1/auth/cleanup",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert "refresh_tokens_deleted" in data
+
+    @pytest.mark.asyncio
+    async def test_employee_cannot_trigger_cleanup(
+        self, client: AsyncClient, access_token_for_employee: tuple
+    ) -> None:
+        """
+        Test that an employee is forbidden from triggering cleanup.
+
+        Verifies:
+        - Employee role (level 20) is below owner (level 80).
+        - Returns 403.
+        """
+        token, _, _ = access_token_for_employee
+        response = await client.post(
+            "/api/v1/auth/cleanup",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 403
+
+    @pytest.mark.asyncio
+    async def test_viewer_cannot_trigger_cleanup(self, client: AsyncClient) -> None:
+        """
+        Test that a viewer role is forbidden from triggering cleanup.
+        """
+        token, _, _ = create_access_token(
+            user_id=99, email="viewer@demo.com", role="viewer",
+            owner_id=1, company_id=1, organization_id=None,
+        )
+        response = await client.post(
+            "/api/v1/auth/cleanup",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 403
+
+    @pytest.mark.asyncio
+    async def test_cleanup_without_auth_returns_401(self, client: AsyncClient) -> None:
+        """Test that cleanup requires authentication."""
+        response = await client.post("/api/v1/auth/cleanup")
+        assert response.status_code == 401
+
+
+# ==============================================================================
+# Login Edge Cases
+# ==============================================================================
+
+
+class TestLoginEdgeCases:
+    """Test edge cases for the login endpoint."""
+
+    @pytest.mark.asyncio
+    async def test_login_with_missing_password_returns_422(
+        self, client: AsyncClient
+    ) -> None:
+        """Test that missing password field returns 422 validation error."""
+        response = await client.post(
+            "/api/v1/auth/login",
+            json={"email": "test@demo.com"},
+        )
+        assert response.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_login_service_unavailable_returns_503(
+        self, client: AsyncClient
+    ) -> None:
+        """
+        Test that login returns 503 when user-db-access service is down.
+        """
+        import httpx as _httpx
+        from unittest.mock import AsyncMock
+        from app.api import routes as routes_mod
+
+        mock_client = AsyncMock()
+        mock_client.post.side_effect = _httpx.ConnectError("Connection refused")
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            response = await client.post(
+                "/api/v1/auth/login",
+                json={"email": "test@demo.com", "password": "password123"},
+            )
+            assert response.status_code == 503
+        finally:
+            routes_mod._http_client = original
+
+
+# ==============================================================================
+# Impersonation Edge Cases
+# ==============================================================================
+
+
+class TestImpersonationEdgeCases:
+    """Test impersonation edge cases."""
+
+    @pytest.mark.asyncio
+    async def test_impersonate_nonexistent_user_returns_404(
+        self,
+        client: AsyncClient,
+        access_token_for_superadmin: tuple,
+    ) -> None:
+        """Test impersonation of a user that doesn't exist returns 404."""
+        from unittest.mock import AsyncMock
+        from app.api import routes as routes_mod
+
+        mock_resp = AsyncMock()
+        mock_resp.status_code = 404
+        mock_resp.json.return_value = {"detail": "User not found"}
+
+        mock_client = AsyncMock()
+        mock_client.get.return_value = mock_resp
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            token, _, _ = access_token_for_superadmin
+            response = await client.post(
+                "/api/v1/auth/impersonate",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"target_user_id": 99999, "reason": "testing"},
+            )
+            assert response.status_code == 404
+        finally:
+            routes_mod._http_client = original
+
+    @pytest.mark.asyncio
+    async def test_impersonate_service_unavailable_returns_503(
+        self,
+        client: AsyncClient,
+        access_token_for_superadmin: tuple,
+    ) -> None:
+        """Test impersonation returns 503 when user service is down."""
+        import httpx as _httpx
+        from unittest.mock import AsyncMock
+        from app.api import routes as routes_mod
+
+        mock_client = AsyncMock()
+        mock_client.get.side_effect = _httpx.ConnectError("Connection refused")
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            token, _, _ = access_token_for_superadmin
+            response = await client.post(
+                "/api/v1/auth/impersonate",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"target_user_id": 5, "reason": "testing"},
+            )
+            assert response.status_code == 503
+        finally:
+            routes_mod._http_client = original
+
+
+# ==============================================================================
+# Revoke-All Edge Cases
+# ==============================================================================
+
+
+class TestRevokeAllEdgeCases:
+    """Test revoke-all edge cases."""
+
+    @pytest.mark.asyncio
+    async def test_employee_can_revoke_own_sessions(
+        self, client: AsyncClient, access_token_for_employee: tuple
+    ) -> None:
+        """Test that an employee can revoke their own sessions."""
+        token, _, _ = access_token_for_employee
+        response = await client.post(
+            "/api/v1/auth/revoke-all",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"user_id": 2},
+        )
+        assert response.status_code == 200
+
+    @pytest.mark.asyncio
+    async def test_revoke_all_without_auth_returns_401(
+        self, client: AsyncClient
+    ) -> None:
+        """Test that revoke-all requires authentication."""
+        response = await client.post(
+            "/api/v1/auth/revoke-all",
+            json={"user_id": 1},
+        )
+        assert response.status_code == 401
+
+
+# ==============================================================================
+# Password Change Tests
+# ==============================================================================
+
+
+class TestPasswordChangeEndpoint:
+    """Test password change functionality."""
+
+    @pytest.mark.asyncio
+    async def test_change_password_success(
+        self, client: AsyncClient, access_token_for_employee: tuple
+    ) -> None:
+        """Test successful password change."""
+        import httpx as _httpx
+        from unittest.mock import AsyncMock, Mock
+        from app.api import routes as routes_mod
+
+        # Mock the HTTP calls to user-db-access-service
+        mock_client = AsyncMock()
+        
+        # Mock authentication verification (current password correct)
+        auth_response = Mock()
+        auth_response.status_code = 200
+        auth_response.json = Mock(return_value={"authenticated": True, "user_id": 2})
+        
+        # Mock password update
+        update_response = Mock()
+        update_response.status_code = 200
+        update_response.json = Mock(return_value={"id": 2, "email": "employee@demo.com"})
+        
+        mock_client.post.return_value = auth_response
+        mock_client.put.return_value = update_response
+        
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            token, _, _ = access_token_for_employee
+            response = await client.post(
+                "/api/v1/auth/change-password",
+                headers={"Authorization": f"Bearer {token}"},
+                json={
+                    "current_password": "password123",
+                    "new_password": "newpassword456",
+                },
+            )
+            assert response.status_code == 200
+            data = response.json()
+            assert data["message"] == "Password changed successfully"
+        finally:
+            routes_mod._http_client = original
+
+    @pytest.mark.asyncio
+    async def test_change_password_incorrect_current_password(
+        self, client: AsyncClient, access_token_for_employee: tuple
+    ) -> None:
+        """Test password change with incorrect current password returns 401."""
+        import httpx as _httpx
+        from unittest.mock import AsyncMock, Mock
+        from app.api import routes as routes_mod
+
+        mock_client = AsyncMock()
+        
+        # Mock authentication verification (current password incorrect)
+        auth_response = Mock()
+        auth_response.status_code = 200
+        auth_response.json = Mock(return_value={"authenticated": False})
+        mock_client.post.return_value = auth_response
+        
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            token, _, _ = access_token_for_employee
+            response = await client.post(
+                "/api/v1/auth/change-password",
+                headers={"Authorization": f"Bearer {token}"},
+                json={
+                    "current_password": "wrongpassword",
+                    "new_password": "newpassword456",
+                },
+            )
+            assert response.status_code == 401
+            data = response.json()
+            assert "incorrect" in data["detail"].lower()
+        finally:
+            routes_mod._http_client = original
+
+    @pytest.mark.asyncio
+    async def test_change_password_without_auth_returns_401(
+        self, client: AsyncClient
+    ) -> None:
+        """Test that password change requires authentication."""
+        response = await client.post(
+            "/api/v1/auth/change-password",
+            json={
+                "current_password": "password123",
+                "new_password": "newpassword456",
+            },
+        )
+        assert response.status_code == 401
+
+    @pytest.mark.asyncio
+    async def test_change_password_service_unavailable_returns_503(
+        self, client: AsyncClient, access_token_for_employee: tuple
+    ) -> None:
+        """Test password change returns 503 when user service is down."""
+        import httpx as _httpx
+        from unittest.mock import AsyncMock
+        from app.api import routes as routes_mod
+
+        mock_client = AsyncMock()
+        mock_client.post.side_effect = _httpx.ConnectError("Connection refused")
+        
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            token, _, _ = access_token_for_employee
+            response = await client.post(
+                "/api/v1/auth/change-password",
+                headers={"Authorization": f"Bearer {token}"},
+                json={
+                    "current_password": "password123",
+                    "new_password": "newpassword456",
+                },
+            )
+            assert response.status_code == 503
+        finally:
+            routes_mod._http_client = original
+
+    @pytest.mark.asyncio
+    async def test_change_password_short_password_returns_422(
+        self, client: AsyncClient, access_token_for_employee: tuple
+    ) -> None:
+        """Test password change with too short password returns 422."""
+        token, _, _ = access_token_for_employee
+        response = await client.post(
+            "/api/v1/auth/change-password",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "current_password": "password123",
+                "new_password": "short",  # Less than 8 characters
+            },
+        )
+        assert response.status_code == 422
+
+
+# ==============================================================================
+# Password Reset Tests (Admin)
+# ==============================================================================
+
+
+class TestPasswordResetEndpoint:
+    """Test password reset functionality for admins."""
+
+    @pytest.mark.asyncio
+    async def test_owner_can_reset_employee_password(
+        self, client: AsyncClient, access_token_for_owner: tuple
+    ) -> None:
+        """Test owner can reset password for employee in their organization."""
+        import httpx as _httpx
+        from unittest.mock import AsyncMock, Mock
+        from app.api import routes as routes_mod
+
+        mock_client = AsyncMock()
+        
+        # Mock getting target user (employee in same org)
+        user_response = Mock()
+        user_response.status_code = 200
+        user_response.json = Mock(return_value={"id": 2, "owner_id": 1, "email": "employee@demo.com"})
+        
+        # Mock password update
+        update_response = Mock()
+        update_response.status_code = 200
+        update_response.json = Mock(return_value={"id": 2})
+        
+        mock_client.get.return_value = user_response
+        mock_client.put.return_value = update_response
+        
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            token, _, _ = access_token_for_owner
+            response = await client.post(
+                "/api/v1/auth/reset-password",
+                headers={"Authorization": f"Bearer {token}"},
+                json={
+                    "user_id": 2,
+                    "new_password": "newpassword456",
+                },
+            )
+            assert response.status_code == 200
+            data = response.json()
+            assert data["message"] == "Password reset successfully"
+        finally:
+            routes_mod._http_client = original
+
+    @pytest.mark.asyncio
+    async def test_owner_cannot_reset_password_in_other_org(
+        self, client: AsyncClient, access_token_for_owner: tuple
+    ) -> None:
+        """Test owner cannot reset password for user in different organization."""
+        import httpx as _httpx
+        from unittest.mock import AsyncMock, Mock
+        from app.api import routes as routes_mod
+
+        mock_client = AsyncMock()
+        
+        # Mock getting target user (different org)
+        user_response = Mock()
+        user_response.status_code = 200
+        user_response.json = Mock(return_value={"id": 5, "owner_id": 99, "email": "other@org.com"})
+        
+        mock_client.get.return_value = user_response
+        
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            token, _, _ = access_token_for_owner
+            response = await client.post(
+                "/api/v1/auth/reset-password",
+                headers={"Authorization": f"Bearer {token}"},
+                json={
+                    "user_id": 5,
+                    "new_password": "newpassword456",
+                },
+            )
+            assert response.status_code == 403
+            data = response.json()
+            assert "different organization" in data["detail"].lower()
+        finally:
+            routes_mod._http_client = original
+
+    @pytest.mark.asyncio
+    async def test_superadmin_can_reset_any_password(
+        self, client: AsyncClient, access_token_for_superadmin: tuple
+    ) -> None:
+        """Test superadmin can reset password for any user."""
+        import httpx as _httpx
+        from unittest.mock import AsyncMock, Mock
+        from app.api import routes as routes_mod
+
+        mock_client = AsyncMock()
+        
+        # Mock getting target user (any org)
+        user_response = Mock()
+        user_response.status_code = 200
+        user_response.json = Mock(return_value={"id": 5, "owner_id": 99, "email": "anyuser@anyorg.com"})
+        
+        # Mock password update
+        update_response = Mock()
+        update_response.status_code = 200
+        update_response.json = Mock(return_value={"id": 5})
+        
+        mock_client.get.return_value = user_response
+        mock_client.put.return_value = update_response
+        
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            token, _, _ = access_token_for_superadmin
+            response = await client.post(
+                "/api/v1/auth/reset-password",
+                headers={"Authorization": f"Bearer {token}"},
+                json={
+                    "user_id": 5,
+                    "new_password": "newpassword456",
+                },
+            )
+            assert response.status_code == 200
+            data = response.json()
+            assert data["message"] == "Password reset successfully"
+        finally:
+            routes_mod._http_client = original
+
+    @pytest.mark.asyncio
+    async def test_employee_cannot_reset_password(
+        self, client: AsyncClient, access_token_for_employee: tuple
+    ) -> None:
+        """Test employee cannot reset passwords (requires admin role)."""
+        token, _, _ = access_token_for_employee
+        response = await client.post(
+            "/api/v1/auth/reset-password",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "user_id": 1,
+                "new_password": "newpassword456",
+            },
+        )
+        assert response.status_code == 403
+
+    @pytest.mark.asyncio
+    async def test_reset_password_user_not_found(
+        self, client: AsyncClient, access_token_for_owner: tuple
+    ) -> None:
+        """Test password reset returns 404 for nonexistent user."""
+        import httpx as _httpx
+        from unittest.mock import AsyncMock, Mock
+        from app.api import routes as routes_mod
+
+        mock_client = AsyncMock()
+        
+        # Mock user not found
+        user_response = Mock()
+        user_response.status_code = 404
+        mock_client.get.return_value = user_response
+        
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            token, _, _ = access_token_for_owner
+            response = await client.post(
+                "/api/v1/auth/reset-password",
+                headers={"Authorization": f"Bearer {token}"},
+                json={
+                    "user_id": 99999,
+                    "new_password": "newpassword456",
+                },
+            )
+            assert response.status_code == 404
+        finally:
+            routes_mod._http_client = original
+
+    @pytest.mark.asyncio
+    async def test_reset_password_without_auth_returns_401(
+        self, client: AsyncClient
+    ) -> None:
+        """Test that password reset requires authentication."""
+        response = await client.post(
+            "/api/v1/auth/reset-password",
+            json={
+                "user_id": 2,
+                "new_password": "newpassword456",
+            },
+        )
+        assert response.status_code == 401
+
+    @pytest.mark.asyncio
+    async def test_reset_password_short_password_returns_422(
+        self, client: AsyncClient, access_token_for_owner: tuple
+    ) -> None:
+        """Test password reset with too short password returns 422."""
+        token, _, _ = access_token_for_owner
+        response = await client.post(
+            "/api/v1/auth/reset-password",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "user_id": 2,
+                "new_password": "short",  # Less than 8 characters
+            },
         )
         assert response.status_code == 422

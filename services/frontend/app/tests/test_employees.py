@@ -148,13 +148,13 @@ class TestEmployeesJavaScript:
         """
         Test that the JavaScript code is properly commented.
         
-        Verifies inline comments explaining functionality are present.
+        Verifies JSDoc block comments explaining functionality are present.
         """
         response = client.get("/employees")
         assert response.status_code == 200
         
-        # Check for comment patterns (multi-line comments)
-        assert "/**" in response.text or "/*" in response.text or "//" in response.text
+        # Check for JSDoc block comments (not just // which matches URLs)
+        assert "/**" in response.text
 
 
 class TestEmployeesUIElements:
@@ -199,24 +199,23 @@ class TestEmployeesAuthentication:
         Test that the JavaScript properly handles 401 Unauthorized responses.
         
         Verifies:
-        - 401 status code is checked
+        - 401 status code is checked in the fetch response handler
         - Appropriate error message is shown
-        - User is informed about authentication issues
         """
         response = client.get("/employees")
         assert response.status_code == 200
         
-        # Check for 401 handling in JavaScript
-        assert "401" in response.text or "Unauthorized" in response.text or "authentication" in response.text
+        # Check for actual 401 handling code — status check in JS
+        assert "resp.status === 401" in response.text or "status === 401" in response.text
     
     def test_employees_page_handles_403_forbidden(self, client: TestClient) -> None:
         """
         Test that the JavaScript properly handles 403 Forbidden responses.
         
-        Verifies permission errors are handled gracefully.
+        Verifies permission errors are handled in the fetch response handler.
         """
         response = client.get("/employees")
         assert response.status_code == 200
         
-        # Check for 403 handling
-        assert "403" in response.text or "permission" in response.text
+        # Check for actual 403 handling code — status check in JS
+        assert "resp.status === 403" in response.text or "status === 403" in response.text
