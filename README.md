@@ -20,9 +20,12 @@ Business owners sign up, create their company workspace, invite employees, manag
 - [Frontend & UI](#frontend--ui)
 - [Getting Started](#getting-started)
 - [Running Tests](#running-tests)
+- [Integration Tests](#integration-tests)
+- [CI/CD Pipeline](#cicd-pipeline)
+- [SonarQube Code Quality](#sonarqube-code-quality)
+- [Security Scanning (Trivy)](#security-scanning-trivy)
 - [Project Structure](#project-structure)
 - [Environment Variables](#environment-variables)
-- [CI/CD & Deployment Pipeline (Planned)](#cicd--deployment-pipeline-planned)
 - [Technologies Used](#technologies-used)
 
 ---
@@ -1004,10 +1007,12 @@ uvicorn app.main:app --port 8005 --reload
 
 ## Running Tests
 
-The platform includes **260 automated tests** across 8 services. Tests are per-service following microservices best practices.
+The platform includes **260+ automated unit tests** across 8 services, plus **integration tests** that validate the full stack. Tests are per-service following microservices best practices — each service owns its tests, runs them independently, and has its own test dependencies.
+
+### Quick Start
 
 ```bash
-# Run all tests via Docker
+# Run all unit tests via Docker (per-service)
 docker-compose exec -T auth-service pytest app/tests/ -v
 docker-compose exec -T user-db-access-service pytest tests/ -v
 docker-compose exec -T customer-db-access-service pytest tests/ -v
@@ -1016,9 +1021,13 @@ docker-compose exec -T user-bl-service pytest app/tests/ -v
 docker-compose exec -T job-bl-service pytest app/tests/ -v
 docker-compose exec -T customer-bl-service pytest app/tests/ -v
 docker-compose exec -T frontend pytest app/tests/ -v
+
+# Run all unit tests with the helper scripts
+./scripts/test-all.sh              # Linux/macOS
+.\scripts\run-all-tests.ps1        # Windows PowerShell
 ```
 
-### Test Breakdown
+### Unit Test Breakdown
 
 | Service | Tests | What's Tested |
 |---------|:-----:|---------------|
@@ -1032,13 +1041,83 @@ docker-compose exec -T frontend pytest app/tests/ -v
 | Customer BL | 12 | Tenant isolation, field translation, notes enrichment |
 | **Total** | **260** | |
 
-### Testing Methodology
+### Unit Testing Methodology
 
 | Layer | Approach | Why |
 |-------|----------|-----|
-| **DB Access** | In-memory SQLite database | Fast (no Docker needed), tests real CRUD logic |
-| **Business Logic** | Mock downstream services | Tests rules and permissions in isolation |
-| **Frontend** | Test client rendering | Verifies pages, partials, and UI elements render correctly |
+| **DB Access** | In-memory SQLite database | Fast (no Docker needed), tests real CRUD logic with a SQLite stand-in for Postgres |
+| **Business Logic** | Mock downstream services | Tests rules and permissions in isolation without network calls |
+| **Frontend** | Test client rendering | Verifies pages, partials, and UI elements render correctly using FastAPI's TestClient |
+
+---
+
+## Integration Tests
+
+> **Added in iteration-testing branch — February 2026**
+
+Integration tests validate **real service-to-service communication** with no mocks. They spin up the full Docker Compose stack (all 11 services, PostgreSQL, Redis) and run HTTP requests against live endpoints through NGINX.
+
+### Why Both Pairwise and E2E Tests?
+
+The integration test suite uses **two complementary strategies**:
+
+| Strategy | What It Tests | Why It Matters |
+|----------|-------------|----------------|
+| **Pairwise tests** | Individual service pairs (e.g., job-bl ↔ job-db-access) | Isolates failures to a specific domain. If `test_job_flow` fails, you know the issue is in the job services — not auth or customers. Faster to debug. |
+| **E2E smoke tests** | The critical business path through ALL layers | Catches cross-cutting issues that pairwise tests miss: NGINX routing misconfigurations, auth token propagation failures, field name translation bugs between BL and DB layers. |
+
+> **The rationale:** Unit tests catch logic bugs in isolation. Pairwise integration tests catch communication bugs between specific service pairs. E2E tests catch system-level bugs that only appear when all 11 services talk to each other simultaneously. No single test type is sufficient alone — each layer catches problems the others miss.
+
+### Integration Test Files
+
+```
+tests/integration/
+├── conftest.py              # Shared fixtures: HTTP client, auth tokens, health check
+├── test_auth_flow.py        # Pairwise: auth-service ↔ user-db-access
+├── test_user_flow.py        # Pairwise: user-bl ↔ user-db-access
+├── test_customer_flow.py    # Pairwise: customer-bl ↔ customer-db-access
+├── test_job_flow.py         # Pairwise: job-bl ↔ job-db-access
+├── test_e2e_smoke.py        # Full E2E: NGINX → BL → DB-access → Postgres
+└── requirements.txt         # httpx, pytest, pytest-ordering
+```
+
+### What's Covered
+
+| Test File | Tests | What's Validated |
+|-----------|:-----:|-----------------|
+| `test_auth_flow.py` | 10 | Login (valid/invalid), token verify, /auth/me, refresh, logout + blacklist |
+| `test_user_flow.py` | 5 | List users (tenant-scoped), get user by ID, list employees, auth required |
+| `test_customer_flow.py` | 6 | Customer CRUD (create, update, delete), customer notes, auth required |
+| `test_job_flow.py` | 8 | Job CRUD, calendar endpoint, queue endpoint, status update, auth required |
+| `test_e2e_smoke.py` | 8 | Health checks, NGINX routing to all services, internal routes blocked, full business workflow (create customer → create job → update status → verify calendar) |
+
+### Running Integration Tests Locally
+
+```bash
+# 1. Start the full stack
+docker compose up -d --build
+
+# 2. Wait for all services to be healthy
+docker compose ps  # All should show "healthy"
+
+# 3. Run integration tests (from inside the network)
+docker compose -f docker-compose.yml -f docker-compose.ci.yml run --rm integration-runner
+
+# Or run directly from your machine (if you have Python + httpx installed):
+INTEGRATION_BASE_URL=http://localhost pytest tests/integration/ -v
+```
+
+### How Integration Tests Work in CI
+
+In the GitLab CI pipeline, integration tests run as **Stage 6** (on `main` branch only):
+
+1. Docker-in-Docker builds the full stack from source
+2. `docker compose up -d` starts all 11 services + Postgres + Redis
+3. The pipeline waits for all health checks to pass (up to 120s)
+4. An `integration-runner` container joins the Docker network
+5. The runner executes `pytest tests/integration/ -v` against `http://nginx-gateway`
+6. Service logs are captured as artifacts for debugging failures
+7. All containers are torn down after tests complete
 
 ---
 
@@ -1046,14 +1125,34 @@ docker-compose exec -T frontend pytest app/tests/ -v
 
 ```
 yr4-projectdevelopmentrepo/
-├── docker-compose.yml              # Orchestrates all 11 services
+├── .gitlab-ci.yml                  # 7-stage CI/CD pipeline definition
+├── .gitignore                      # Git ignore rules
+├── .trivy.yaml                     # Trivy scanner configuration
+├── docker-compose.yml              # Orchestrates all 11 application services
+├── docker-compose.ci.yml           # CI override (no host ports, deterministic env)
+├── docker-compose.sonarqube.yml    # SonarQube server (dev tooling, separate stack)
+├── sonar-project.properties        # SonarQube scanner settings
 ├── .env.example                    # Environment variable template
 ├── README.md                       # This file
 ├── AGENTS.md                       # AI coding agent guidelines
+│
 ├── scripts/
-│   └── init-db.sql                 # DB schema, triggers, seed data
+│   ├── init-db.sql                 # DB schema, triggers, seed data
+│   ├── test-all.sh                 # Run all unit tests (Linux/macOS)
+│   └── run-all-tests.ps1           # Run all unit tests (Windows)
+│
+├── tests/
+│   └── integration/                # Integration test suite (full-stack, no mocks)
+│       ├── conftest.py             # HTTP client, auth tokens, health check
+│       ├── test_auth_flow.py       # Pairwise: auth ↔ user-db-access
+│       ├── test_user_flow.py       # Pairwise: user-bl ↔ user-db-access
+│       ├── test_customer_flow.py   # Pairwise: customer-bl ↔ customer-db-access
+│       ├── test_job_flow.py        # Pairwise: job-bl ↔ job-db-access
+│       ├── test_e2e_smoke.py       # Full E2E through NGINX
+│       └── requirements.txt        # httpx, pytest, pytest-ordering
 │
 └── services/
+    ├── .dockerignore               # Excludes tests/caches from Docker builds
     ├── shared/common/              # Shared library (imported by all services)
     │   ├── config.py               # Pydantic Settings — URLs, secrets, TTLs
     │   ├── database.py             # Async SQLAlchemy engine + session factory
@@ -1098,321 +1197,178 @@ yr4-projectdevelopmentrepo/
 
 ---
 
-## CI/CD & Deployment Pipeline (Planned)
+## CI/CD Pipeline
 
-> **Status:** This section documents the **planned** deployment strategy. The pipeline will be implemented once core application development stabilises.
+> **Status:** Implemented in the `iteration-testing` branch — February 2026. The pipeline is defined in `.gitlab-ci.yml` and runs on GitLab CI/CD.
 
-### The Simple Explanation
+### Pipeline Architecture
 
-Think of the deployment pipeline like a **factory assembly line** for code:
+The pipeline has **7 stages**. Feature branches run the first 3 stages for fast feedback (~5-7 min). Merges to `main` run all 7 stages including Docker builds, security scanning, integration tests, and deployment (~15-20 min).
 
-1. A developer writes code on their own machine (**local development**)
-2. They push it to the **Dev Repo**, where automated robots (**CI pipeline**) inspect the code — checking for mistakes, running tests, and scanning for security issues
-3. Only code that passes every inspection is allowed to move to the **Prod Repo**, where it gets deployed to a **staging server** — a private copy of the live app used for final testing
-4. A human reviews the staging version and manually approves it for **production** — the real, public application
+```
+Feature branches / MRs:
 
-No code reaches users without passing through every stage. This prevents bugs, security holes, and broken features from ever reaching the live app.
+┌──────────┐    ┌───────────┐    ┌────────────┐
+│  1. Unit │───▶│ 2. Sonar- │───▶│ 3. Trivy   │
+│   Tests  │    │   Qube    │    │  Code Scan │
+└──────────┘    └───────────┘    └────────────┘
 
-> **What is CI/CD?** **CI** stands for **Continuous Integration** — automatically testing every code change the moment it's pushed. **CD** stands for **Continuous Delivery** — automatically deploying tested code to servers. Together, CI/CD means code goes from a developer's laptop to the live application with minimal manual intervention and maximum safety.
+main branch (full pipeline):
+
+┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐
+│ 1. Unit  │─▶│ 2. Sonar │─▶│ 3. Trivy │─▶│ 4. Build │─▶│ 5. Trivy │─▶│ 6.Integr │─▶│ 7.Deploy │
+│  Tests   │  │   Qube   │  │Code Scan │  │  Images  │  │Img Scan  │  │  Tests   │  │ (manual) │
+└──────────┘  └──────────┘  └──────────┘  └──────────┘  └──────────┘  └──────────┘  └──────────┘
+```
+
+### Stage Details
+
+| Stage | What Happens | Runs On | Blocks On |
+|-------|-------------|---------|-----------|
+| **1. Unit Tests** | 8 parallel pytest jobs (one per service). DB-access services spin up Postgres as a service container. Produces Cobertura coverage XML reports. | All branches + MRs | Any test failure |
+| **2. SonarQube Analysis** | `sonar-scanner` sends code + coverage reports to SonarQube server. Analyses bugs, code smells, duplication, and coverage on new code. Waits for quality gate result. | All branches + MRs | Quality gate failure |
+| **3. Trivy Code Scan** | `trivy fs` scans all `requirements.txt` files and Python source for known CVEs in dependencies. Produces JSON report artifact. | All branches + MRs | CRITICAL severity CVEs |
+| **4. Build Images** | Docker-in-Docker builds all 9 service images. Tags with commit SHA and `:latest`. Pushes to container registry. | `main` only | Build failure |
+| **5. Trivy Image Scan** | `trivy image` scans each of the 9 built Docker images for OS-level vulnerabilities (openssl, libc, etc.) and application dependencies. JSON reports saved as artifacts. | `main` only | CRITICAL severity CVEs |
+| **6. Integration Tests** | Spins up full Docker Compose stack. Waits for health checks. Runs pairwise + E2E tests against live services through NGINX. Service logs captured as artifacts. | `main` only | Any test failure |
+| **7. Deploy** | Triggers downstream pipeline in the deployment repo (`yr4-projectdeploymentrepo`) via GitLab API, passing image tags. **Manual gate** — requires human approval. | `main` only (manual) | Human approval |
+
+### Design Decisions
+
+| Decision | Rationale |
+|----------|-----------|
+| **`rules:` instead of `only:`** | Migrated from deprecated `only:` syntax to `rules:` for better control and forward compatibility with GitLab CI. |
+| **`needs: []` on unit test jobs** | Makes parallelism explicit — all 8 test jobs start simultaneously without waiting for each other. |
+| **SonarQube on all branches** | Code quality feedback should be available on every MR, not just `main`. Fast (~1-2 min) and gives developers immediate feedback in the MR diff. |
+| **Trivy code scan on all branches** | Catches vulnerable dependencies early — before images are built. A developer fixing a bug shouldn't have to wait for `main` to discover they introduced a CVE. |
+| **Image builds on `main` only** | Saves CI minutes. Feature branch code is validated by unit tests + code scan; images are only built for code that has passed review and been merged. |
+| **Manual deploy gate** | Automatic deployment to production is risky for a microservices app with 11 services. A human reviews the pipeline results before triggering deployment. |
+| **Integration runner as a container** | Running tests inside the Docker network avoids port mapping issues. The runner hits `http://nginx-gateway` directly — same as services communicate internally. |
+| **CRITICAL-only blocking for Trivy** | Blocking on CRITICAL only avoids false-positive fatigue. HIGH vulnerabilities are reported in artifacts for review but don't break the pipeline. Can be tightened later. |
+| **Separate compose files** | `docker-compose.yml` (app), `docker-compose.ci.yml` (CI overrides), `docker-compose.sonarqube.yml` (dev tooling). Keeps each concern isolated and composable. |
+
+### CI/CD Variables Required
+
+These must be configured in GitLab (Settings → CI/CD → Variables):
+
+| Variable | Purpose | Masked |
+|----------|---------|:------:|
+| `SONAR_HOST_URL` | URL of SonarQube instance | No |
+| `SONAR_TOKEN` | SonarQube authentication token | Yes |
+| `DEPLOY_REPO_TRIGGER_TOKEN` | Token to trigger deployment repo pipeline | Yes |
+| `DEPLOY_REPO_TRIGGER_URL` | API URL for deployment repo trigger | No |
+| `CI_REGISTRY` / `CI_REGISTRY_USER` / `CI_REGISTRY_PASSWORD` | Container registry credentials (auto-provided by GitLab CR) | Yes |
 
 ### Two-Repository Strategy
 
-Instead of keeping all code in one place, the project uses **two separate Git repositories** — one for active development and one for production-ready code. This is like keeping a **workshop** (where things are built and tested) separate from a **showroom** (where only finished products are displayed).
+| Repository | What It Does |
+|------------|-------------|
+| **Dev Repo** (this repo) | All development happens here. CI pipeline runs tests, scans, builds images. |
+| **Deployment Repo** ([yr4-projectdeploymentrepo](https://gitlab.comp.dkit.ie/finalproject/Prototypes/yr4-projectdeploymentrepo.git)) | Receives triggers from the dev repo pipeline. Handles staging deploy, E2E browser tests, and production deploy. |
 
-| Repository | Branch Strategy | What It's For |
-|------------|----------------|---------------|
-| **Dev Repo** (this repo) | `develop` (default), `feature/*`, `bugfix/*` | Where all coding happens — new features, bug fixes, experiments. Code here is tested but not yet live. |
-| **Prod Repo** | `main` (protected), `release/*` | Only contains code that has been reviewed, approved, and is ready to go live. Nobody pushes directly here — code arrives via a formal review process. |
+Code flows: Dev Repo (`main` pipeline passes) → manual approval → trigger deployment repo → staging → production.
 
-**How code moves between them:** Dev Repo → (merge request + peer approval) → Prod Repo `release/*` → (final approval + merge to `main`) → Deployed to live servers
+---
 
-> **Why two repos instead of one?** Keeping production code in a completely separate repository makes it physically impossible to accidentally deploy untested code. The Prod Repo acts as a gatekeeper — code can only enter through a reviewed merge request, never through a direct push. This is a deliberate safety measure for a microservices application with 11 interconnected services where a mistake in one service could cascade to others.
+## SonarQube Code Quality
 
-### Branching Strategy (GitFlow-Inspired)
+> **Added in iteration-testing branch — February 2026**
 
-**Branches** are parallel copies of the codebase. Developers create a branch to work on a feature without affecting anyone else, then merge it back when it's ready. The project follows a pattern called **GitFlow**, which defines specific branch types with specific purposes:
+SonarQube Community Edition runs self-hosted via Docker. It analyses all Python services for bugs, code smells, duplication, and test coverage.
 
-```
-Dev Repo                                                 Prod Repo
-────────                                                 ─────────
-feature/add-notes ──┐
-                    ├──▶ develop ──▶ MR ──▶ release/1.0 ──▶ main ──▶ Deploy
-bugfix/fix-cache  ──┘       │                                │
-                            │                                │
-                      CI runs on                       CD runs on
-                      every push                       merge to main
-```
+### Why SonarQube?
 
-| Branch | Where It Lives | What It's For |
-|--------|---------------|---------------|
-| **`feature/*`** | Dev Repo | A developer creates one of these for each new feature (e.g. `feature/add-notes`). It's deleted after merging. |
-| **`bugfix/*`** | Dev Repo | Same as feature branches, but specifically for fixing bugs (e.g. `bugfix/fix-cache`). |
-| **`develop`** | Dev Repo | The **integration branch** — all finished features and fixes merge here. The CI pipeline runs the full test suite every time code lands on this branch. Think of it as the "latest working version" of the app. |
-| **`release/*`** | Prod Repo | A **release candidate** — code that has passed all dev testing and is being prepared for deployment (e.g. `release/1.0`). Gets deployed to the staging server for final validation. |
-| **`main`** | Prod Repo | The **production branch** — protected so nobody can push to it directly. A merge to `main` triggers the deployment to the live application. Only code that has passed staging tests reaches this branch. |
+| What It Catches | Example |
+|----------------|---------|
+| **Bugs** | Unreachable code, null dereference, incorrect logic |
+| **Code smells** | Functions too long, too many parameters, duplicated blocks |
+| **Security hotspots** | Hardcoded credentials, SQL injection patterns, weak crypto |
+| **Coverage gaps** | New code with <80% test coverage |
+| **Duplication** | Copy-pasted code blocks across services |
 
-> **What is an MR?** A **Merge Request** (called a *Pull Request* on GitHub) is a formal request to merge code from one branch into another. It includes a code review step where another developer inspects the changes, suggests improvements, and approves or rejects the merge. This prevents a single person from deploying unchecked code.
+### Setup Instructions
 
-### Pipeline Stages
+```bash
+# 1. Start SonarQube server (separate from the app stack)
+docker compose -f docker-compose.sonarqube.yml up -d
 
-The pipeline is the automated sequence of checks that code must pass before it can go live. Think of it as a series of **quality gates** — if the code fails any gate, the pipeline stops and the developer is notified. No gate can be skipped.
+# 2. Wait ~60 seconds for SonarQube to initialise
+#    Open http://localhost:9000 — default login: admin / admin
 
-The pipeline is split across both repositories, with **5 stages in the Dev Repo** (checking the code) and **3 stages in the Prod Repo** (deploying the code):
+# 3. Create a project in the dashboard:
+#    - Name: "crm-calendar-microservices"
+#    - Key: "crm-calendar-microservices"
 
-#### Dev Repo Pipeline (GitLab CI/CD)
+# 4. Generate an access token:
+#    Administration → Security → Tokens → Generate
 
-These stages run automatically every time a developer pushes code. They catch problems **before** code is ever considered for deployment.
+# 5. Run the scanner (from project root):
+sonar-scanner \
+  -Dsonar.host.url=http://localhost:9000 \
+  -Dsonar.token=YOUR_TOKEN_HERE
 
-```
-┌─────────┐    ┌─────────┐    ┌──────────────┐    ┌───────────┐    ┌───────────────┐
-│  Lint   │───▶│  Build  │───▶│  Unit Tests  │───▶│ Integ.    │───▶│ Security Scan │
-│         │    │         │    │              │    │ Tests     │    │               │
-└─────────┘    └─────────┘    └──────────────┘    └───────────┘    └───────────────┘
+# 6. View results at http://localhost:9000/dashboard?id=crm-calendar-microservices
 ```
 
-| Stage | What Happens | Tools Used | When It Runs |
-|-------|-------------|------------|--------------|
-| **1. Lint & Format** | Checks that all code follows consistent style rules — proper indentation, correct import ordering, and valid type annotations. This catches sloppy formatting before it enters the codebase. | `black` (formatter), `isort` (import sorter), `mypy` (type checker), `flake8` (style checker) | Every push to any branch |
-| **2. Build** | Attempts to build all 11 Docker images from scratch. If any Dockerfile has a syntax error or a missing dependency, this stage catches it. A successful build proves the application can be packaged. | `docker build`, GitLab CI Docker-in-Docker | Every push to any branch |
-| **3. Unit Tests** | Runs ~150+ automated tests that check each service **in isolation** — does a function return the right value? Does an endpoint return the right status code? Dependencies like the database are replaced with fakes (mocks) so tests run fast. | `pytest`, `pytest-cov` (coverage), `pytest-asyncio` (async support) | Every push to any branch |
-| **4. Integration Tests** | Spins up the **entire application** (all 11 services, PostgreSQL, Redis) using Docker Compose and tests that services can actually talk to each other. For example: does the Job BL service correctly fetch data from the Job DB Access service and enrich it with customer names? | `docker compose`, `pytest`, `httpx` (HTTP client) | Pushes to `develop` and merge requests |
-| **5. Security Scan** | Scans every Docker image for **CVEs** (known security vulnerabilities) and checks all Python dependencies against a database of packages with known exploits. This prevents deploying code that contains security holes. | `trivy` (image scanning), `pip-audit` (dependency scanning) | Pushes to `develop` and merge requests |
+### Configuration
 
-> **What is a CVE?** A **Common Vulnerabilities and Exposures** entry is a publicly disclosed security flaw in software. Security scanners check your dependencies against a database of thousands of CVEs to ensure you're not shipping code with known exploits.
+SonarQube is configured via `sonar-project.properties` at the project root:
 
-#### Prod Repo Pipeline (GitLab CI/CD)
+- **Sources:** All code under `services/`
+- **Exclusions:** Test files, `__pycache__`, static assets, templates
+- **Coverage:** Picks up `coverage.xml` files produced by unit tests
+- **Quality gate:** Blocks pipeline if new code has bugs, vulnerabilities, <80% coverage, or >3% duplication (configurable in the SonarQube dashboard)
 
-These stages only run when code has already passed all Dev Repo checks and been formally promoted via a merge request. They handle the actual deployment to real servers.
+### Design Decisions
 
+| Decision | Rationale |
+|----------|-----------|
+| **Self-hosted (Docker)** | Free Community Edition, full control over data, runs on the same infrastructure as the app. No external dependency on SonarCloud. |
+| **Separate Compose file** | `docker-compose.sonarqube.yml` keeps SonarQube isolated from the application stack. It's dev tooling, not part of the app — shouldn't start with `docker compose up`. |
+| **Quality gate blocks pipeline** | Code quality is a gate, not a suggestion. If SonarQube detects bugs or insufficient coverage on new code, the pipeline stops. This prevents technical debt from accumulating. |
+| **Coverage pass-through** | Unit test jobs produce `coverage.xml` → SonarQube picks them up in the next stage. No need to run tests twice. |
+
+---
+
+## Security Scanning (Trivy)
+
+> **Added in iteration-testing branch — February 2026**
+
+Trivy provides two layers of security scanning in the CI pipeline:
+
+### Two-Layer Scanning
+
+| Layer | Command | What It Catches | When It Runs |
+|-------|---------|----------------|--------------|
+| **Code/Dependency Scan** | `trivy fs ./services/` | Vulnerable Python packages in `requirements.txt`, known CVE patterns in source code | Every branch (Stage 3) |
+| **Image Scan** | `trivy image <image>` | OS-level vulnerabilities (openssl, libc, etc.), base image CVEs, runtime dependencies not in requirements.txt | `main` only after build (Stage 5) |
+
+> **Why both?** Code scanning catches issues early (before images are built), saving CI time. Image scanning catches different issues — OS packages in the `python:3.11-slim` base image, system libraries installed via `apt-get`, and dependencies that are only present in the built container. Together they provide defense in depth.
+
+### Configuration
+
+Trivy is configured via `.trivy.yaml` at the project root:
+
+| Setting | Value | Rationale |
+|---------|-------|-----------|
+| **Severity** | `CRITICAL` | Only CRITICAL vulnerabilities block the pipeline |
+| **Exit code** | `1` | Non-zero exit = pipeline fails |
+| **Ignore unfixed** | `true` | Don't fail on CVEs with no available patch — nothing actionable |
+| **Format** | `table` (console) + `json` (artifacts) | Human-readable in CI logs, machine-readable for dashboards |
+
+### Running Trivy Locally
+
+```bash
+# Scan dependencies (filesystem scan)
+trivy fs ./services/
+
+# Scan a built Docker image
+docker compose build auth-service
+trivy image crm_auth_service:latest
+
+# Scan with full details (HIGH + CRITICAL)
+trivy fs --severity HIGH,CRITICAL ./services/
 ```
-┌───────────────┐    ┌──────────────────┐    ┌──────────────────┐
-│  Staging      │───▶│  Smoke / E2E     │───▶│  Production      │
-│  Deploy       │    │  Tests           │    │  Deploy          │
-└───────────────┘    └──────────────────┘    └──────────────────┘
-```
-
-| Stage | What Happens | Tools Used | When It Runs |
-|-------|-------------|------------|--------------|
-| **6. Staging Deploy** | The Docker images are pushed to **Docker Hub** (a public registry where images are stored and versioned), then deployed to the **staging environment** — a private copy of the live application running on AWS. Database migrations are applied to the staging database first to verify they work before touching production data. | `docker push`, `kubectl` (Kubernetes CLI), `helm` (Kubernetes package manager), AWS CLI | When code is merged into a `release/*` branch |
-| **7. Smoke & E2E Tests** | **Smoke tests** hit the `/health` endpoint on each of the 11 services to confirm they are alive and responding. **E2E (End-to-End) tests** simulate a real user in a real browser — logging in, creating a customer, scheduling a job, and logging out — to verify the entire user journey works. **Load tests** simulate many users hitting the app at once to find performance bottlenecks. **Usability testing** allows stakeholders to manually explore the staging app and sign off that it looks and behaves correctly. | `pytest` + `httpx` (smoke), `playwright` (browser E2E), `k6` (load testing), manual (UAT) | After a successful staging deployment |
-| **8. Production Deploy** | After a human reviews the staging test results and manually approves the release, the same Docker images are promoted from the staging environment to the **production environment** using a **rolling update** — new containers start up alongside old ones, and traffic is gradually shifted over, meaning users experience zero downtime. | `kubectl`, `helm`, AWS CLI | Manual approval + merge to `main` |
-
-> **What is a rolling update?** Instead of shutting down the old version and starting the new one (which causes downtime), Kubernetes starts new containers alongside the old ones. Once the new containers pass their health checks, traffic is redirected to them and the old containers are shut down. Users never see an outage.
-
-### Repo ↔ Environment Interaction Diagram
-
-This diagram ties everything together — it shows how code flows from a developer's feature branch, through both repositories, and into all three environments. The left side is the Dev Repo (where code is written and tested), the right side is the Prod Repo (where code is deployed), and the bottom shows the three environments where the application actually runs.
-
-```
- DEV REPO (GitLab)                          PROD REPO (GitLab)
- ══════════════════                         ═══════════════════
-
- feature/* ──┐                                    │
- bugfix/*  ──┤                                    │
-             ▼                                    │
- ┌───────────────────────┐   Merge Request        │
- │       develop         │──────(approval)────────┤
- │                       │                        │
- │  On every push:       │                        ▼
- │  ┌─────────────────┐  │              ┌───────────────────────┐
- │  │ 1. Lint/Format  │  │              │     release/*         │
- │  │ 2. Build Images │  │              │                       │
- │  │ 3. Unit Tests   │  │              │  On merge:            │
- │  │ 4. Integ. Tests │  │              │  ┌─────────────────┐  │
- │  │ 5. Security Scan│  │              │  │ 6. Push images  │  │
- │  └─────────────────┘  │              │  │    to Docker Hub│  │
- └───────────────────────┘              │  │ 7. Deploy to    │  │
-             │                          │  │    STAGING      │  │
-             │                          │  │ 8. Run staging  │  │
-             ▼                          │  │    test suite   │  │
- ┌ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┐              │  └─────────────────┘  │
- │   LOCAL DEV ENV       │              └───────────┬───────────┘
- │   (Docker Compose)    │                          │
- │                       │               Manual approval gate
- │ • Developer machines  │                          │
- │ • Feature testing     │                          ▼
- │ • Hot-reload dev      │              ┌───────────────────────┐
- │ • Manual exploratory  │              │       main            │
- │   testing             │              │   (protected)         │
- │                       │              │                       │
- │  Infra:               │              │  On merge:            │
- │  PostgreSQL (Docker)  │              │  ┌─────────────────┐  │
- │  Redis (Docker)       │              │  │ 9. Deploy to    │  │
- │  NGINX (Docker)       │              │  │    PRODUCTION   │  │
- │  11 services          │              │  │ 10. Health      │  │
- └ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┘              │  │     checks     │  │
-                                        │  │ 11. Smoke tests │  │
-                                        │  └─────────────────┘  │
-                                        └───────────────────────┘
-                                                    │
-                           ┌────────────────────────┼────────────────────────┐
-                           ▼                        ▼                        ▼
-            ┌──────────────────────┐ ┌──────────────────────┐ ┌──────────────────────┐
-            │     Docker Hub       │ │    STAGING ENV       │ │   PRODUCTION ENV     │
-            │  (Image Registry)    │ │    (AWS EKS)         │ │    (AWS EKS)         │
-            │                      │ │                      │ │                      │
-            │  Tagged images:      │ │  Namespace: staging  │ │  Namespace: prod     │
-            │  • :develop-<sha>    │ │  11 pods (services)  │ │  11 pods (services)  │
-            │  • :release-1.0      │ │                      │ │                      │
-            │  • :latest           │ │  AWS RDS (staging)   │ │  AWS RDS (prod)      │
-            │                      │ │  ElastiCache (stg)   │ │  ElastiCache (prod)  │
-            └──────────────────────┘ └──────────────────────┘ └──────────────────────┘
-```
-
-### Testing by Environment
-
-Different types of testing happen at different stages. Each environment has a distinct job — tests act as **quality gates** that block code from progressing unless it passes. Code cannot reach the next environment without clearing the previous one's tests.
-
-```
-LOCAL DEV                        STAGING                          PRODUCTION
-(Dev Repo CI + developer)        (Prod Repo CI)                   (Post-deploy)
-─────────────────────────        ──────────────                   ──────────────
-
-✅ Unit Tests                    ✅ Smoke Tests                   ✅ Health Checks
-   pytest per service               Hit /health on all 11            Kubernetes liveness
-   ~150+ tests, isolated            services, verify 200             & readiness probes
-   Mocked dependencies              responses                        (auto-restarts
-                                                                      unhealthy pods)
-
-✅ Integration Tests             ✅ E2E Tests (Playwright)        ✅ Smoke Tests
-   Full Docker Compose               Browser-based user              API endpoint
-   stack, real HTTP calls             journey tests:                  verification after
-   between services                   login → create job →            rolling deploy
-                                      schedule → logout
-
-✅ Linting & Type Checks         ✅ Load Testing (k6)             ✅ Monitoring
-   black, isort, flake8,             Simulate hundreds of             CloudWatch metrics,
-   mypy — enforced on                concurrent users to              alerting on error
-   every push                        find performance                 rates & latency
-                                      bottlenecks before               spikes
-                                      they hit real users
-
-✅ Security Scanning             ✅ Usability / UAT               📊 Logging
-   trivy (Docker images)             Manual testing by                Centralised logs
-   pip-audit (Python deps)           stakeholders — does              via CloudWatch or
-   Run on develop + MRs              the UI make sense?               ELK stack for
-                                      Does the workflow                debugging issues
-                                      feel right?                      in production
-
-                                 ✅ Database Migration Test
-                                      Run schema changes
-                                      against staging DB
-                                      to verify they work
-                                      before touching
-                                      production data
-```
-
-> **Why test at every level?** Unit tests are fast (seconds) and catch logic errors. Integration tests are slower (minutes) but catch communication errors between services. E2E tests are the slowest but catch real-world user experience issues. Load tests catch problems that only appear under pressure. Each layer catches problems the others miss — no single test type is sufficient on its own.
-
-> **What is UAT?** **User Acceptance Testing** is when the product owner or stakeholders manually use the staging version of the application to verify that new features work as expected from a business perspective — not just technically, but in terms of "does this actually solve the problem we set out to solve?"
-
-### Testing Tools by Stage
-
-| Testing Type | What It Does | Tool | Where It Runs |
-|-------------|-------------|------|---------------|
-| **Unit Tests** | Tests individual functions and endpoints in isolation, using fake data instead of real databases | `pytest`, `pytest-asyncio`, `pytest-cov` | Dev Repo CI (every push) |
-| **Integration Tests** | Spins up all 11 services and tests real HTTP calls between them — BL → DB-access → PostgreSQL | `docker compose` + `pytest` + `httpx` | Dev Repo CI (`develop` + MRs) |
-| **Linting** | Checks code formatting, import order, and type annotations against style rules | `black`, `isort`, `flake8`, `mypy` | Dev Repo CI (every push) |
-| **Security Scan** | Scans Docker images and Python packages for known security vulnerabilities | `trivy`, `pip-audit` | Dev Repo CI (`develop` + MRs) |
-| **Smoke Tests** | Hits the `/health` endpoint on each service to confirm it's alive and responding | `pytest` + `httpx` | Staging + Production (after each deploy) |
-| **E2E Tests** | Opens a real browser and simulates a complete user journey (login, create data, navigate, logout) | `playwright` | Staging (after deploy) |
-| **Load Testing** | Simulates hundreds of concurrent users to measure response times, find bottlenecks, and determine max capacity | `k6` | Staging (on-demand, before major releases) |
-| **Usability / UAT** | Stakeholders manually explore the app to verify features work from a business perspective | Manual (human testers) | Staging (before production approval) |
-| **DB Migration** | Tests database schema changes (new tables, renamed columns) against a real database before doing it in production | `alembic` (planned) | Staging (before each deploy) |
-| **Health Checks** | Kubernetes automatically pings each container every few seconds; if a container stops responding, it's restarted | Kubernetes liveness + readiness probes | Production (continuous, 24/7) |
-| **Monitoring** | Tracks error rates, response times, CPU/memory usage, and sends alerts if something goes wrong | CloudWatch / Grafana (planned) | Production (continuous, 24/7) |
-
-### Environment Architecture
-
-The application runs in three environments, each serving a different purpose. Locally, everything runs in Docker Compose on a developer's laptop. In staging and production, the same Docker images run on **AWS EKS** (Amazon's managed Kubernetes service), with the database and cache replaced by managed AWS services that handle backups, scaling, and reliability automatically.
-
-```
-┌──────────────────────────────────────────────────────────────────────────────┐
-│                              AWS Account                                     │
-│                                                                              │
-│  ┌──────────────────────────────┐     ┌────────────────────────────────┐     │
-│  │ EKS Cluster                  │     │  Managed Data Services         │     │
-│  │ (Kubernetes — runs the       │     │  (AWS handles backups,         │     │
-│  │  Docker containers)          │     │   scaling, and uptime)         │     │
-│  │                              │     │                                │     │
-│  │  ┌────────────────────────┐  │     │  ┌──────────────────────────┐  │     │
-│  │  │  staging namespace     │  │     │  │  RDS - PostgreSQL        │  │     │
-│  │  │  11 pods (services)    │──│──── │──│  staging instance        │  │     │
-│  │  │                        │  │     │  │  (db migrations tested   │  │     │
-│  │  │  Load testing target   │  │     │  │   here first)            │  │     │
-│  │  │  UAT / usability env   │  │     │  └──────────────────────────┘  │     │
-│  │  │  E2E + smoke tests     │  │     │                                │     │
-│  │  └────────────────────────┘  │     │  ┌──────────────────────────┐  │     │
-│  │                              │     │  │  RDS - PostgreSQL        │  │     │
-│  │  ┌────────────────────────┐  │     │  │  production instance     │  │     │
-│  │  │  production namespace  │──│──── │──│  (multi-AZ, automatic    │  │     │
-│  │  │  11 pods (services)    │  │     │  │   backups, failover)     │  │     │
-│  │  │                        │  │     │  └──────────────────────────┘  │     │
-│  │  │  Health check probes   │  │     │                                │     │
-│  │  │  CloudWatch monitoring │  │     │  ┌──────────────────────────┐  │     │
-│  │  │  Rolling deployments   │  │     │  │  ElastiCache - Redis     │  │     │
-│  │  └────────────────────────┘  │     │  │  staging + production    │  │     │
-│  └──────────────────────────────┘     │  │  (token blacklist,       │  │     │
-│                                       │  │   response caching)      │  │     │
-│  ┌──────────────────────────────┐     │  └──────────────────────────┘  │     │
-│  │  Docker Hub                  │     └────────────────────────────────┘     │
-│  │  ◄── Images pushed by CI    │                                            │
-│  │  Tagged: sha, release, latest│                                            │
-│  └──────────────────────────────┘                                            │
-└──────────────────────────────────────────────────────────────────────────────┘
-```
-
-> **What is EKS?** **Elastic Kubernetes Service** is Amazon's managed version of **Kubernetes** — an open-source system that runs Docker containers across multiple servers, automatically restarts failed containers, and scales up under heavy traffic. EKS handles the complex infrastructure so the development team only needs to define "run 11 containers" and Kubernetes figures out the rest.
-
-> **What are namespaces?** In Kubernetes, a **namespace** is a way to divide one physical cluster into separate virtual environments. The staging and production apps run on the same cluster, but their namespaces keep them completely isolated — like two floors of the same building that can't access each other's rooms.
-
-| Environment | Infrastructure | What It's For | Testing Performed |
-|-------------|---------------|---------------|-------------------|
-| **Local Dev** | Docker Compose on developer's laptop | Building and testing features during development. Database and Redis run as Docker containers. | Unit tests, integration tests, linting, security scans |
-| **Staging** | AWS EKS (staging namespace) + RDS (managed PostgreSQL) + ElastiCache (managed Redis) | A private copy of the live app that mirrors production exactly. Used for final testing before a release goes live. | Smoke tests, E2E browser tests, load testing, usability/UAT, database migration tests |
-| **Production** | AWS EKS (production namespace) + RDS (multi-AZ, automatic backups) + ElastiCache (managed Redis) | The **real, public application** that actual users interact with. Deployed via rolling updates for zero downtime. | Health check probes (24/7), smoke tests (post-deploy), monitoring and alerting (continuous) |
-
-### Tools Summary
-
-Every tool in the pipeline serves a specific purpose. This table provides a quick reference for what each tool does and why it's needed:
-
-| Category | Tool | What It Does |
-|----------|------|-------------|
-| **CI/CD Platform** | GitLab CI/CD | Runs the automated pipeline — executes tests, builds images, and deploys code whenever changes are pushed. Like a project manager that triggers the right tasks at the right time. |
-| **Container Registry** | Docker Hub | Stores built Docker images with version tags so any environment can pull the exact same image. Like a warehouse for shipping containers. |
-| **Container Orchestration** | AWS EKS (Kubernetes) | Runs the 11 Docker containers in staging and production, automatically restarts crashed containers, and scales under load. |
-| **Database (Deployed)** | AWS RDS (PostgreSQL) | Managed database for staging and production — AWS handles backups, failover, and updates. Replaces the local Docker PostgreSQL used during development. |
-| **Caching (Deployed)** | AWS ElastiCache (Redis) | Managed Redis for staging and production — handles the token blacklist and response caching, same as the local Docker Redis but with automatic scaling. |
-| **Code Formatting** | `black`, `isort`, `flake8`, `mypy` | Enforces consistent code style, import ordering, PEP 8 compliance, and type safety across all services. |
-| **Unit Testing** | `pytest`, `pytest-asyncio`, `pytest-cov` | Runs isolated tests for each service with async support and generates coverage reports showing how much code is tested. |
-| **Integration Testing** | `docker compose` + `pytest` + `httpx` | Spins up the full application stack and tests real HTTP communication between all 11 services. |
-| **Security Scanning** | `trivy`, `pip-audit` | Scans Docker images and Python packages for known security vulnerabilities (CVEs) to prevent deploying exploitable code. |
-| **E2E Testing** | `playwright` (planned) | Automates a real web browser to simulate user actions — clicking buttons, filling forms, navigating pages — verifying the full user experience works. |
-| **Load Testing** | `k6` (planned) | Simulates hundreds of concurrent users hitting the staging app at once to measure response times, find bottlenecks, and determine the system's breaking point. |
-| **Usability / UAT** | Manual (stakeholders) | Product owner and stakeholders manually explore the staging app to verify new features solve the intended business problem before going live. |
-| **DB Migrations** | `alembic` (planned) | Tracks database schema changes (new tables, renamed columns) as versioned scripts, applied to staging first to verify before production. |
-| **Deployment** | `kubectl`, `helm` | Command-line tools for managing Kubernetes — `kubectl` talks directly to the cluster, `helm` packages all 11 service definitions into a single deployable unit. |
-| **Monitoring** | CloudWatch / Grafana (planned) | Tracks production health in real time — error rates, response latency, CPU/memory usage — and sends alerts (email, Slack) when something goes wrong. |
-| **Infrastructure** | Terraform (planned) | Defines all AWS infrastructure (EKS cluster, RDS databases, networking) as code files, so the entire environment can be recreated from scratch with a single command. |
-
-### What's Left to Implement
-
-The pipeline is currently **planned but not yet built**. The following checklist tracks what needs to be done before the first automated deployment:
-
-- [ ] Write `.gitlab-ci.yml` for the dev repo — the configuration file that defines the lint, build, and test stages
-- [ ] Write `.gitlab-ci.yml` for the prod repo — the configuration file that defines the staging deploy, E2E tests, and production deploy stages
-- [ ] Create Kubernetes manifests / Helm chart — the YAML files that tell Kubernetes how to run all 11 services
-- [ ] Set up Terraform for AWS infrastructure — define EKS, RDS, ElastiCache, and networking as code
-- [ ] Configure Docker Hub credentials in GitLab CI/CD variables — so the pipeline can push and pull images securely
-- [ ] Add integration test suite — cross-service HTTP tests that run against a live Docker Compose stack
-- [ ] Add `playwright` E2E test suite — automated browser tests for critical user flows (login, create job, schedule, logout)
-- [ ] Add `k6` load test scripts — simulate concurrent users hitting the staging app to find performance limits
-- [ ] Set up `alembic` for database migration version control — track schema changes as versioned scripts
-- [ ] Set up staging and production namespaces in EKS — two isolated environments on the same Kubernetes cluster
-- [ ] Configure AWS RDS and ElastiCache — replace local Docker PostgreSQL and Redis with managed AWS equivalents
-- [ ] Set up CloudWatch / Grafana dashboards — real-time monitoring and alerting for production health
-- [ ] Implement secrets management — store database passwords, API keys, and JWT secrets securely using GitLab CI/CD variables or AWS Secrets Manager
-- [ ] Define UAT process and checklist — a formal sign-off procedure for stakeholders to approve staging releases
 
 ---
 
@@ -1434,7 +1390,13 @@ The pipeline is currently **planned but not yet built**. The following checklist
 | | NGINX 1.25 | Reverse proxy, rate limiting, security |
 | | PostgreSQL 15 | Relational database (9 tables, triggers) |
 | | Redis 7 | Caching + token blacklist (128 MB, LRU) |
-| | pytest | Testing framework (260 tests) |
+| **Testing** | pytest | Unit + integration testing framework (260+ tests) |
+| | httpx | HTTP client for integration tests against live stack |
+| | pytest-cov | Cobertura coverage reports for SonarQube |
+| **CI/CD & Security** | GitLab CI/CD | 7-stage automated pipeline |
+| | Trivy | Container image + code/dependency CVE scanning |
+| | SonarQube 10 CE | Static analysis, code quality gates, coverage tracking |
+| | sonar-scanner-cli | CLI tool to submit code to SonarQube |
 
 ---
 

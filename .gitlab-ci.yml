@@ -1,10 +1,39 @@
+# =============================================================================
+# CRM Calendar Microservices — GitLab CI/CD Pipeline
+# =============================================================================
+#
+# Pipeline Architecture (7 stages):
+#
+#   Feature branches / MRs:  test → quality → scan:code
+#   main branch:             test → quality → scan:code → build → scan:image → integration → deploy
+#
+# Decision rationale:
+#   - Feature branches get fast feedback (unit tests + SonarQube + Trivy code scan)
+#   - main branch gets the full pipeline including Docker builds, image scanning,
+#     integration tests, and deployment trigger
+#   - This balances CI speed on MRs (~5-7 min) with thorough validation on main (~15-20 min)
+
 stages:
-  - test
+  - test            # Unit tests per service (all branches)
+  - quality         # SonarQube static analysis (all branches)
+  - scan:code       # Trivy filesystem/dependency scan (all branches)
+  - build           # Docker image builds (main only)
+  - scan:image      # Trivy image vulnerability scan (main only)
+  - integration     # Integration tests via docker-compose (main only)
+  - deploy          # Push images + trigger deployment repo (main only)
 
 variables:
   DOCKER_DRIVER: overlay2
   DOCKER_TLS_CERTDIR: "/certs"
   PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  # Container registry — works with GitLab CR or Docker Hub
+  # Override CI_REGISTRY_IMAGE in project settings if using Docker Hub
+  IMAGE_TAG: "$CI_REGISTRY_IMAGE"
+  IMAGE_VERSION: "$CI_COMMIT_SHORT_SHA"
+
+# =============================================================================
+# DEFAULT — shared settings for Python-based jobs
+# =============================================================================
 
 default:
   tags:
@@ -19,16 +48,19 @@ default:
   before_script:
     - pip install --upgrade pip
 
-# ============================================================================
-# TEST STAGE - Run unit tests for all services
-# ============================================================================
+# =============================================================================
+# STAGE 1: UNIT TESTS — run per-service tests (ALL branches)
+# =============================================================================
+# Each service runs in parallel. DB-access services spin up Postgres.
+# Coverage reports (Cobertura XML) are passed as artifacts to the quality stage.
 
 test:auth-service:
   stage: test
+  needs: []
   script:
     - cd services/auth-service
     - pip install -r requirements.txt
-    - pytest app/tests/ -n auto --cov=app --cov-report=xml
+    - pytest app/tests/ -n auto --cov=app --cov-report=xml:../../services/auth-service/coverage.xml
   coverage: '/TOTAL.*\s+(\d+%)$/'
   artifacts:
     reports:
@@ -36,14 +68,16 @@ test:auth-service:
         coverage_format: cobertura
         path: services/auth-service/coverage.xml
     paths:
-      - services/auth-service/.coverage
-  only:
-    - merge_requests
-    - main
-    - develop
+      - services/auth-service/coverage.xml
+    expire_in: 1 hour
+  rules:
+    - if: $CI_MERGE_REQUEST_ID
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "develop"
 
 test:customer-db-access-service:
   stage: test
+  needs: []
   services:
     - name: postgres:15-alpine
       alias: postgres
@@ -55,37 +89,45 @@ test:customer-db-access-service:
   script:
     - cd services/customer-db-access-service
     - pip install -r requirements.txt
-    - pytest tests/ -n auto --cov=app --cov-report=xml
+    - pytest tests/ -n auto --cov=app --cov-report=xml:../../services/customer-db-access-service/coverage.xml
   coverage: '/TOTAL.*\s+(\d+%)$/'
   artifacts:
     reports:
       coverage_report:
         coverage_format: cobertura
         path: services/customer-db-access-service/coverage.xml
-  only:
-    - merge_requests
-    - main
-    - develop
+    paths:
+      - services/customer-db-access-service/coverage.xml
+    expire_in: 1 hour
+  rules:
+    - if: $CI_MERGE_REQUEST_ID
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "develop"
 
 test:customer-bl-service:
   stage: test
+  needs: []
   script:
     - cd services/customer-bl-service
     - pip install -r requirements.txt
-    - pytest app/tests/ -n auto --cov=app --cov-report=xml
+    - pytest app/tests/ -n auto --cov=app --cov-report=xml:../../services/customer-bl-service/coverage.xml
   coverage: '/TOTAL.*\s+(\d+%)$/'
   artifacts:
     reports:
       coverage_report:
         coverage_format: cobertura
         path: services/customer-bl-service/coverage.xml
-  only:
-    - merge_requests
-    - main
-    - develop
+    paths:
+      - services/customer-bl-service/coverage.xml
+    expire_in: 1 hour
+  rules:
+    - if: $CI_MERGE_REQUEST_ID
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "develop"
 
 test:job-db-access-service:
   stage: test
+  needs: []
   services:
     - name: postgres:15-alpine
       alias: postgres
@@ -97,37 +139,45 @@ test:job-db-access-service:
   script:
     - cd services/job-db-access-service
     - pip install -r requirements.txt
-    - pytest tests/ -n auto --cov=app --cov-report=xml
+    - pytest tests/ -n auto --cov=app --cov-report=xml:../../services/job-db-access-service/coverage.xml
   coverage: '/TOTAL.*\s+(\d+%)$/'
   artifacts:
     reports:
       coverage_report:
         coverage_format: cobertura
         path: services/job-db-access-service/coverage.xml
-  only:
-    - merge_requests
-    - main
-    - develop
+    paths:
+      - services/job-db-access-service/coverage.xml
+    expire_in: 1 hour
+  rules:
+    - if: $CI_MERGE_REQUEST_ID
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "develop"
 
 test:job-bl-service:
   stage: test
+  needs: []
   script:
     - cd services/job-bl-service
     - pip install -r requirements.txt
-    - pytest app/tests/ -n auto --cov=app --cov-report=xml
+    - pytest app/tests/ -n auto --cov=app --cov-report=xml:../../services/job-bl-service/coverage.xml
   coverage: '/TOTAL.*\s+(\d+%)$/'
   artifacts:
     reports:
       coverage_report:
         coverage_format: cobertura
         path: services/job-bl-service/coverage.xml
-  only:
-    - merge_requests
-    - main
-    - develop
+    paths:
+      - services/job-bl-service/coverage.xml
+    expire_in: 1 hour
+  rules:
+    - if: $CI_MERGE_REQUEST_ID
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "develop"
 
 test:user-db-access-service:
   stage: test
+  needs: []
   services:
     - name: postgres:15-alpine
       alias: postgres
@@ -139,48 +189,354 @@ test:user-db-access-service:
   script:
     - cd services/user-db-access-service
     - pip install -r requirements.txt
-    - pytest tests/ -n auto --cov=app --cov-report=xml
+    - pytest tests/ -n auto --cov=app --cov-report=xml:../../services/user-db-access-service/coverage.xml
   coverage: '/TOTAL.*\s+(\d+%)$/'
   artifacts:
     reports:
       coverage_report:
         coverage_format: cobertura
         path: services/user-db-access-service/coverage.xml
-  only:
-    - merge_requests
-    - main
-    - develop
+    paths:
+      - services/user-db-access-service/coverage.xml
+    expire_in: 1 hour
+  rules:
+    - if: $CI_MERGE_REQUEST_ID
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "develop"
 
 test:user-bl-service:
   stage: test
+  needs: []
   script:
     - cd services/user-bl-service
     - pip install -r requirements.txt
-    - pytest app/tests/ -n auto --cov=app --cov-report=xml
+    - pytest app/tests/ -n auto --cov=app --cov-report=xml:../../services/user-bl-service/coverage.xml
   coverage: '/TOTAL.*\s+(\d+%)$/'
   artifacts:
     reports:
       coverage_report:
         coverage_format: cobertura
         path: services/user-bl-service/coverage.xml
-  only:
-    - merge_requests
-    - main
-    - develop
+    paths:
+      - services/user-bl-service/coverage.xml
+    expire_in: 1 hour
+  rules:
+    - if: $CI_MERGE_REQUEST_ID
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "develop"
 
 test:frontend:
   stage: test
+  needs: []
   script:
     - cd services/frontend
     - pip install -r requirements.txt
-    - pytest app/tests/ -n auto --cov=app --cov-report=xml
+    - pytest app/tests/ -n auto --cov=app --cov-report=xml:../../services/frontend/coverage.xml
   coverage: '/TOTAL.*\s+(\d+%)$/'
   artifacts:
     reports:
       coverage_report:
         coverage_format: cobertura
         path: services/frontend/coverage.xml
-  only:
-    - merge_requests
-    - main
-    - develop
+    paths:
+      - services/frontend/coverage.xml
+    expire_in: 1 hour
+  rules:
+    - if: $CI_MERGE_REQUEST_ID
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "develop"
+
+# =============================================================================
+# STAGE 2: CODE QUALITY — SonarQube static analysis (ALL branches)
+# =============================================================================
+# Runs after unit tests so it can consume coverage.xml artifacts.
+# Uses sonar-project.properties for configuration.
+#
+# Decision: Runs on ALL branches because code quality feedback should be
+# available on every MR. Fast (~1-2 min) and catches bugs, code smells,
+# and duplication early.
+#
+# Prerequisites:
+#   - SONAR_HOST_URL set in GitLab CI/CD variables (e.g., http://sonarqube:9000)
+#   - SONAR_TOKEN set in GitLab CI/CD variables (masked)
+
+sonarqube-analysis:
+  stage: quality
+  image:
+    name: sonarsource/sonar-scanner-cli:latest
+    entrypoint: [""]
+  variables:
+    SONAR_USER_HOME: "${CI_PROJECT_DIR}/.sonar"
+    GIT_DEPTH: "0"  # Full clone needed for blame/history analysis
+  cache:
+    key: "${CI_JOB_NAME}"
+    paths:
+      - .sonar/cache
+  before_script: []  # Override default pip install
+  script:
+    - >
+      sonar-scanner
+      -Dsonar.host.url="${SONAR_HOST_URL}"
+      -Dsonar.token="${SONAR_TOKEN}"
+      -Dsonar.qualitygate.wait=true
+  allow_failure: false
+  rules:
+    - if: $CI_MERGE_REQUEST_ID
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "develop"
+
+# =============================================================================
+# STAGE 3: TRIVY CODE SCAN — filesystem/dependency scan (ALL branches)
+# =============================================================================
+# Scans Python dependencies (requirements.txt) and source code for known CVEs.
+# This catches vulnerable packages BEFORE Docker images are built.
+#
+# Decision: CRITICAL severity only blocks the pipeline. HIGH is reported in
+# the JSON artifact but doesn't fail the build. This avoids false-positive
+# fatigue while catching genuinely dangerous vulnerabilities.
+
+trivy-code-scan:
+  stage: scan:code
+  image:
+    name: aquasec/trivy:latest
+    entrypoint: [""]
+  before_script: []  # Override default — Trivy doesn't need pip
+  script:
+    # Scan for CRITICAL vulns (exit 1 if found)
+    - trivy fs --severity CRITICAL --exit-code 1 --format table ./services/
+    # Also produce a full report (HIGH + CRITICAL) as an artifact for review
+    - trivy fs --severity HIGH,CRITICAL --exit-code 0 --format json --output trivy-code-report.json ./services/
+  artifacts:
+    paths:
+      - trivy-code-report.json
+    expire_in: 1 week
+    when: always
+  allow_failure: false
+  rules:
+    - if: $CI_MERGE_REQUEST_ID
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "develop"
+
+# =============================================================================
+# STAGE 4: BUILD — Docker image builds (main only)
+# =============================================================================
+# Builds all 9 service images using Docker-in-Docker.
+# Images are tagged with the commit SHA for traceability and :latest for convenience.
+# Pushed to the container registry for the scan and deploy stages.
+#
+# Decision: Only runs on main to save CI minutes. Feature branch code is
+# validated by unit tests + code scan; images are only built for code that
+# has passed review and been merged.
+
+build-images:
+  stage: build
+  image: docker:24
+  services:
+    - name: docker:24-dind
+      alias: docker
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  before_script: []  # Override default — Docker job, not Python
+  script:
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+
+    # Build all service images — context is ./services (matches docker-compose.yml)
+    - |
+      for SERVICE in \
+        nginx \
+        auth-service \
+        user-db-access-service \
+        customer-db-access-service \
+        job-db-access-service \
+        user-bl-service \
+        job-bl-service \
+        customer-bl-service \
+        frontend; do
+
+        echo "========================================="
+        echo "Building: $SERVICE"
+        echo "========================================="
+
+        docker build \
+          -f services/$SERVICE/Dockerfile \
+          -t "$IMAGE_TAG/$SERVICE:$IMAGE_VERSION" \
+          -t "$IMAGE_TAG/$SERVICE:latest" \
+          services/
+
+        docker push "$IMAGE_TAG/$SERVICE:$IMAGE_VERSION"
+        docker push "$IMAGE_TAG/$SERVICE:latest"
+      done
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+# =============================================================================
+# STAGE 5: TRIVY IMAGE SCAN — scan built Docker images (main only)
+# =============================================================================
+# Scans each Docker image for OS-level vulnerabilities (e.g., openssl, libc)
+# and application-layer issues that only appear in the final built image.
+#
+# Decision: Separate from code scan because image scanning catches different
+# issues — OS packages, base image CVEs, and runtime dependencies that aren't
+# in requirements.txt. Together, code scan + image scan = defense in depth.
+
+trivy-image-scan:
+  stage: scan:image
+  image:
+    name: aquasec/trivy:latest
+    entrypoint: [""]
+  services:
+    - name: docker:24-dind
+      alias: docker
+  variables:
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: "/certs"
+    DOCKER_CERT_PATH: "/certs/client"
+    DOCKER_TLS_VERIFY: "1"
+  before_script: []
+  script:
+    - |
+      SCAN_FAILED=0
+      for SERVICE in \
+        nginx \
+        auth-service \
+        user-db-access-service \
+        customer-db-access-service \
+        job-db-access-service \
+        user-bl-service \
+        job-bl-service \
+        customer-bl-service \
+        frontend; do
+
+        echo "========================================="
+        echo "Scanning image: $SERVICE"
+        echo "========================================="
+
+        # CRITICAL = fail pipeline; HIGH = report only
+        trivy image \
+          --severity CRITICAL \
+          --exit-code 1 \
+          --ignore-unfixed \
+          --format table \
+          "$IMAGE_TAG/$SERVICE:$IMAGE_VERSION" || SCAN_FAILED=1
+
+        # Full report for artifact
+        trivy image \
+          --severity HIGH,CRITICAL \
+          --exit-code 0 \
+          --ignore-unfixed \
+          --format json \
+          --output "trivy-image-${SERVICE}.json" \
+          "$IMAGE_TAG/$SERVICE:$IMAGE_VERSION"
+      done
+
+      if [ "$SCAN_FAILED" -eq 1 ]; then
+        echo "CRITICAL vulnerabilities found in one or more images!"
+        exit 1
+      fi
+  artifacts:
+    paths:
+      - trivy-image-*.json
+    expire_in: 1 week
+    when: always
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+# =============================================================================
+# STAGE 6: INTEGRATION TESTS — full-stack tests via Docker Compose (main only)
+# =============================================================================
+# Spins up the entire application stack (all 11 services + Postgres + Redis)
+# and runs integration tests against it. Tests hit real endpoints through NGINX.
+#
+# Decision: Uses Docker-in-Docker to run docker-compose inside CI. The
+# integration-runner container is on the same Docker network as the app,
+# so it can reach NGINX at http://nginx-gateway without port mapping.
+#
+# Two types of integration tests:
+#   1. Pairwise — tests specific service pairs (e.g., job-bl ↔ job-db-access)
+#      to isolate failures to a specific domain
+#   2. E2E Smoke — tests the critical business path through ALL layers
+#      (login → create customer → create job → schedule → verify)
+#      to catch cross-cutting issues like NGINX routing and auth propagation
+
+integration-tests:
+  stage: integration
+  image: docker:24
+  services:
+    - name: docker:24-dind
+      alias: docker
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  before_script: []
+  script:
+    # Install docker compose plugin
+    - apk add --no-cache docker-compose || true
+
+    # Start the full stack with CI overrides
+    - docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d --build
+
+    # Wait for all services to be healthy (up to 120s)
+    - |
+      echo "Waiting for services to become healthy..."
+      TIMEOUT=120
+      ELAPSED=0
+      while [ $ELAPSED -lt $TIMEOUT ]; do
+        HEALTHY=$(docker compose -f docker-compose.yml -f docker-compose.ci.yml ps --format json | grep -c '"healthy"' || true)
+        TOTAL=$(docker compose -f docker-compose.yml -f docker-compose.ci.yml ps --format json | grep -c '"running"\|"healthy"' || true)
+        echo "  Healthy: $HEALTHY / Running: $TOTAL (${ELAPSED}s elapsed)"
+        if [ "$HEALTHY" -ge 10 ]; then
+          echo "All services healthy!"
+          break
+        fi
+        sleep 5
+        ELAPSED=$((ELAPSED + 5))
+      done
+
+    # Run the integration test runner container
+    - >
+      docker compose
+      -f docker-compose.yml
+      -f docker-compose.ci.yml
+      run --rm integration-runner
+
+  after_script:
+    # Always collect logs for debugging, even on failure
+    - docker compose -f docker-compose.yml -f docker-compose.ci.yml logs --tail=100 > integration-logs.txt 2>&1 || true
+    - docker compose -f docker-compose.yml -f docker-compose.ci.yml down -v || true
+  artifacts:
+    paths:
+      - integration-logs.txt
+    expire_in: 3 days
+    when: always
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+# =============================================================================
+# STAGE 7: DEPLOY — push images & trigger deployment repo (main only)
+# =============================================================================
+# After all tests and scans pass, trigger the deployment repository pipeline.
+# This stage uses a manual gate — a human must click "play" to deploy.
+#
+# Decision: Manual gate on deploy because this pushes to the deployment repo
+# at gitlab.comp.dkit.ie/finalproject/Prototypes/yr4-projectdeploymentrepo.
+# Automatic deployment to prod is risky for a microservices app with 11 services.
+
+trigger-deploy:
+  stage: deploy
+  image: alpine:latest
+  before_script: []
+  script:
+    - apk add --no-cache curl
+    # Trigger the deployment repo pipeline, passing the image tag
+    - >
+      curl --fail --request POST
+      --form "token=${DEPLOY_REPO_TRIGGER_TOKEN}"
+      --form "ref=main"
+      --form "variables[IMAGE_TAG]=${IMAGE_TAG}"
+      --form "variables[IMAGE_VERSION]=${IMAGE_VERSION}"
+      --form "variables[SOURCE_COMMIT]=${CI_COMMIT_SHA}"
+      --form "variables[SOURCE_BRANCH]=${CI_COMMIT_BRANCH}"
+      "${DEPLOY_REPO_TRIGGER_URL}"
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: manual
+      allow_failure: false

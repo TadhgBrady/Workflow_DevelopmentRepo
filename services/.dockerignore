@@ -1,0 +1,42 @@
+# =============================================================================
+# Docker Build Context Ignore
+# =============================================================================
+# Placed in services/ because docker-compose.yml sets `context: ./services`
+# Reduces build context size and prevents leaking dev artifacts into images.
+
+# Python bytecode & caches
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/*.pyd
+**/.pytest_cache/
+
+# Test artifacts (tests don't belong in production images)
+**/htmlcov/
+**/.coverage
+**/coverage.xml
+**/pytest.ini
+
+# Virtual environments
+**/.venv/
+**/venv/
+**/env/
+
+# IDE files
+**/.vscode/
+**/.idea/
+**/*.swp
+**/*.swo
+
+# Git
+**/.git/
+**/.gitignore
+
+# OS files
+**/.DS_Store
+**/Thumbs.db
+
+# Documentation
+**/README.md
+**/CLAUDE.md
+**/AGENTS.md

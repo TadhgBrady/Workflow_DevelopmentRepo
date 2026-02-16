@@ -1,0 +1,135 @@
+# CI/CD Docker Compose Override
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d
+#
+# Purpose:
+#   Overrides the main docker-compose.yml for CI environments:
+#   - Removes host port mappings (not needed in CI)
+#   - Sets restart: "no" (fail fast rather than retry)
+#   - Pins deterministic environment variables (no .env file in CI)
+#   - Adds an integration-runner container that runs tests inside the network
+
+services:
+  # ---------------------------------------------------------------------------
+  # Override: NGINX — remove host port, use expose only
+  # ---------------------------------------------------------------------------
+  nginx-gateway:
+    ports: !reset []
+    expose:
+      - "80"
+    restart: "no"
+
+  # ---------------------------------------------------------------------------
+  # Override: PostgreSQL — remove host port exposure
+  # ---------------------------------------------------------------------------
+  db:
+    ports: !reset []
+    expose:
+      - "5432"
+    restart: "no"
+    environment:
+      POSTGRES_USER: crm_user
+      POSTGRES_PASSWORD: crm_password
+      POSTGRES_DB: crm_calendar
+
+  # ---------------------------------------------------------------------------
+  # Override: Redis — no changes needed (already internal-only)
+  # ---------------------------------------------------------------------------
+  redis:
+    restart: "no"
+
+  # ---------------------------------------------------------------------------
+  # Override: All application services — fail fast, deterministic env
+  # ---------------------------------------------------------------------------
+  user-db-access-service:
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://crm_user:crm_password@db:5432/crm_calendar
+      SECRET_KEY: ci-test-secret-key-not-for-production
+      DEBUG: "false"
+
+  customer-db-access-service:
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://crm_user:crm_password@db:5432/crm_calendar
+      SECRET_KEY: ci-test-secret-key-not-for-production
+      DEBUG: "false"
+
+  job-db-access-service:
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://crm_user:crm_password@db:5432/crm_calendar
+      SECRET_KEY: ci-test-secret-key-not-for-production
+      DEBUG: "false"
+
+  auth-service:
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://crm_user:crm_password@db:5432/crm_calendar
+      SECRET_KEY: ci-test-secret-key-not-for-production
+      USER_SERVICE_URL: http://user-db-access-service:8001
+      REDIS_URL: redis://redis:6379/0
+      DEBUG: "false"
+
+  user-bl-service:
+    restart: "no"
+    environment:
+      USER_SERVICE_URL: http://user-db-access-service:8001
+      AUTH_SERVICE_URL: http://auth-service:8005
+      SECRET_KEY: ci-test-secret-key-not-for-production
+      REDIS_URL: redis://redis:6379/1
+      DEBUG: "false"
+
+  job-bl-service:
+    restart: "no"
+    environment:
+      JOB_SERVICE_URL: http://job-db-access-service:8003
+      CUSTOMER_SERVICE_URL: http://customer-db-access-service:8002
+      USER_SERVICE_URL: http://user-db-access-service:8001
+      AUTH_SERVICE_URL: http://auth-service:8005
+      SECRET_KEY: ci-test-secret-key-not-for-production
+      REDIS_URL: redis://redis:6379/2
+      DEBUG: "false"
+
+  customer-bl-service:
+    restart: "no"
+    environment:
+      CUSTOMER_SERVICE_URL: http://customer-db-access-service:8002
+      JOB_SERVICE_URL: http://job-db-access-service:8003
+      AUTH_SERVICE_URL: http://auth-service:8005
+      SECRET_KEY: ci-test-secret-key-not-for-production
+      REDIS_URL: redis://redis:6379/3
+      DEBUG: "false"
+
+  frontend:
+    restart: "no"
+    environment:
+      USER_SERVICE_URL: http://user-bl-service:8004
+      CUSTOMER_SERVICE_URL: http://customer-bl-service:8007
+      JOB_SERVICE_URL: http://job-bl-service:8006
+      AUTH_SERVICE_URL: http://auth-service:8005
+      DEBUG: "false"
+
+  # ---------------------------------------------------------------------------
+  # NEW: Integration test runner
+  # ---------------------------------------------------------------------------
+  integration-runner:
+    image: python:3.11-slim
+    container_name: crm_integration_runner
+    working_dir: /tests
+    volumes:
+      - ../tests/integration:/tests:ro
+    environment:
+      INTEGRATION_BASE_URL: http://nginx-gateway
+    command: >
+      sh -c "
+        pip install --quiet -r requirements.txt &&
+        pytest . -v --timeout=30 --tb=short
+      "
+    depends_on:
+      nginx-gateway:
+        condition: service_healthy
+    restart: "no"
+    networks:
+      - crm_network
