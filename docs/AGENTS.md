@@ -858,7 +858,7 @@ For testing and development:
 | Job scheduling conflict logic | `services/job-bl-service/app/logic/scheduling.py` |
 | BL auth dependency (token verify via HTTP) | `services/job-bl-service/app/dependencies.py` |
 | Docker orchestration | `docker-compose.yml` |
-| Architecture docs | `CLAUDE.md`, `README.md` |
+| Architecture docs | `docs/CLAUDE.md`, `README.md` |
 
 ---
 

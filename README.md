@@ -1101,7 +1101,7 @@ docker compose up -d --build
 docker compose ps  # All should show "healthy"
 
 # 3. Run integration tests (from inside the network)
-docker compose -f docker-compose.yml -f docker-compose.ci.yml run --rm integration-runner
+docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml run --rm integration-runner
 
 # Or run directly from your machine (if you have Python + httpx installed):
 INTEGRATION_BASE_URL=http://localhost pytest tests/integration/ -v
@@ -1127,14 +1127,25 @@ In the GitLab CI pipeline, integration tests run as **Stage 6** (on `main` branc
 yr4-projectdevelopmentrepo/
 ├── .gitlab-ci.yml                  # 7-stage CI/CD pipeline definition
 ├── .gitignore                      # Git ignore rules
-├── .trivy.yaml                     # Trivy scanner configuration
 ├── docker-compose.yml              # Orchestrates all 11 application services
-├── docker-compose.ci.yml           # CI override (no host ports, deterministic env)
-├── docker-compose.sonarqube.yml    # SonarQube server (dev tooling, separate stack)
-├── sonar-project.properties        # SonarQube scanner settings
 ├── .env.example                    # Environment variable template
 ├── README.md                       # This file
-├── AGENTS.md                       # AI coding agent guidelines
+│
+├── ci/                             # CI/CD configuration files
+│   ├── .trivy.yaml                 # Trivy scanner configuration
+│   ├── docker-compose.ci.yml       # CI override (no host ports, deterministic env)
+│   ├── docker-compose.sonarqube.yml # SonarQube server (dev tooling, separate stack)
+│   └── sonar-project.properties    # SonarQube scanner settings
+│
+├── docs/                           # Project documentation
+│   ├── AGENTS.md                   # AI coding agent guidelines
+│   ├── CI_README.md                # CI/CD setup & usage guide
+│   └── CLAUDE.md                   # Claude-specific context
+│
+├── assets/                         # Project images and logos
+│   ├── Logo no background.png
+│   ├── logo no text.png
+│   └── logo.png
 │
 ├── scripts/
 │   ├── init-db.sql                 # DB schema, triggers, seed data
@@ -1245,7 +1256,7 @@ main branch (full pipeline):
 | **Manual deploy gate** | Automatic deployment to production is risky for a microservices app with 11 services. A human reviews the pipeline results before triggering deployment. |
 | **Integration runner as a container** | Running tests inside the Docker network avoids port mapping issues. The runner hits `http://nginx-gateway` directly — same as services communicate internally. |
 | **CRITICAL-only blocking for Trivy** | Blocking on CRITICAL only avoids false-positive fatigue. HIGH vulnerabilities are reported in artifacts for review but don't break the pipeline. Can be tightened later. |
-| **Separate compose files** | `docker-compose.yml` (app), `docker-compose.ci.yml` (CI overrides), `docker-compose.sonarqube.yml` (dev tooling). Keeps each concern isolated and composable. |
+| **Separate compose files** | `docker-compose.yml` (app), `ci/docker-compose.ci.yml` (CI overrides), `ci/docker-compose.sonarqube.yml` (dev tooling). Keeps each concern isolated and composable. |
 
 ### CI/CD Variables Required
 
@@ -1290,7 +1301,7 @@ SonarQube Community Edition runs self-hosted via Docker. It analyses all Python 
 
 ```bash
 # 1. Start SonarQube server (separate from the app stack)
-docker compose -f docker-compose.sonarqube.yml up -d
+docker compose -f ci/docker-compose.sonarqube.yml up -d
 
 # 2. Wait ~60 seconds for SonarQube to initialise
 #    Open http://localhost:9000 — default login: admin / admin
@@ -1305,14 +1316,15 @@ docker compose -f docker-compose.sonarqube.yml up -d
 # 5. Run the scanner (from project root):
 sonar-scanner \
   -Dsonar.host.url=http://localhost:9000 \
-  -Dsonar.token=YOUR_TOKEN_HERE
+  -Dsonar.token=YOUR_TOKEN_HERE \
+  -Dproject.settings=ci/sonar-project.properties
 
 # 6. View results at http://localhost:9000/dashboard?id=crm-calendar-microservices
 ```
 
 ### Configuration
 
-SonarQube is configured via `sonar-project.properties` at the project root:
+SonarQube is configured via `ci/sonar-project.properties`:
 
 - **Sources:** All code under `services/`
 - **Exclusions:** Test files, `__pycache__`, static assets, templates
@@ -1324,7 +1336,7 @@ SonarQube is configured via `sonar-project.properties` at the project root:
 | Decision | Rationale |
 |----------|-----------|
 | **Self-hosted (Docker)** | Free Community Edition, full control over data, runs on the same infrastructure as the app. No external dependency on SonarCloud. |
-| **Separate Compose file** | `docker-compose.sonarqube.yml` keeps SonarQube isolated from the application stack. It's dev tooling, not part of the app — shouldn't start with `docker compose up`. |
+| **Separate Compose file** | `ci/docker-compose.sonarqube.yml` keeps SonarQube isolated from the application stack. It's dev tooling, not part of the app — shouldn't start with `docker compose up`. |
 | **Quality gate blocks pipeline** | Code quality is a gate, not a suggestion. If SonarQube detects bugs or insufficient coverage on new code, the pipeline stops. This prevents technical debt from accumulating. |
 | **Coverage pass-through** | Unit test jobs produce `coverage.xml` → SonarQube picks them up in the next stage. No need to run tests twice. |
 
@@ -1347,7 +1359,7 @@ Trivy provides two layers of security scanning in the CI pipeline:
 
 ### Configuration
 
-Trivy is configured via `.trivy.yaml` at the project root:
+Trivy is configured via `ci/.trivy.yaml`:
 
 | Setting | Value | Rationale |
 |---------|-------|-----------|

@@ -250,7 +250,7 @@ test:frontend:
 # STAGE 2: CODE QUALITY — SonarQube static analysis (ALL branches)
 # =============================================================================
 # Runs after unit tests so it can consume coverage.xml artifacts.
-# Uses sonar-project.properties for configuration.
+# Uses ci/sonar-project.properties for configuration.
 #
 # Decision: Runs on ALL branches because code quality feedback should be
 # available on every MR. Fast (~1-2 min) and catches bugs, code smells,
@@ -279,6 +279,7 @@ sonarqube-analysis:
       -Dsonar.host.url="${SONAR_HOST_URL}"
       -Dsonar.token="${SONAR_TOKEN}"
       -Dsonar.qualitygate.wait=true
+      -Dproject.settings=ci/sonar-project.properties
   allow_failure: false
   rules:
     - if: $CI_MERGE_REQUEST_ID
@@ -303,9 +304,9 @@ trivy-code-scan:
   before_script: []  # Override default — Trivy doesn't need pip
   script:
     # Scan for CRITICAL vulns (exit 1 if found)
-    - trivy fs --severity CRITICAL --exit-code 1 --format table ./services/
+    - trivy fs --config ci/.trivy.yaml --severity CRITICAL --exit-code 1 --format table ./services/
     # Also produce a full report (HIGH + CRITICAL) as an artifact for review
-    - trivy fs --severity HIGH,CRITICAL --exit-code 0 --format json --output trivy-code-report.json ./services/
+    - trivy fs --config ci/.trivy.yaml --severity HIGH,CRITICAL --exit-code 0 --format json --output trivy-code-report.json ./services/
   artifacts:
     paths:
       - trivy-code-report.json
@@ -472,7 +473,7 @@ integration-tests:
     - apk add --no-cache docker-compose || true
 
     # Start the full stack with CI overrides
-    - docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d --build
+    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml up -d --build
 
     # Wait for all services to be healthy (up to 120s)
     - |
@@ -480,8 +481,8 @@ integration-tests:
       TIMEOUT=120
       ELAPSED=0
       while [ $ELAPSED -lt $TIMEOUT ]; do
-        HEALTHY=$(docker compose -f docker-compose.yml -f docker-compose.ci.yml ps --format json | grep -c '"healthy"' || true)
-        TOTAL=$(docker compose -f docker-compose.yml -f docker-compose.ci.yml ps --format json | grep -c '"running"\|"healthy"' || true)
+        HEALTHY=$(docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml ps --format json | grep -c '"healthy"' || true)
+        TOTAL=$(docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml ps --format json | grep -c '"running"\|"healthy"' || true)
         echo "  Healthy: $HEALTHY / Running: $TOTAL (${ELAPSED}s elapsed)"
         if [ "$HEALTHY" -ge 10 ]; then
           echo "All services healthy!"
@@ -495,13 +496,13 @@ integration-tests:
     - >
       docker compose
       -f docker-compose.yml
-      -f docker-compose.ci.yml
+      -f ci/docker-compose.ci.yml
       run --rm integration-runner
 
   after_script:
     # Always collect logs for debugging, even on failure
-    - docker compose -f docker-compose.yml -f docker-compose.ci.yml logs --tail=100 > integration-logs.txt 2>&1 || true
-    - docker compose -f docker-compose.yml -f docker-compose.ci.yml down -v || true
+    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml logs --tail=100 > integration-logs.txt 2>&1 || true
+    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml down -v || true
   artifacts:
     paths:
       - integration-logs.txt

@@ -1,7 +1,7 @@
 # SonarQube Docker Compose — Code Quality Analysis
 #
 # Usage:
-#   docker compose -f docker-compose.sonarqube.yml up -d
+#   docker compose -f ci/docker-compose.sonarqube.yml up -d
 #   Open http://localhost:9000 (default admin/admin)
 #
 # Purpose:
@@ -10,13 +10,13 @@
 #   Runs separately from the application stack — dev tooling only.
 #
 # Setup:
-#   1. Start:  docker compose -f docker-compose.sonarqube.yml up -d
+#   1. Start:  docker compose -f ci/docker-compose.sonarqube.yml up -d
 #   2. Wait ~60s for SonarQube to initialise
 #   3. Open http://localhost:9000, log in as admin/admin
 #   4. Create a project: "crm-calendar-microservices"
 #   5. Generate a token: Administration → Security → Tokens
 #   6. Store token as SONAR_TOKEN in GitLab CI/CD variables
-#   7. Run analysis: sonar-scanner (uses sonar-project.properties)
+#   7. Run analysis: sonar-scanner -Dproject.settings=ci/sonar-project.properties
 
 services:
   sonarqube:

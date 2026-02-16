@@ -5,7 +5,7 @@ Provides shared fixtures for all integration tests that run against the
 live Docker Compose stack. Tests hit real services through NGINX — no mocks.
 
 Requirements:
-    - Full stack running via: docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d
+    - Full stack running via: docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml up -d
     - All services healthy before tests start
     - Demo seed data loaded (owner@demo.com / password123)
 """

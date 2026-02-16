@@ -120,11 +120,11 @@ SonarQube runs as a self-hosted Docker container. You need to set it up **once**
 
 ```bash
 # 1. Start SonarQube (from the project root)
-docker compose -f docker-compose.sonarqube.yml up -d
+docker compose -f ci/docker-compose.sonarqube.yml up -d
 
 # 2. Wait about 60 seconds for it to initialise
 #    Check status:
-docker compose -f docker-compose.sonarqube.yml logs -f sonarqube
+docker compose -f ci/docker-compose.sonarqube.yml logs -f sonarqube
 #    Look for: "SonarQube is operational"
 
 # 3. Open the dashboard
@@ -386,16 +386,16 @@ docker compose down
 
 ```bash
 # This runs the integration-runner container inside the Docker network
-docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d --build
-docker compose -f docker-compose.yml -f docker-compose.ci.yml run --rm integration-runner
-docker compose -f docker-compose.yml -f docker-compose.ci.yml down -v
+docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml up -d --build
+docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml run --rm integration-runner
+docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml down -v
 ```
 
 ### SonarQube Scan
 
 ```bash
 # 1. Start SonarQube (if not already running)
-docker compose -f docker-compose.sonarqube.yml up -d
+docker compose -f ci/docker-compose.sonarqube.yml up -d
 
 # 2. Wait for it to be ready (~60 seconds)
 #    Check: http://localhost:9000
@@ -406,7 +406,8 @@ docker compose -f docker-compose.sonarqube.yml up -d
 # 4. Run the scanner
 sonar-scanner \
   -Dsonar.host.url=http://localhost:9000 \
-  -Dsonar.token=YOUR_TOKEN_HERE
+  -Dsonar.token=YOUR_TOKEN_HERE \
+  -Dproject.settings=ci/sonar-project.properties
 
 # 5. View results at http://localhost:9000/dashboard?id=crm-calendar-microservices
 ```
@@ -450,7 +451,7 @@ trivy fs --severity HIGH,CRITICAL --format json --output report.json ./services/
 | Symptom | Fix |
 |---------|-----|
 | "Not authorized" / 401 | `SONAR_TOKEN` is wrong or expired. Generate a new one in SonarQube dashboard. |
-| "Project not found" | `sonar.projectKey` in `sonar-project.properties` must match the project key in SonarQube. It should be `crm-calendar-microservices`. |
+| "Project not found" | `sonar.projectKey` in `ci/sonar-project.properties` must match the project key in SonarQube. It should be `crm-calendar-microservices`. |
 | "Quality Gate FAILED" | This is intentional — fix the issues shown in the SonarQube dashboard. Common: insufficient coverage on new code, code smells, bugs. |
 | Connection refused | SonarQube is not running, or `SONAR_HOST_URL` points to the wrong address. The runner must be able to reach SonarQube over the network. |
 
@@ -459,7 +460,7 @@ trivy fs --severity HIGH,CRITICAL --format json --output report.json ./services/
 | Symptom | Fix |
 |---------|-----|
 | "CRITICAL vulnerability found" (exit code 1) | A Python dependency has a known CRITICAL CVE. Update the dependency: `pip install --upgrade <package>` and update `requirements.txt`. |
-| Scan takes too long / times out | Add `--timeout 15m` to the trivy command, or check if `.trivy.yaml` has `timeout` set too low. |
+| Scan takes too long / times out | Add `--timeout 15m` to the trivy command, or check if `ci/.trivy.yaml` has `timeout` set too low. |
 
 ### Build stage fails
 
@@ -475,7 +476,7 @@ trivy fs --severity HIGH,CRITICAL --format json --output report.json ./services/
 |---------|-----|
 | "Cannot connect to http://nginx-gateway" | Services aren't healthy yet. Increase the wait timeout in the CI job (currently 120s). |
 | Login fails (401/500) | The database might not have seed data. Check that `scripts/init-db.sql` runs during `docker compose up`. |
-| Tests pass locally but fail in CI | CI uses `docker-compose.ci.yml` overrides. Check the environment variables there match what the app expects. |
+| Tests pass locally but fail in CI | CI uses `ci/docker-compose.ci.yml` overrides. Check the environment variables there match what the app expects. |
 
 ### Deploy stage
 
@@ -512,10 +513,10 @@ Complete list of all variables used by the pipeline:
 |------|-------------|
 | `.gitlab-ci.yml` | The pipeline definition — 7 stages, all job configurations, rules |
 | `docker-compose.yml` | Main application stack (11 services + Postgres + Redis) |
-| `docker-compose.ci.yml` | CI overrides — removes ports, pins env vars, adds integration-runner |
-| `docker-compose.sonarqube.yml` | SonarQube + its own Postgres (separate from the app) |
-| `sonar-project.properties` | SonarQube scanner config — project key, sources, exclusions, coverage paths |
-| `.trivy.yaml` | Trivy scanner config — severity policy, skip-dirs, timeout |
+| `ci/docker-compose.ci.yml` | CI overrides — removes ports, pins env vars, adds integration-runner |
+| `ci/docker-compose.sonarqube.yml` | SonarQube + its own Postgres (separate from the app) |
+| `ci/sonar-project.properties` | SonarQube scanner config — project key, sources, exclusions, coverage paths |
+| `ci/.trivy.yaml` | Trivy scanner config — severity policy, skip-dirs, timeout |
 | `.gitignore` | Keeps build artifacts, caches, and secrets out of Git |
 | `services/.dockerignore` | Keeps tests, caches, and IDE files out of Docker images |
 | `tests/integration/conftest.py` | Integration test fixtures — HTTP client, auth tokens, health check |
