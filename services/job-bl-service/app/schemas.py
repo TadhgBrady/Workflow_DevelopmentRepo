@@ -25,7 +25,7 @@ class JobCreateRequest(BaseModel):
 
     title: str = Field(..., min_length=1, max_length=200)
     description: Optional[str] = None
-    customer_id: int
+    customer_id: Optional[int] = None
     assigned_to: Optional[int] = None
     status: str = Field(default="pending", description="pending | scheduled | in_progress | completed | cancelled")
     priority: str = Field(default="normal", description="low | normal | high | urgent")
@@ -84,7 +84,7 @@ class JobResponse(BaseModel):
     id: int
     title: str
     description: Optional[str] = None
-    customer_id: int
+    customer_id: Optional[int] = None
     owner_id: int
     assigned_to: Optional[int] = None
     status: str

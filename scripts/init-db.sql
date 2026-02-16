@@ -327,7 +327,7 @@ ON CONFLICT (email) DO NOTHING;
 INSERT INTO users (email, hashed_password, first_name, last_name, role, is_active, owner_id, company_id, organization_id)
 VALUES (
     'superadmin@system.local',
-    '$2b$12$HyJZyi8NViS4R.tlKYvaqO/IfnFY3Iy7B41z7oy4doo9bpTXZVQJm',
+    '$2b$12$1eiIljOPjToirmKdjJPOZOIKS6MkU9i1uH/bstLn4PMSPqv2hLN6O',
     'System',
     'Administrator',
     'superadmin',
@@ -336,6 +336,20 @@ VALUES (
     NULL,
     NULL
 ) ON CONFLICT (email) DO NOTHING;
+
+-- Insert demo admin user (password: "password123")
+INSERT INTO users (email, hashed_password, first_name, last_name, role, owner_id, is_active, company_id)
+SELECT 
+    'admin@demo.com',
+    '$2b$12$HyJZyi8NViS4R.tlKYvaqO/IfnFY3Iy7B41z7oy4doo9bpTXZVQJm',
+    'Demo',
+    'Admin',
+    'admin',
+    o.id,
+    TRUE,
+    o.company_id
+FROM users o WHERE o.email = 'owner@demo.com'
+ON CONFLICT (email) DO NOTHING;
 
 -- Insert demo employee record
 INSERT INTO employees (user_id, owner_id, department, position, phone, hire_date, hourly_rate, skills, notes, is_active)

@@ -11,11 +11,10 @@
 **/*.pyd
 **/.pytest_cache/
 
-# Test artifacts (tests don't belong in production images)
+# Test artifacts
 **/htmlcov/
 **/.coverage
 **/coverage.xml
-**/pytest.ini
 
 # Virtual environments
 **/.venv/

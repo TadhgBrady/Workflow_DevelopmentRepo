@@ -594,14 +594,26 @@ Refresh tokens are opaque strings (`secrets.token_urlsafe(48)`), stored as SHA-2
 
 ### Role-Based Access Control
 
-| Role | Can View | Can Create/Edit | Can Delete | Can Invite | Can Manage Roles | Platform Admin |
-|------|:---:|:---:|:---:|:---:|:---:|:---:|
-| `superadmin` | ✓ (all tenants) | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `owner` | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ |
-| `admin` | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ |
-| `manager` | ✓ | ✓ | Limited | ✗ | ✗ | ✗ |
-| `employee` | ✓ | Own jobs only | ✗ | ✗ | ✗ | ✗ |
-| `viewer` | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ |
+**Six roles exist** — defined in the DB CHECK constraint, Python enum (`UserRole`), JWT claims, and `ROLE_HIERARCHY`:
+
+| Role | Hierarchy | Can View | Can Create/Edit | Can Delete | Can Invite | Can Manage Roles | Platform Admin |
+|------|:---------:|:---:|:---:|:---:|:---:|:---:|:---:|
+| `superadmin` | 100 | ✓ (all tenants) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `owner` | 80 | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ |
+| `admin` | 60 | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ |
+| `manager` | 40 | ✓ | ✓ | Limited | ✗ | ✗ | ✗ |
+| `employee` | 20 | ✓ | Own jobs only | ✗ | ✗ | ✗ | ✗ |
+| `viewer` | 10 | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ |
+
+**Superadmin** is a platform-level role that sits above the tenant hierarchy. It has NO `owner_id`, NO `company_id`, and NO `organization_id` — it can impersonate any tenant and access all data across the platform. Superadmin users are managed through the `admin-bl-service`.
+
+**Owner vs Admin:** Functionally identical for tenant-scoped operations. Every `require_role()` call uses `("owner", "admin")`. The structural difference is that an owner's `owner_id` is their own `id` (tenant root), whereas an admin's `owner_id` references the tenant owner.
+
+**Role definitions are in:**
+- **Python enum** — `services/user-db-access-service/app/models/user.py` (`UserRole`)
+- **SQL constraint** — `scripts/init-db.sql` (`CONSTRAINT valid_role`)
+- **Hierarchy** — `services/shared/common/auth.py` (`ROLE_HIERARCHY`)
+- **BL/Auth schemas** — `services/user-bl-service/app/schemas.py` and `services/auth-service/app/schemas/auth.py`
 
 Role enforcement uses a numeric hierarchy in `common/auth.py`:
 ```python
@@ -856,6 +868,7 @@ For testing and development:
 |------|-------|----------|
 | Superadmin | `superadmin@system.local` | `SuperAdmin123!` |
 | Owner | `owner@demo.com` | `password123` |
+| Admin | `admin@demo.com` | `password123` |
 | Employee | `employee@demo.com` | `password123` |
 
 ---

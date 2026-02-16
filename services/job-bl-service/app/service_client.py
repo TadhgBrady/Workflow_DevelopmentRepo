@@ -198,11 +198,16 @@ async def create_job(payload: dict) -> dict:
         raise _unavailable("Job DB Access Service")
 
 
-async def update_job(job_id: int, payload: dict) -> dict:
+async def update_job(job_id: int, payload: dict, changed_by_id: int = None) -> dict:
     """Update a job and invalidate cache."""
     try:
         db_payload = _to_db_payload(payload)
-        resp = await _job_client.put(f"{_API}/jobs/{job_id}", json=db_payload)
+        params = {}
+        if changed_by_id is not None:
+            params["changed_by_id"] = changed_by_id
+        resp = await _job_client.put(
+            f"{_API}/jobs/{job_id}", json=db_payload, params=params
+        )
         data = await _handle(resp)
         data = _from_db_response(data)
         await cache_delete(f"{_CK_JOB}:{job_id}")

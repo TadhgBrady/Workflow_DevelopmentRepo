@@ -149,7 +149,7 @@ class TestCriticalBusinessPath:
             cal_resp = http_client.get(
                 "/api/v1/jobs/calendar",
                 headers=owner_headers,
-                params={"year": 2026, "month": 2},
+                params={"start_date": "2026-02-01", "end_date": "2026-02-28"},
             )
             assert cal_resp.status_code == 200
 

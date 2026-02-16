@@ -14,7 +14,7 @@ Models
 """
 
 from datetime import datetime
-from typing import Optional, List
+from typing import Any, Optional, List
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
 
 from ..models.user import UserRole
@@ -428,7 +428,7 @@ class PlatformSettingCreate(BaseModel):
     """
 
     key: str = Field(..., min_length=1, max_length=100)
-    value: Optional[dict] = None
+    value: Any = None
     description: Optional[str] = Field(None, max_length=500)
 
 
@@ -441,9 +441,7 @@ class PlatformSettingUpdate(BaseModel):
         description: Updated description (optional).
     """
 
-    model_config = ConfigDict(extra="forbid")
-
-    value: Optional[dict] = None
+    value: Any = None
     description: Optional[str] = Field(None, max_length=500)
 
 
@@ -462,7 +460,7 @@ class PlatformSettingResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     key: str
-    value: Optional[dict] = None
+    value: Any = None
     description: Optional[str] = None
     updated_by: Optional[int] = None
     updated_at: Optional[datetime] = None

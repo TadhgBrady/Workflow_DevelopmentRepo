@@ -198,10 +198,9 @@ class TestCustomerNotes:
 
         # Create a note
         note_resp = http_client.post(
-            f"/api/v1/notes/",
+            f"/api/v1/notes/{customer_id}",
             headers=owner_headers,
             json={
-                "customer_id": customer_id,
                 "content": "Integration test note — should be cleaned up.",
             },
         )

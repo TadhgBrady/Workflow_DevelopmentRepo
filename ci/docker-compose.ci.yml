@@ -16,6 +16,8 @@ services:
   # ---------------------------------------------------------------------------
   nginx-gateway:
     restart: "no"
+    volumes:
+      - ../services/nginx/nginx-ci.conf:/etc/nginx/nginx.conf:ro
 
   # ---------------------------------------------------------------------------
   # Override: PostgreSQL — remove host port exposure
@@ -96,6 +98,15 @@ services:
       REDIS_URL: redis://redis:6379/3
       DEBUG: "false"
 
+  admin-bl-service:
+    restart: "no"
+    environment:
+      USER_SERVICE_URL: http://user-db-access-service:8001
+      AUTH_SERVICE_URL: http://auth-service:8005
+      SECRET_KEY: ci-test-secret-key-not-for-production
+      REDIS_URL: redis://redis:6379/4
+      DEBUG: "false"
+
   frontend:
     restart: "no"
     environment:
@@ -119,7 +130,7 @@ services:
     command: >
       sh -c "
         pip install --quiet -r requirements.txt &&
-        pytest . -v --timeout=30 --tb=short
+        pytest . -v --timeout=30 --tb=short -x
       "
     depends_on:
       nginx-gateway:

@@ -1029,3 +1029,270 @@ class TestPlatformSettingsAPI:
         keys = [s["key"] for s in data["items"]]
         assert "setting_a" in keys
         assert "setting_b" in keys
+
+
+# ==============================================================================
+# Additional Route Coverage Tests
+# ==============================================================================
+
+
+class TestUserListPagePerPage:
+    """Tests for page/per_page pagination style on GET /api/v1/users."""
+
+    async def test_page_per_page_pagination(
+        self, client: AsyncClient, sample_user_data: dict
+    ) -> None:
+        """Test page/per_page overrides skip/limit."""
+        for i in range(5):
+            await client.post(
+                "/api/v1/users",
+                json={**sample_user_data, "email": f"page{i}@test.com"},
+            )
+        response = await client.get("/api/v1/users?page=1&per_page=2")
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data["items"]) <= 2
+        assert data["page"] == 1
+        assert data["per_page"] == 2
+        assert data["pages"] >= 1
+
+    async def test_page_two(
+        self, client: AsyncClient, sample_user_data: dict
+    ) -> None:
+        """Test navigating to page 2."""
+        for i in range(4):
+            await client.post(
+                "/api/v1/users",
+                json={**sample_user_data, "email": f"pg2_{i}@test.com"},
+            )
+        response = await client.get("/api/v1/users?page=2&per_page=2")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["page"] == 2
+
+    async def test_filter_is_active(
+        self, client: AsyncClient, sample_user_data: dict
+    ) -> None:
+        """Test is_active filter on user list."""
+        resp = await client.post(
+            "/api/v1/users",
+            json={**sample_user_data, "email": "active_filter@test.com"},
+        )
+        user_id = resp.json()["id"]
+        await client.delete(f"/api/v1/users/{user_id}")  # deactivate
+        response = await client.get("/api/v1/users?is_active=false")
+        assert response.status_code == 200
+        for user in response.json()["items"]:
+            assert user["is_active"] is False
+
+
+class TestEmployeeUpdateEndpoint:
+    """Tests for PUT /api/v1/employees/{id} endpoint."""
+
+    async def test_update_employee_position(
+        self,
+        client: AsyncClient,
+        sample_owner_data: dict,
+        sample_user_data: dict,
+        sample_employee_data: dict,
+    ) -> None:
+        """Test updating employee position via API."""
+        owner_resp = await client.post("/api/v1/users", json=sample_owner_data)
+        owner_id = owner_resp.json()["id"]
+        user_resp = await client.post(
+            "/api/v1/users",
+            json={**sample_user_data, "owner_id": owner_id},
+        )
+        user_id = user_resp.json()["id"]
+        emp_resp = await client.post(
+            "/api/v1/employees",
+            json={**sample_employee_data, "user_id": user_id, "owner_id": owner_id},
+        )
+        emp_id = emp_resp.json()["id"]
+        response = await client.put(
+            f"/api/v1/employees/{emp_id}",
+            json={"position": "Senior Plumber"},
+        )
+        assert response.status_code == 200
+        assert response.json()["position"] == "Senior Plumber"
+
+
+class TestEmployeesByOwnerEndpoint:
+    """Tests for GET /api/v1/users/{user_id}/employees endpoint."""
+
+    async def test_list_employees_by_owner(
+        self,
+        client: AsyncClient,
+        sample_owner_data: dict,
+        sample_user_data: dict,
+        sample_employee_data: dict,
+    ) -> None:
+        """Test listing employees under a specific owner."""
+        owner_resp = await client.post("/api/v1/users", json=sample_owner_data)
+        owner_id = owner_resp.json()["id"]
+        user_resp = await client.post(
+            "/api/v1/users",
+            json={**sample_user_data, "owner_id": owner_id},
+        )
+        user_id = user_resp.json()["id"]
+        await client.post(
+            "/api/v1/employees",
+            json={**sample_employee_data, "user_id": user_id, "owner_id": owner_id},
+        )
+        response = await client.get(f"/api/v1/users/{owner_id}/employees")
+        assert response.status_code == 200
+        data = response.json()
+        assert isinstance(data, list)
+        assert len(data) >= 1
+        assert data[0]["owner_id"] == owner_id
+
+    async def test_list_employees_empty_owner(
+        self, client: AsyncClient, sample_owner_data: dict
+    ) -> None:
+        """Test listing employees for owner with no employees returns empty."""
+        owner_resp = await client.post("/api/v1/users", json=sample_owner_data)
+        owner_id = owner_resp.json()["id"]
+        response = await client.get(f"/api/v1/users/{owner_id}/employees")
+        assert response.status_code == 200
+        assert response.json() == []
+
+
+class TestInternalAuthEdgeCases:
+    """Test additional paths in /internal/authenticate endpoint."""
+
+    async def test_authenticate_owner_returns_self_as_owner_id(
+        self, client: AsyncClient
+    ) -> None:
+        """Owner users have owner_id = their own id."""
+        owner_data = {
+            "email": "owner_auth@test.com",
+            "password": "Str0ng!Pass",
+            "first_name": "Own",
+            "last_name": "Er",
+            "role": "owner",
+        }
+        await client.post("/api/v1/users", json=owner_data)
+        response = await client.post(
+            "/api/v1/internal/authenticate",
+            json={"email": "owner_auth@test.com", "password": "Str0ng!Pass"},
+        )
+        data = response.json()
+        assert data["authenticated"] is True
+        assert data["owner_id"] == data["user_id"]
+
+    async def test_authenticate_employee_returns_actual_owner_id(
+        self,
+        client: AsyncClient,
+        sample_owner_data: dict,
+        sample_employee_data: dict,
+    ) -> None:
+        """Employee users have owner_id = their employer's id."""
+        owner_resp = await client.post("/api/v1/users", json=sample_owner_data)
+        owner_id = owner_resp.json()["id"]
+        emp_user_data = {
+            "email": "emp_auth@test.com",
+            "password": "Str0ng!Pass",
+            "first_name": "Emp",
+            "last_name": "Loyee",
+            "role": "employee",
+            "owner_id": owner_id,
+        }
+        await client.post("/api/v1/users", json=emp_user_data)
+        response = await client.post(
+            "/api/v1/internal/authenticate",
+            json={"email": "emp_auth@test.com", "password": "Str0ng!Pass"},
+        )
+        data = response.json()
+        assert data["authenticated"] is True
+        assert data["owner_id"] == owner_id
+
+    async def test_authenticate_superadmin_returns_none_owner_id(
+        self, client: AsyncClient
+    ) -> None:
+        """Superadmin users have owner_id = None."""
+        sa_data = {
+            "email": "sa_auth@test.com",
+            "password": "Super!Admin1",
+            "first_name": "Super",
+            "last_name": "Admin",
+            "role": "superadmin",
+        }
+        await client.post("/api/v1/users", json=sa_data)
+        response = await client.post(
+            "/api/v1/internal/authenticate",
+            json={"email": "sa_auth@test.com", "password": "Super!Admin1"},
+        )
+        data = response.json()
+        assert data["authenticated"] is True
+        assert data["owner_id"] is None
+
+
+class TestCompanyAPI404:
+    """Tests for company 404 paths."""
+
+    async def test_get_nonexistent_company_returns_404(
+        self, client: AsyncClient
+    ) -> None:
+        response = await client.get("/api/v1/companies/99999")
+        assert response.status_code == 404
+
+    async def test_update_nonexistent_company_returns_404(
+        self, client: AsyncClient
+    ) -> None:
+        response = await client.put(
+            "/api/v1/companies/99999", json={"name": "NoCompany"}
+        )
+        assert response.status_code == 404
+
+
+class TestAuditLogPagination:
+    """Tests for audit log pagination params."""
+
+    async def test_audit_logs_pagination(self, client: AsyncClient) -> None:
+        """Test page/per_page on audit logs."""
+        for i in range(5):
+            await client.post(
+                "/api/v1/audit-logs",
+                json={"actor_id": 1, "action": f"test.action.{i}"},
+            )
+        response = await client.get("/api/v1/audit-logs?page=1&per_page=2")
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data["items"]) <= 2
+        assert data["total"] >= 5
+
+    async def test_audit_logs_filter_by_actor_id(
+        self, client: AsyncClient
+    ) -> None:
+        """Test actor_id filter on audit logs."""
+        await client.post(
+            "/api/v1/audit-logs",
+            json={"actor_id": 42, "action": "user42.action"},
+        )
+        await client.post(
+            "/api/v1/audit-logs",
+            json={"actor_id": 99, "action": "user99.action"},
+        )
+        response = await client.get("/api/v1/audit-logs?actor_id=42")
+        assert response.status_code == 200
+        for item in response.json()["items"]:
+            assert item["actor_id"] == 42
+
+
+class TestOrganizationPagination:
+    """Tests for organization list pagination."""
+
+    async def test_organization_list_page_per_page(
+        self, client: AsyncClient
+    ) -> None:
+        """Test page/per_page on organization list."""
+        for i in range(3):
+            await client.post(
+                "/api/v1/organizations",
+                json={"name": f"PgOrg{i}", "slug": f"pg-org-{i}"},
+            )
+        response = await client.get("/api/v1/organizations?page=1&per_page=2")
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data["items"]) <= 2
+        assert data["total"] >= 3

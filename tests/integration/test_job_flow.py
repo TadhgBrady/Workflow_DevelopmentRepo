@@ -64,7 +64,7 @@ class TestCalendarEndpoint:
         resp = http_client.get(
             "/api/v1/jobs/calendar",
             headers=owner_headers,
-            params={"year": 2026, "month": 2},
+            params={"start_date": "2026-02-01", "end_date": "2026-02-28"},
         )
         assert resp.status_code == 200
 
@@ -145,7 +145,7 @@ class TestJobCRUD:
             "title": "Integration Test Job",
             "description": "Created by integration tests — safe to delete.",
             "status": "pending",
-            "priority": "medium",
+            "priority": "normal",
         }
         if customer_id:
             create_payload["customer_id"] = customer_id

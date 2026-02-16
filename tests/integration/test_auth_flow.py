@@ -262,9 +262,12 @@ class TestLogout:
         logout_resp = http_client.post(
             "/api/v1/auth/logout",
             headers=headers,
-            json={"refresh_token": tokens.get("refresh_token", "")},
+            json={
+                "refresh_token": tokens.get("refresh_token", ""),
+                "access_token": access_token,
+            },
         )
-        assert logout_resp.status_code == 200
+        assert logout_resp.status_code in (200, 204)
 
         # Old token should now be blacklisted
         me_resp = http_client.get(

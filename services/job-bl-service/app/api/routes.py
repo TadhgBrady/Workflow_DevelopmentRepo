@@ -100,21 +100,22 @@ async def create_job(
     hierarchy check.  Validates that the referenced customer belongs
     to the same tenant before creating.
     """
-    # Validate customer belongs to tenant
-    try:
-        customer = await service_client.get_customer(body.customer_id)
-        if not verify_tenant_access(current_user, customer.get("owner_id")):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Customer does not belong to your tenant",
-            )
-    except HTTPException as e:
-        if e.status_code == 404:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Customer not found",
-            )
-        raise
+    # Validate customer belongs to tenant (skip if no customer_id)
+    if body.customer_id is not None:
+        try:
+            customer = await service_client.get_customer(body.customer_id)
+            if not verify_tenant_access(current_user, customer.get("owner_id")):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Customer does not belong to your tenant",
+                )
+        except HTTPException as e:
+            if e.status_code == 404:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Customer not found",
+                )
+            raise
 
     # Time validation
     if body.start_time and body.end_time and body.start_time >= body.end_time:
@@ -220,7 +221,9 @@ async def update_job(
         raise HTTPException(status_code=403, detail="Access denied")
 
     payload = body.model_dump(exclude_unset=True, mode="json")
-    return await service_client.update_job(job_id, payload)
+    return await service_client.update_job(
+        job_id, payload, changed_by_id=current_user.user_id
+    )
 
 
 @router.delete("/jobs/{job_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -279,7 +282,9 @@ async def assign_job(
         update_payload["end_time"] = body.end_time.isoformat()
         update_payload["status"] = "scheduled"
 
-    return await service_client.update_job(job_id, update_payload)
+    return await service_client.update_job(
+        job_id, update_payload, changed_by_id=current_user.user_id
+    )
 
 
 @router.post("/jobs/{job_id}/schedule", response_model=JobResponse)
@@ -327,7 +332,9 @@ async def schedule_job(
     if body.assigned_to:
         update_payload["assigned_to"] = body.assigned_to
 
-    return await service_client.update_job(job_id, update_payload)
+    return await service_client.update_job(
+        job_id, update_payload, changed_by_id=current_user.user_id
+    )
 
 
 @router.put("/jobs/{job_id}/status", response_model=JobResponse)
@@ -350,7 +357,9 @@ async def update_job_status(
     if body.notes:
         update_payload["notes"] = body.notes
 
-    return await service_client.update_job(job_id, update_payload)
+    return await service_client.update_job(
+        job_id, update_payload, changed_by_id=current_user.user_id
+    )
 
 
 @router.post(
