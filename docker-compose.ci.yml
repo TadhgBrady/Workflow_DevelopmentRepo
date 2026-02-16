@@ -15,18 +15,12 @@ services:
   # Override: NGINX — remove host port, use expose only
   # ---------------------------------------------------------------------------
   nginx-gateway:
-    ports: !reset []
-    expose:
-      - "80"
     restart: "no"
 
   # ---------------------------------------------------------------------------
   # Override: PostgreSQL — remove host port exposure
   # ---------------------------------------------------------------------------
   db:
-    ports: !reset []
-    expose:
-      - "5432"
     restart: "no"
     environment:
       POSTGRES_USER: crm_user
