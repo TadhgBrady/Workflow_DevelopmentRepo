@@ -4,14 +4,14 @@
 #
 # Pipeline Architecture (7 stages):
 #
-#   Feature branches / MRs:  test → quality → scan:code
-#   main branch:             test → quality → scan:code → build → scan:image → integration → deploy
+#   Any branch push:  test → quality → scan:code
+#   Merged into main: test → quality → scan:code → build → scan:image → integration → deploy (manual gate)
 #
 # Decision rationale:
-#   - Feature branches get fast feedback (unit tests + SonarQube + Trivy code scan)
-#   - main branch gets the full pipeline including Docker builds, image scanning,
+#   - Every branch push gets fast feedback (unit tests + SonarQube + Trivy code scan)
+#   - Only main gets the full pipeline including Docker builds, image scanning,
 #     integration tests, and deployment trigger
-#   - This balances CI speed on MRs (~5-7 min) with thorough validation on main (~15-20 min)
+#   - This balances CI speed on feature branches (~5-7 min) with thorough validation on main (~15-20 min)
 
 stages:
   - test            # Unit tests per service (all branches)
@@ -53,6 +53,7 @@ default:
 # =============================================================================
 # Each service runs in parallel. DB-access services spin up Postgres.
 # Coverage reports (Cobertura XML) are passed as artifacts to the quality stage.
+# Runs on every branch push so developers get immediate feedback.
 
 test:auth-service:
   stage: test
@@ -71,9 +72,7 @@ test:auth-service:
       - services/auth-service/coverage.xml
     expire_in: 1 hour
   rules:
-    - if: $CI_MERGE_REQUEST_ID
-    - if: $CI_COMMIT_BRANCH == "main"
-    - if: $CI_COMMIT_BRANCH == "develop"
+    - if: $CI_COMMIT_BRANCH
 
 test:admin-bl-service:
   stage: test
@@ -92,9 +91,7 @@ test:admin-bl-service:
       - services/admin-bl-service/coverage.xml
     expire_in: 1 hour
   rules:
-    - if: $CI_MERGE_REQUEST_ID
-    - if: $CI_COMMIT_BRANCH == "main"
-    - if: $CI_COMMIT_BRANCH == "develop"
+    - if: $CI_COMMIT_BRANCH
 
 test:customer-db-access-service:
   stage: test
@@ -121,9 +118,7 @@ test:customer-db-access-service:
       - services/customer-db-access-service/coverage.xml
     expire_in: 1 hour
   rules:
-    - if: $CI_MERGE_REQUEST_ID
-    - if: $CI_COMMIT_BRANCH == "main"
-    - if: $CI_COMMIT_BRANCH == "develop"
+    - if: $CI_COMMIT_BRANCH
 
 test:customer-bl-service:
   stage: test
@@ -142,9 +137,7 @@ test:customer-bl-service:
       - services/customer-bl-service/coverage.xml
     expire_in: 1 hour
   rules:
-    - if: $CI_MERGE_REQUEST_ID
-    - if: $CI_COMMIT_BRANCH == "main"
-    - if: $CI_COMMIT_BRANCH == "develop"
+    - if: $CI_COMMIT_BRANCH
 
 test:job-db-access-service:
   stage: test
@@ -171,9 +164,7 @@ test:job-db-access-service:
       - services/job-db-access-service/coverage.xml
     expire_in: 1 hour
   rules:
-    - if: $CI_MERGE_REQUEST_ID
-    - if: $CI_COMMIT_BRANCH == "main"
-    - if: $CI_COMMIT_BRANCH == "develop"
+    - if: $CI_COMMIT_BRANCH
 
 test:job-bl-service:
   stage: test
@@ -192,9 +183,7 @@ test:job-bl-service:
       - services/job-bl-service/coverage.xml
     expire_in: 1 hour
   rules:
-    - if: $CI_MERGE_REQUEST_ID
-    - if: $CI_COMMIT_BRANCH == "main"
-    - if: $CI_COMMIT_BRANCH == "develop"
+    - if: $CI_COMMIT_BRANCH
 
 test:user-db-access-service:
   stage: test
@@ -221,9 +210,7 @@ test:user-db-access-service:
       - services/user-db-access-service/coverage.xml
     expire_in: 1 hour
   rules:
-    - if: $CI_MERGE_REQUEST_ID
-    - if: $CI_COMMIT_BRANCH == "main"
-    - if: $CI_COMMIT_BRANCH == "develop"
+    - if: $CI_COMMIT_BRANCH
 
 test:user-bl-service:
   stage: test
@@ -242,9 +229,7 @@ test:user-bl-service:
       - services/user-bl-service/coverage.xml
     expire_in: 1 hour
   rules:
-    - if: $CI_MERGE_REQUEST_ID
-    - if: $CI_COMMIT_BRANCH == "main"
-    - if: $CI_COMMIT_BRANCH == "develop"
+    - if: $CI_COMMIT_BRANCH
 
 test:frontend:
   stage: test
@@ -263,9 +248,7 @@ test:frontend:
       - services/frontend/coverage.xml
     expire_in: 1 hour
   rules:
-    - if: $CI_MERGE_REQUEST_ID
-    - if: $CI_COMMIT_BRANCH == "main"
-    - if: $CI_COMMIT_BRANCH == "develop"
+    - if: $CI_COMMIT_BRANCH
 
 # =============================================================================
 # STAGE 2: CODE QUALITY — SonarQube static analysis (ALL branches)
@@ -274,7 +257,7 @@ test:frontend:
 # Uses ci/sonar-project.properties for configuration.
 #
 # Decision: Runs on ALL branches because code quality feedback should be
-# available on every MR. Fast (~1-2 min) and catches bugs, code smells,
+# available on every push. Fast (~1-2 min) and catches bugs, code smells,
 # and duplication early.
 #
 # Prerequisites:
@@ -303,9 +286,7 @@ sonarqube-analysis:
       -Dproject.settings=ci/sonar-project.properties
   allow_failure: false
   rules:
-    - if: $CI_MERGE_REQUEST_ID
-    - if: $CI_COMMIT_BRANCH == "main"
-    - if: $CI_COMMIT_BRANCH == "develop"
+    - if: $CI_COMMIT_BRANCH
 
 # =============================================================================
 # STAGE 3: TRIVY CODE SCAN — filesystem/dependency scan (ALL branches)
@@ -335,9 +316,7 @@ trivy-code-scan:
     when: always
   allow_failure: false
   rules:
-    - if: $CI_MERGE_REQUEST_ID
-    - if: $CI_COMMIT_BRANCH == "main"
-    - if: $CI_COMMIT_BRANCH == "develop"
+    - if: $CI_COMMIT_BRANCH
 
 # =============================================================================
 # STAGE 4: BUILD — Docker image builds (main only)
