@@ -520,23 +520,41 @@ integration-tests:
 # at gitlab.comp.dkit.ie/finalproject/Prototypes/yr4-projectdeploymentrepo.
 # Automatic deployment to prod is risky for a microservices app with 11 services.
 
-trigger-deploy:
+deploy:push-images:
   stage: deploy
-  image: alpine:latest
+  image: docker:24
+  services:
+    - name: docker:24-dind
+      alias: docker
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
   before_script: []
   script:
-    - apk add --no-cache curl
-    # Trigger the deployment repo pipeline, passing the image tag
-    - >
-      curl --fail --request POST
-      --form "token=${DEPLOY_REPO_TRIGGER_TOKEN}"
-      --form "ref=main"
-      --form "variables[IMAGE_TAG]=${IMAGE_TAG}"
-      --form "variables[IMAGE_VERSION]=${IMAGE_VERSION}"
-      --form "variables[SOURCE_COMMIT]=${CI_COMMIT_SHA}"
-      --form "variables[SOURCE_BRANCH]=${CI_COMMIT_BRANCH}"
-      "${DEPLOY_REPO_TRIGGER_URL}"
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+    
+    # Pull built images and push with additional tags
+    - |
+      for SERVICE in \
+        nginx \
+        auth-service \
+        user-db-access-service \
+        customer-db-access-service \
+        job-db-access-service \
+        user-bl-service \
+        job-bl-service \
+        customer-bl-service \
+        admin-bl-service \
+        frontend; do
+
+        IMAGE_LATEST="$IMAGE_TAG/$SERVICE:latest"
+        
+        if [ -n "$CI_COMMIT_TAG" ]; then
+          docker pull "$IMAGE_TAG/$SERVICE:$IMAGE_VERSION"
+          docker tag "$IMAGE_TAG/$SERVICE:$IMAGE_VERSION" "$IMAGE_TAG/$SERVICE:$CI_COMMIT_TAG"
+          docker push "$IMAGE_TAG/$SERVICE:$CI_COMMIT_TAG"
+        fi
+      done
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
-      when: manual
-      allow_failure: false
+    - if: $CI_COMMIT_TAG
+  allow_failure: false
