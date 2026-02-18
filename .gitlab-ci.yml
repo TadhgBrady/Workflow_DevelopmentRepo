@@ -4,22 +4,22 @@
 #
 # Pipeline Architecture (7 stages):
 #
-#   Any branch push:  test → quality → scan:code
-#   Merged into main: test → quality → scan:code → build → scan:image → integration → deploy (manual gate)
+#   Feature branches: test → scan:code → integration
+#   Main branch:       test → quality → scan:code → build → scan:image → integration → deploy (manual gate)
 #
 # Decision rationale:
-#   - Every branch push gets fast feedback (unit tests + SonarQube + Trivy code scan)
-#   - Only main gets the full pipeline including Docker builds, image scanning,
-#     integration tests, and deployment trigger
-#   - This balances CI speed on feature branches (~5-7 min) with thorough validation on main (~15-20 min)
+#   - Feature branches get fast feedback: unit tests + Trivy code scan + integration tests (~8-10 min)
+#   - SonarQube only runs on main (Community edition only stores results for one branch anyway)
+#   - Docker builds, image scanning, and deployment only trigger on main
+#   - Integration tests run on ALL branches so issues are caught before merging
 
 stages:
   - test            # Unit tests per service (all branches)
-  - quality         # SonarQube static analysis (all branches)
+  - quality         # SonarQube static analysis (main only)
   - scan:code       # Trivy filesystem/dependency scan (all branches)
   - build           # Docker image builds (main only)
   - scan:image      # Trivy image vulnerability scan (main only)
-  - integration     # Integration tests via docker-compose (main only)
+  - integration     # Integration tests via docker-compose (all branches)
   - deploy          # Push images + trigger deployment repo (main only)
 
 variables:
@@ -251,14 +251,14 @@ test:frontend:
     - if: $CI_COMMIT_BRANCH
 
 # =============================================================================
-# STAGE 2: CODE QUALITY — SonarQube static analysis (ALL branches)
+# STAGE 2: CODE QUALITY — SonarQube static analysis (main only)
 # =============================================================================
 # Runs after unit tests so it can consume coverage.xml artifacts.
-# Uses ci/sonar-project.properties for configuration.
+# Uses sonar-project.properties at the repo root.
 #
-# Decision: Runs on ALL branches because code quality feedback should be
-# available on every push. Fast (~1-2 min) and catches bugs, code smells,
-# and duplication early.
+# Decision: Main-only because SonarQube Community edition only stores results
+# for one branch. Running it on feature branches would waste CI minutes with
+# no visible output in the SonarQube UI.
 #
 # Prerequisites:
 #   - SONAR_HOST_URL set in GitLab CI/CD variables (e.g., http://sonarqube:9000)
@@ -283,7 +283,7 @@ sonarqube-analysis:
     - sonar-scanner -Dsonar.host.url="${SONAR_HOST_URL}"
   allow_failure: false
   rules:
-    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_BRANCH == "main"
 
 # =============================================================================
 # STAGE 3: TRIVY CODE SCAN — filesystem/dependency scan (ALL branches)
@@ -442,14 +442,14 @@ trivy-image-scan:
     - if: $CI_COMMIT_BRANCH == "main"
 
 # =============================================================================
-# STAGE 6: INTEGRATION TESTS — full-stack tests via Docker Compose (main only)
+# STAGE 6: INTEGRATION TESTS — full-stack tests via Docker Compose (ALL branches)
 # =============================================================================
 # Spins up the entire application stack (all 11 services + Postgres + Redis)
 # and runs integration tests against it. Tests hit real endpoints through NGINX.
 #
-# Decision: Uses Docker-in-Docker to run docker-compose inside CI. The
-# integration-runner container is on the same Docker network as the app,
-# so it can reach NGINX at http://nginx-gateway without port mapping.
+# Decision: Runs on ALL branches so integration issues are caught before merging
+# to main. Uses --build so images are built inline — no dependency on the
+# build stage (which only runs on main).
 #
 # Two types of integration tests:
 #   1. Pairwise — tests specific service pairs (e.g., job-bl ↔ job-db-access)
@@ -508,7 +508,7 @@ integration-tests:
     expire_in: 3 days
     when: always
   rules:
-    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH
 
 # =============================================================================
 # STAGE 7: DEPLOY — push images & trigger deployment repo (main only)
