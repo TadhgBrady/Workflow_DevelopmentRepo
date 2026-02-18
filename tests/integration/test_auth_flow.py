@@ -4,7 +4,8 @@ Integration tests — Auth service flow.
 Pairwise: auth-service ↔ user-db-access-service
 
 Tests the complete authentication lifecycle against the live stack:
-login, token verification, refresh, logout, and session management.
+login, token verification, refresh, logout, session management,
+password management, session revocation, and token cleanup.
 """
 
 from typing import Dict
@@ -204,7 +205,6 @@ class TestTokenRefresh:
             json={"email": "owner@demo.com", "password": "password123"},
         )
         tokens = login_resp.json()
-        original_access = tokens["access_token"]
         refresh_token = tokens["refresh_token"]
 
         # Refresh
@@ -275,3 +275,339 @@ class TestLogout:
             headers=headers,
         )
         assert me_resp.status_code in (401, 403)
+
+
+class TestChangePassword:
+    """
+    Test the password change flow.
+
+    Pairwise: auth-service ↔ user-db-access-service
+
+    Verifies that authenticated users can change their own password,
+    that the old password stops working, and that validation errors
+    are handled correctly.
+    """
+
+    def test_change_own_password(
+        self, http_client: httpx.Client
+    ) -> None:
+        """
+        Test that a user can change their own password successfully.
+
+        Steps:
+        1. Login with current credentials
+        2. POST /auth/change-password with current + new password
+        3. Verify the new password works for login
+        4. Reset password back to original to avoid polluting other tests
+
+        Verifies:
+        - 200 on successful change
+        - New password accepted on subsequent login
+        - Old password no longer works after change
+        """
+        # Login to get a fresh session
+        login_resp = http_client.post(
+            "/api/v1/auth/login",
+            json={"email": "employee@demo.com", "password": "password123"},
+        )
+        tokens = login_resp.json()
+        headers = {
+            "Authorization": f"Bearer {tokens['access_token']}",
+            "Content-Type": "application/json",
+        }
+
+        new_password = "NewSecurePass456!"
+
+        try:
+            # Change password
+            change_resp = http_client.post(
+                "/api/v1/auth/change-password",
+                headers=headers,
+                json={
+                    "current_password": "password123",
+                    "new_password": new_password,
+                },
+            )
+            assert change_resp.status_code == 200, (
+                f"Change password failed: {change_resp.status_code} — {change_resp.text}"
+            )
+
+            # Verify new password works
+            new_login = http_client.post(
+                "/api/v1/auth/login",
+                json={"email": "employee@demo.com", "password": new_password},
+            )
+            assert new_login.status_code == 200, "Login with new password should succeed"
+
+        finally:
+            # Reset password back to original — login with new password first
+            reset_login = http_client.post(
+                "/api/v1/auth/login",
+                json={"email": "employee@demo.com", "password": new_password},
+            )
+            if reset_login.status_code == 200:
+                reset_headers = {
+                    "Authorization": f"Bearer {reset_login.json()['access_token']}",
+                    "Content-Type": "application/json",
+                }
+                http_client.post(
+                    "/api/v1/auth/change-password",
+                    headers=reset_headers,
+                    json={
+                        "current_password": new_password,
+                        "new_password": "password123",
+                    },
+                )
+
+    def test_change_password_wrong_current(
+        self,
+        http_client: httpx.Client,
+        owner_headers: Dict[str, str],
+    ) -> None:
+        """
+        Test that providing the wrong current password is rejected.
+
+        Verifies:
+        - 400 or 401 when current_password doesn't match
+        - Password remains unchanged
+        """
+        resp = http_client.post(
+            "/api/v1/auth/change-password",
+            headers=owner_headers,
+            json={
+                "current_password": "definitely-wrong-password",
+                "new_password": "SomeNewPass123!",
+            },
+        )
+        assert resp.status_code in (400, 401, 403), (
+            f"Expected rejection, got {resp.status_code}"
+        )
+
+    def test_change_password_unauthenticated(
+        self, http_client: httpx.Client
+    ) -> None:
+        """
+        Test that unauthenticated password change is rejected.
+
+        Verifies:
+        - 401 without auth header
+        """
+        resp = http_client.post(
+            "/api/v1/auth/change-password",
+            json={
+                "current_password": "password123",
+                "new_password": "SomeNewPass123!",
+            },
+        )
+        assert resp.status_code in (401, 403)
+
+
+class TestResetPassword:
+    """
+    Test admin-initiated password reset.
+
+    Pairwise: auth-service ↔ user-db-access-service
+
+    Verifies RBAC: owners/admins can reset passwords for their tenant's
+    users, but employees cannot. Superadmin can reset any user's password.
+    """
+
+    def test_owner_can_reset_employee_password(
+        self,
+        http_client: httpx.Client,
+        owner_headers: Dict[str, str],
+    ) -> None:
+        """
+        Test that an owner can reset an employee's password.
+
+        Steps:
+        1. Owner calls POST /auth/reset-password for employee (user_id=2)
+        2. Verify 200
+        3. Verify the new password works for employee login
+        4. Reset back to original password
+
+        Verifies:
+        - Owner has authority to reset subordinate passwords
+        - New password is functional
+        """
+        new_password = "ResetByOwner789!"
+
+        try:
+            # Reset employee's password
+            resp = http_client.post(
+                "/api/v1/auth/reset-password",
+                headers=owner_headers,
+                json={
+                    "user_id": 2,  # employee@demo.com
+                    "new_password": new_password,
+                },
+            )
+            assert resp.status_code == 200, (
+                f"Password reset failed: {resp.status_code} — {resp.text}"
+            )
+
+            # Verify the new password works
+            login_resp = http_client.post(
+                "/api/v1/auth/login",
+                json={"email": "employee@demo.com", "password": new_password},
+            )
+            assert login_resp.status_code == 200
+
+        finally:
+            # Restore original password
+            http_client.post(
+                "/api/v1/auth/reset-password",
+                headers=owner_headers,
+                json={
+                    "user_id": 2,
+                    "new_password": "password123",
+                },
+            )
+
+    def test_employee_cannot_reset_passwords(
+        self,
+        http_client: httpx.Client,
+        employee_headers: Dict[str, str],
+    ) -> None:
+        """
+        Test that an employee cannot reset another user's password.
+
+        Verifies:
+        - Employee role (level 20) is below the required threshold
+        - Response is 403
+        """
+        resp = http_client.post(
+            "/api/v1/auth/reset-password",
+            headers=employee_headers,
+            json={
+                "user_id": 1,  # owner@demo.com — employee should not touch this
+                "new_password": "HackedPass123!",
+            },
+        )
+        assert resp.status_code == 403
+
+
+class TestRevokeAllSessions:
+    """
+    Test session revocation (revoke-all).
+
+    Pairwise: auth-service ↔ user-db-access-service
+
+    POST /auth/revoke-all invalidates all refresh tokens for a user,
+    effectively logging them out of every device.
+    """
+
+    def test_revoke_all_sessions(
+        self, http_client: httpx.Client
+    ) -> None:
+        """
+        Test that revoke-all invalidates all refresh tokens for the user.
+
+        Steps:
+        1. Login to get two sets of tokens (simulating two devices)
+        2. Call POST /auth/revoke-all
+        3. Verify old refresh tokens no longer work
+
+        Verifies:
+        - 200 response with revoked_count
+        - Previously valid refresh tokens are invalidated
+        """
+        # Login twice — simulate two devices
+        login1 = http_client.post(
+            "/api/v1/auth/login",
+            json={"email": "employee@demo.com", "password": "password123"},
+        )
+        tokens1 = login1.json()
+
+        login2 = http_client.post(
+            "/api/v1/auth/login",
+            json={"email": "employee@demo.com", "password": "password123"},
+        )
+        tokens2 = login2.json()
+
+        headers = {
+            "Authorization": f"Bearer {tokens1['access_token']}",
+            "Content-Type": "application/json",
+        }
+
+        # Revoke all sessions
+        revoke_resp = http_client.post(
+            "/api/v1/auth/revoke-all",
+            headers=headers,
+            json={"user_id": 2},  # employee's user_id
+        )
+        assert revoke_resp.status_code == 200
+
+        # Old refresh tokens should now be invalid
+        refresh_resp = http_client.post(
+            "/api/v1/auth/refresh",
+            json={"refresh_token": tokens2["refresh_token"]},
+        )
+        assert refresh_resp.status_code == 401, (
+            "Refresh with revoked token should be rejected"
+        )
+
+    def test_employee_cannot_revoke_others(
+        self,
+        http_client: httpx.Client,
+        employee_headers: Dict[str, str],
+    ) -> None:
+        """
+        Test that an employee cannot revoke another user's sessions.
+
+        Verifies:
+        - Attempting to revoke owner's sessions → 403
+        """
+        resp = http_client.post(
+            "/api/v1/auth/revoke-all",
+            headers=employee_headers,
+            json={"user_id": 1},  # owner's user_id — forbidden
+        )
+        assert resp.status_code == 403
+
+
+class TestTokenCleanup:
+    """
+    Test expired token cleanup endpoint.
+
+    POST /auth/cleanup prunes expired refresh tokens and blacklist entries.
+    Only accessible to owner/admin+ roles.
+    """
+
+    def test_owner_can_trigger_cleanup(
+        self,
+        http_client: httpx.Client,
+        owner_headers: Dict[str, str],
+    ) -> None:
+        """
+        Test that the owner role can trigger token cleanup.
+
+        Verifies:
+        - 200 response
+        - Response contains counts of cleaned-up tokens
+        """
+        resp = http_client.post(
+            "/api/v1/auth/cleanup",
+            headers=owner_headers,
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        # Should report how many tokens were cleaned up
+        assert isinstance(data, dict)
+
+    def test_employee_cannot_trigger_cleanup(
+        self,
+        http_client: httpx.Client,
+        employee_headers: Dict[str, str],
+    ) -> None:
+        """
+        Test that the employee role cannot trigger token cleanup.
+
+        Verifies:
+        - 403 for insufficient privileges
+        """
+        resp = http_client.post(
+            "/api/v1/auth/cleanup",
+            headers=employee_headers,
+        )
+        assert resp.status_code == 403

@@ -8,13 +8,15 @@ Industry-standard patterns applied:
     - Retry with exponential backoff for rate-limited requests (HTTP 429)
     - Session-scoped HTTP client for connection reuse
     - Small inter-request delays to avoid overwhelming rate limiters
-    - Role-based fixtures: owner, employee, admin, superadmin
+    - Role-based fixtures: owner, employee, admin, manager, viewer,
+      superadmin, and a second-tenant owner (owner2)
     - Clean test data teardown via try/finally patterns
 
 Requirements:
     - Full stack running via: docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml up -d
     - All services healthy before tests start
     - Demo seed data loaded (owner@demo.com / password123)
+    - Additional test users loaded via scripts/seed-admin-data.sql
 """
 
 import os
@@ -43,6 +45,12 @@ EMPLOYEE_EMAIL = "employee@demo.com"
 EMPLOYEE_PASSWORD = "password123"
 ADMIN_EMAIL = "admin@demo.com"
 ADMIN_PASSWORD = "password123"
+MANAGER_EMAIL = "manager@demo.com"
+MANAGER_PASSWORD = "password123"
+VIEWER_EMAIL = "viewer@demo.com"
+VIEWER_PASSWORD = "password123"
+OWNER2_EMAIL = "owner2@demo.com"
+OWNER2_PASSWORD = "password123"
 SUPERADMIN_EMAIL = "superadmin@system.local"
 SUPERADMIN_PASSWORD = "SuperAdmin123!"
 
@@ -220,6 +228,86 @@ def superadmin_headers(superadmin_token: str) -> Dict[str, str]:
     """Authorization headers for the superadmin user."""
     return {
         "Authorization": f"Bearer {superadmin_token}",
+        "Content-Type": "application/json",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Manager role fixtures (role level 40)
+# ---------------------------------------------------------------------------
+
+@pytest.fixture(scope="session")
+def manager_tokens(http_client: httpx.Client) -> Dict[str, str]:
+    """Session-scoped manager login tokens (seeded via seed-admin-data.sql)."""
+    return _login(http_client, MANAGER_EMAIL, MANAGER_PASSWORD)
+
+
+@pytest.fixture(scope="session")
+def manager_token(manager_tokens: Dict[str, str]) -> str:
+    """Manager's JWT access token string."""
+    return manager_tokens["access_token"]
+
+
+@pytest.fixture(scope="session")
+def manager_headers(manager_token: str) -> Dict[str, str]:
+    """Authorization headers for the manager user."""
+    return {
+        "Authorization": f"Bearer {manager_token}",
+        "Content-Type": "application/json",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Viewer role fixtures (role level 10 — read-only)
+# ---------------------------------------------------------------------------
+
+@pytest.fixture(scope="session")
+def viewer_tokens(http_client: httpx.Client) -> Dict[str, str]:
+    """Session-scoped viewer login tokens (seeded via seed-admin-data.sql)."""
+    return _login(http_client, VIEWER_EMAIL, VIEWER_PASSWORD)
+
+
+@pytest.fixture(scope="session")
+def viewer_token(viewer_tokens: Dict[str, str]) -> str:
+    """Viewer's JWT access token string."""
+    return viewer_tokens["access_token"]
+
+
+@pytest.fixture(scope="session")
+def viewer_headers(viewer_token: str) -> Dict[str, str]:
+    """Authorization headers for the viewer user (read-only role)."""
+    return {
+        "Authorization": f"Bearer {viewer_token}",
+        "Content-Type": "application/json",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Second tenant owner fixtures (cross-tenant isolation tests)
+# ---------------------------------------------------------------------------
+
+@pytest.fixture(scope="session")
+def owner2_tokens(http_client: httpx.Client) -> Dict[str, str]:
+    """
+    Session-scoped second-tenant owner login tokens.
+
+    Seeded via seed-admin-data.sql — belongs to a *different* organization
+    and company than owner@demo.com.  Used for cross-tenant isolation tests.
+    """
+    return _login(http_client, OWNER2_EMAIL, OWNER2_PASSWORD)
+
+
+@pytest.fixture(scope="session")
+def owner2_token(owner2_tokens: Dict[str, str]) -> str:
+    """Second-tenant owner's JWT access token string."""
+    return owner2_tokens["access_token"]
+
+
+@pytest.fixture(scope="session")
+def owner2_headers(owner2_token: str) -> Dict[str, str]:
+    """Authorization headers for the second-tenant owner."""
+    return {
+        "Authorization": f"Bearer {owner2_token}",
         "Content-Type": "application/json",
     }
 
