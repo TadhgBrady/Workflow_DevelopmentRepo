@@ -198,11 +198,16 @@ async def create_job(payload: dict) -> dict:
         raise _unavailable("Job DB Access Service")
 
 
-async def update_job(job_id: int, payload: dict) -> dict:
+async def update_job(job_id: int, payload: dict, changed_by_id: int = None) -> dict:
     """Update a job and invalidate cache."""
     try:
         db_payload = _to_db_payload(payload)
-        resp = await _job_client.put(f"{_API}/jobs/{job_id}", json=db_payload)
+        params = {}
+        if changed_by_id is not None:
+            params["changed_by_id"] = changed_by_id
+        resp = await _job_client.put(
+            f"{_API}/jobs/{job_id}", json=db_payload, params=params
+        )
         data = await _handle(resp)
         data = _from_db_response(data)
         await cache_delete(f"{_CK_JOB}:{job_id}")
@@ -231,7 +236,7 @@ async def delete_job(job_id: int) -> None:
 
 
 async def get_calendar_jobs(
-    owner_id: int,
+    owner_id: Optional[int],
     start_date: date,
     end_date: date,
 ) -> list[dict]:
@@ -241,14 +246,17 @@ async def get_calendar_jobs(
     if cached is not None:
         return cached
 
+    params = {
+        "start_date": start_date.isoformat(),
+        "end_date": end_date.isoformat(),
+    }
+    if owner_id is not None:
+        params["owner_id"] = owner_id
+
     try:
         resp = await _job_client.get(
             f"{_API}/jobs/calendar",
-            params={
-                "owner_id": owner_id,
-                "start_date": start_date.isoformat(),
-                "end_date": end_date.isoformat(),
-            },
+            params=params,
         )
         data = await _handle(resp)
         # Extract events from the CalendarViewResponse
@@ -261,17 +269,21 @@ async def get_calendar_jobs(
         raise _unavailable("Job DB Access Service")
 
 
-async def get_unscheduled_jobs(owner_id: int) -> list[dict]:
+async def get_unscheduled_jobs(owner_id: Optional[int]) -> list[dict]:
     """Fetch unscheduled jobs — the queue (cached)."""
     cache_key = f"{_CK_QUEUE}:{owner_id}"
     cached = await cache_get(cache_key)
     if cached is not None:
         return cached
 
+    params = {}
+    if owner_id is not None:
+        params["owner_id"] = owner_id
+
     try:
         resp = await _job_client.get(
             f"{_API}/jobs/queue",
-            params={"owner_id": owner_id},
+            params=params,
         )
         data = await _handle(resp)
         # Extract items from the JobQueueResponse
@@ -287,7 +299,7 @@ async def get_unscheduled_jobs(owner_id: int) -> list[dict]:
 async def get_jobs_by_assignee_and_date(
     assigned_to: int,
     target_date: date,
-    owner_id: int,
+    owner_id: Optional[int],
 ) -> list[dict]:
     """Fetch all jobs for a specific employee on a specific date (cached)."""
     cache_key = f"{_CK_JOBS}:assignee:{assigned_to}:{target_date}:{owner_id}"
@@ -295,15 +307,18 @@ async def get_jobs_by_assignee_and_date(
     if cached is not None:
         return cached
 
+    params = {
+        "employee_id": assigned_to,
+        "start_date": target_date.isoformat(),
+        "end_date": target_date.isoformat(),
+    }
+    if owner_id is not None:
+        params["owner_id"] = owner_id
+
     try:
         resp = await _job_client.get(
             f"{_API}/jobs",
-            params={
-                "employee_id": assigned_to,
-                "owner_id": owner_id,
-                "start_date": target_date.isoformat(),
-                "end_date": target_date.isoformat(),
-            },
+            params=params,
         )
         data = await _handle(resp)
         # Response might be paginated dict or a list

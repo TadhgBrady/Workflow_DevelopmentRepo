@@ -98,10 +98,22 @@ def require_role(*allowed_roles: str):
         A FastAPI dependency callable.
     """
 
+    # Pre-compute the minimum required level so superadmins always pass
+    role_hierarchy: dict[str, int] = {
+        "superadmin": 100,
+        "owner": 80,
+        "admin": 60,
+        "manager": 40,
+        "employee": 20,
+        "viewer": 10,
+    }
+    min_level: int = min(role_hierarchy.get(r, 0) for r in allowed_roles)
+
     async def _role_checker(
         current_user: TokenPayload = Depends(get_current_user),
     ) -> TokenPayload:
-        if current_user.role not in allowed_roles:
+        user_level: int = role_hierarchy.get(current_user.role, 0)
+        if user_level < min_level:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Role '{current_user.role}' is not permitted for this action",

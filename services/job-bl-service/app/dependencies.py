@@ -1,84 +1,60 @@
 """
-Auth dependency for the Job Service.
+Auth dependencies for the Job BL Service.
 
-Validates access tokens by calling auth-service /verify.
-Provides CurrentUser context for tenant isolation.
+Delegates all authentication, role-based access control, and tenant
+isolation logic to the shared ``common.auth`` module.  This thin
+wrapper exists so that route modules can continue importing from
+``..dependencies`` without knowing about the shared library path.
+
+Re-exports
+----------
+* ``CurrentUser``         — authenticated user context value object.
+* ``get_current_user``    — FastAPI dependency (validates token via auth-service).
+* ``require_role``        — FastAPI dependency factory (role hierarchy check).
+* ``require_superadmin``  — FastAPI dependency (superadmin-only access).
+* ``verify_tenant_access``— helper to enforce tenant isolation boundaries.
+* ``ROLE_HIERARCHY``      — numeric role ranking dict.
+
+See Also:
+    ``services/shared/common/auth.py`` for the full implementation.
 """
 
-from typing import Optional
-
-from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-import httpx
-
 import sys
-sys.path.append("../../shared")
+from pathlib import Path
+
+# ---------------------------------------------------------------------------
+# Path setup: ensure the shared library is importable regardless of
+# the working directory (Docker sets PYTHONPATH, but local dev may not).
+# ---------------------------------------------------------------------------
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "shared"))
+
 from common.config import settings
+from common.auth import (                       # noqa: E402
+    CurrentUser,
+    ROLE_HIERARCHY,
+    create_auth_dependencies,
+    verify_tenant_access,
+)
 
+# ---------------------------------------------------------------------------
+# Instantiate service-specific auth dependencies by binding to the
+# auth-service URL from centralised config.  The factory returns a
+# tuple of three callables ready for use in ``Depends()``.
+# ---------------------------------------------------------------------------
+_auth_url: str = getattr(settings, "auth_service_url", "http://auth-service:8005")
 
-_bearer_scheme = HTTPBearer(auto_error=False)
-_auth_client = httpx.AsyncClient(timeout=5.0)
-AUTH_SERVICE_URL: str = getattr(settings, "auth_service_url", "http://auth-service:8005")
+get_current_user, require_role, require_superadmin = create_auth_dependencies(
+    auth_service_url=_auth_url,
+)
 
-
-class CurrentUser:
-    """Authenticated user context populated from auth-service /verify."""
-
-    __slots__ = ("user_id", "email", "role", "owner_id", "company_id")
-
-    def __init__(self, user_id: int, email: str, role: str, owner_id: int, company_id: Optional[int] = None) -> None:
-        self.user_id = user_id
-        self.email = email
-        self.role = role
-        self.owner_id = owner_id
-        self.company_id = company_id
-
-    def __repr__(self) -> str:
-        return f"CurrentUser(user_id={self.user_id}, role='{self.role}', owner_id={self.owner_id}, company_id={self.company_id})"
-
-
-def _extract_token(
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer_scheme),
-) -> str:
-    if credentials is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing authentication credentials",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    return credentials.credentials
-
-
-async def get_current_user(token: str = Depends(_extract_token)) -> CurrentUser:
-    """Validate access token via auth-service."""
-    try:
-        resp = await _auth_client.post(
-            f"{AUTH_SERVICE_URL}/api/v1/auth/verify",
-            json={"access_token": token},
-        )
-    except httpx.ConnectError:
-        raise HTTPException(status_code=503, detail="Auth service is unavailable")
-
-    if resp.status_code != 200:
-        raise HTTPException(status_code=401, detail="Token verification failed")
-
-    data = resp.json()
-    if not data.get("valid"):
-        raise HTTPException(status_code=401, detail=data.get("message", "Invalid token"))
-
-    return CurrentUser(
-        user_id=data["user_id"],
-        email=data.get("email", ""),
-        role=data.get("role", ""),
-        owner_id=data["owner_id"],
-        company_id=data.get("company_id"),
-    )
-
-
-def require_role(*allowed_roles: str):
-    """Dependency factory enforcing role-based access."""
-    async def _checker(current_user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
-        if current_user.role not in allowed_roles:
-            raise HTTPException(status_code=403, detail=f"Role '{current_user.role}' is not permitted")
-        return current_user
-    return _checker
+# ---------------------------------------------------------------------------
+# Public API — everything route modules need is re-exported here.
+# ---------------------------------------------------------------------------
+__all__ = [
+    "CurrentUser",
+    "ROLE_HIERARCHY",
+    "get_current_user",
+    "require_role",
+    "require_superadmin",
+    "verify_tenant_access",
+]

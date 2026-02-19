@@ -52,7 +52,7 @@ async def health_check() -> HealthResponse:
 
 @router.get("/jobs", response_model=JobListResponse)
 async def list_jobs(
-    owner_id: int = Query(..., description="Owner's user ID (required)"),
+    owner_id: Optional[int] = Query(None, description="Owner's user ID (None for superadmin = all tenants)"),
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
     status: Optional[List[JobStatus]] = Query(None, description="Filter by status(es)"),
@@ -101,7 +101,7 @@ async def create_new_job(
 
 @router.get("/jobs/queue", response_model=JobQueueResponse)
 async def get_job_queue(
-    owner_id: int = Query(..., description="Owner's user ID"),
+    owner_id: Optional[int] = Query(None, description="Owner's user ID (None for superadmin = all tenants)"),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     db: AsyncSession = Depends(get_async_db),
@@ -121,7 +121,7 @@ async def get_job_queue(
 
 @router.get("/jobs/calendar", response_model=CalendarViewResponse)
 async def get_calendar_view(
-    owner_id: int = Query(..., description="Owner's user ID"),
+    owner_id: Optional[int] = Query(None, description="Owner's user ID (None for superadmin = all tenants)"),
     start_date: datetime = Query(..., description="Start of date range"),
     end_date: datetime = Query(..., description="End of date range"),
     employee_id: Optional[int] = Query(None, description="Filter by employee"),

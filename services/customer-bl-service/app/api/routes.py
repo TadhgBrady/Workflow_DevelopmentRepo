@@ -27,7 +27,7 @@ import sys
 sys.path.append("../../../shared")
 from common.schemas import HealthResponse
 
-from ..dependencies import CurrentUser, get_current_user, require_role
+from ..dependencies import CurrentUser, get_current_user, require_role, verify_tenant_access
 from ..schemas import (
     CustomerCreateRequest,
     CustomerListResponse,
@@ -113,15 +113,18 @@ async def search_customers(
 )
 async def create_customer(
     body: CustomerCreateRequest,
-    current_user: CurrentUser = Depends(get_current_user),
+    current_user: CurrentUser = Depends(require_role("owner", "admin", "manager", "employee")),
 ) -> dict:
     """
     Create a new customer under the current tenant.
 
-    Any authenticated user in the tenant can create customers.
+    Any authenticated user except viewers can create customers.
+    The ``owner_id`` is injected from the JWT context — never from
+    the request body.
     """
     payload = body.model_dump()
-    payload["owner_id"] = current_user.owner_id
+    # Security: inject owner_id from authenticated context
+    payload["owner_id"] = current_user.effective_owner_id
     return await service_client.create_customer(payload)
 
 
@@ -137,8 +140,8 @@ async def get_customer(
     """
     customer = await service_client.get_customer(customer_id)
 
-    # Tenant check
-    if customer.get("owner_id") != current_user.owner_id:
+    # Tenant check (verify_tenant_access handles superadmin bypass)
+    if not verify_tenant_access(current_user, customer.get("owner_id")):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied: customer belongs to a different tenant",
@@ -180,7 +183,7 @@ async def update_customer(
     """Update a customer's information."""
     # Verify ownership first
     existing = await service_client.get_customer(customer_id)
-    if existing.get("owner_id") != current_user.owner_id:
+    if not verify_tenant_access(current_user, existing.get("owner_id")):
         raise HTTPException(status_code=403, detail="Access denied")
 
     payload = body.model_dump(exclude_unset=True)
@@ -196,7 +199,7 @@ async def delete_customer(
     Soft-delete a customer. Only owners and admins may do this.
     """
     existing = await service_client.get_customer(customer_id)
-    if existing.get("owner_id") != current_user.owner_id:
+    if not verify_tenant_access(current_user, existing.get("owner_id")):
         raise HTTPException(status_code=403, detail="Access denied")
 
     await service_client.delete_customer(customer_id)
@@ -217,7 +220,7 @@ async def list_customer_notes(
     """List all notes for a customer."""
     # Verify customer belongs to tenant
     customer = await service_client.get_customer(customer_id)
-    if customer.get("owner_id") != current_user.owner_id:
+    if not verify_tenant_access(current_user, customer.get("owner_id")):
         raise HTTPException(status_code=403, detail="Access denied")
 
     return await service_client.get_customer_notes(customer_id)
@@ -235,7 +238,7 @@ async def create_customer_note(
 ) -> dict:
     """Add a note to a customer."""
     customer = await service_client.get_customer(customer_id)
-    if customer.get("owner_id") != current_user.owner_id:
+    if not verify_tenant_access(current_user, customer.get("owner_id")):
         raise HTTPException(status_code=403, detail="Access denied")
 
     payload = {
@@ -251,7 +254,21 @@ async def update_note(
     body: CustomerNoteUpdateRequest,
     current_user: CurrentUser = Depends(get_current_user),
 ) -> dict:
-    """Update a customer note."""
+    """
+    Update a customer note.
+
+    Security: verifies tenant isolation by tracing the note back
+    to its parent customer's ``owner_id`` before allowing mutation.
+    """
+    # Security: fetch note → get customer_id → verify customer's owner_id
+    note_data = await service_client.get_customer_note(note_id)
+    customer = await service_client.get_customer(note_data["customer_id"])
+    if not verify_tenant_access(current_user, customer.get("owner_id")):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: note belongs to a different tenant",
+        )
+
     return await service_client.update_customer_note(
         note_id, {"content": body.content},
     )
@@ -262,5 +279,19 @@ async def delete_note(
     note_id: int,
     current_user: CurrentUser = Depends(require_role("owner", "admin")),
 ) -> None:
-    """Delete a customer note. Only owners and admins may do this."""
+    """
+    Delete a customer note. Only owners and admins may do this.
+
+    Security: verifies tenant isolation by tracing the note back
+    to its parent customer's ``owner_id`` before deletion.
+    """
+    # Security: fetch note → get customer_id → verify customer's owner_id
+    note_data = await service_client.get_customer_note(note_id)
+    customer = await service_client.get_customer(note_data["customer_id"])
+    if not verify_tenant_access(current_user, customer.get("owner_id")):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: note belongs to a different tenant",
+        )
+
     await service_client.delete_customer_note(note_id)

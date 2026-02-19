@@ -25,6 +25,7 @@ COPY shared /app/shared
 COPY user-db-access-service/app /app/app
 COPY user-db-access-service/tests /app/tests
 COPY user-db-access-service/pytest.ini .
+COPY user-db-access-service/.coveragerc .
 
 # Non-root user for security
 RUN useradd --create-home --shell /bin/bash appuser && \

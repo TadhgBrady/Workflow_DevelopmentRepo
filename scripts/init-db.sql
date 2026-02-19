@@ -5,12 +5,40 @@
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
 -- ============================================
+-- Organization Table (Platform-Level Entity)
+-- ============================================
+
+-- Organizations represent the top-level entity managed by superadmins.
+-- Each tenant (company + owner) belongs to exactly one organization.
+-- Superadmins can create, suspend, and manage organizations.
+CREATE TABLE IF NOT EXISTS organizations (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    slug VARCHAR(100) UNIQUE NOT NULL,
+    billing_email VARCHAR(255),
+    billing_plan VARCHAR(50) DEFAULT 'free',
+    max_users INTEGER DEFAULT 50,
+    max_customers INTEGER DEFAULT 500,
+    is_active BOOLEAN DEFAULT TRUE,
+    suspended_at TIMESTAMP WITH TIME ZONE,
+    suspended_reason TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT valid_billing_plan CHECK (billing_plan IN ('free', 'starter', 'professional', 'enterprise'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_organizations_slug ON organizations(slug);
+CREATE INDEX IF NOT EXISTS idx_organizations_is_active ON organizations(is_active);
+
+-- ============================================
 -- Company Table (Tenant Metadata)
 -- ============================================
 
 -- Companies table (represents a business / tenant)
 CREATE TABLE IF NOT EXISTS companies (
     id SERIAL PRIMARY KEY,
+    organization_id INTEGER REFERENCES organizations(id) ON DELETE SET NULL,
     name VARCHAR(255) NOT NULL,
     address TEXT,
     phone VARCHAR(50),
@@ -38,10 +66,11 @@ CREATE TABLE IF NOT EXISTS users (
     is_active BOOLEAN DEFAULT TRUE,
     owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
     company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+    organization_id INTEGER REFERENCES organizations(id) ON DELETE SET NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     
-    CONSTRAINT valid_role CHECK (role IN ('owner', 'admin', 'manager', 'employee', 'viewer'))
+    CONSTRAINT valid_role CHECK (role IN ('superadmin', 'owner', 'admin', 'manager', 'employee', 'viewer'))
 );
 
 -- Employees table (sub-users under business owners)
@@ -68,6 +97,7 @@ CREATE INDEX IF NOT EXISTS idx_companies_name ON companies(name);
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 CREATE INDEX IF NOT EXISTS idx_users_owner_id ON users(owner_id);
 CREATE INDEX IF NOT EXISTS idx_users_company_id ON users(company_id);
+CREATE INDEX IF NOT EXISTS idx_users_organization_id ON users(organization_id);
 CREATE INDEX IF NOT EXISTS idx_employees_owner_id ON employees(owner_id);
 
 -- ============================================
@@ -193,111 +223,67 @@ CREATE INDEX IF NOT EXISTS idx_token_blacklist_jti ON token_blacklist(jti);
 CREATE INDEX IF NOT EXISTS idx_token_blacklist_expires_at ON token_blacklist(expires_at);
 
 -- ============================================
--- Seed Data (Optional Demo Data)
+-- Platform Administration Tables
 -- ============================================
 
--- Insert demo company
-INSERT INTO companies (name, address, phone, email, eircode, is_active)
+-- Audit logs table — records all significant platform actions.
+-- Every superadmin action, impersonation, login, and sensitive
+-- operation writes a row here for compliance and traceability.
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id BIGSERIAL PRIMARY KEY,
+    timestamp TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    actor_email VARCHAR(255),
+    actor_role VARCHAR(50),
+    impersonator_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    organization_id INTEGER REFERENCES organizations(id) ON DELETE SET NULL,
+    action VARCHAR(100) NOT NULL,
+    resource_type VARCHAR(100),
+    resource_id VARCHAR(100),
+    details JSONB DEFAULT '{}',
+    ip_address VARCHAR(45)
+);
+
+CREATE INDEX IF NOT EXISTS idx_audit_logs_timestamp ON audit_logs(timestamp);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_actor_id ON audit_logs(actor_id);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_organization_id ON audit_logs(organization_id);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_resource ON audit_logs(resource_type, resource_id);
+
+-- Platform settings table — key-value store for system-wide config.
+-- Superadmins can read/write these via the admin API.
+CREATE TABLE IF NOT EXISTS platform_settings (
+    key VARCHAR(100) PRIMARY KEY,
+    value JSONB NOT NULL DEFAULT '{}',
+    description TEXT,
+    updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_platform_settings_updated_at ON platform_settings(updated_at);
+
+-- ============================================
+-- Bootstrap Data (Required for Application)
+-- ============================================
+-- The superadmin is the platform bootstrap user.
+-- All other users/orgs/companies are created via the API
+-- (by integration tests or application workflows).
+
+-- Insert superadmin user (password: "SuperAdmin123!")
+-- Superadmins have NO owner_id (they are above the tenant level),
+-- NO company_id, and NO organization_id (they manage ALL orgs).
+INSERT INTO users (email, hashed_password, first_name, last_name, role, is_active, owner_id, company_id, organization_id)
 VALUES (
-    'Demo Services Ltd.',
-    '456 Business Park, Dublin',
-    '+353 1 555 0100',
-    'info@demoservices.ie',
-    'D04 AB12',
-    TRUE
-) ON CONFLICT DO NOTHING;
-
--- Insert demo owner user (password: "password123")
-INSERT INTO users (email, hashed_password, first_name, last_name, role, is_active, company_id)
-SELECT
-    'owner@demo.com',
-    '$2b$12$HyJZyi8NViS4R.tlKYvaqO/IfnFY3Iy7B41z7oy4doo9bpTXZVQJm',
-    'Demo',
-    'Owner',
-    'owner',
+    'superadmin@system.local',
+    '$2b$12$1eiIljOPjToirmKdjJPOZOIKS6MkU9i1uH/bstLn4PMSPqv2hLN6O',
+    'System',
+    'Administrator',
+    'superadmin',
     TRUE,
-    c.id
-FROM companies c WHERE c.name = 'Demo Services Ltd.'
-ON CONFLICT (email) DO NOTHING;
-
--- Insert demo employee user (password: "password123")
-INSERT INTO users (email, hashed_password, first_name, last_name, role, owner_id, is_active, company_id)
-SELECT 
-    'employee@demo.com',
-    '$2b$12$HyJZyi8NViS4R.tlKYvaqO/IfnFY3Iy7B41z7oy4doo9bpTXZVQJm',
-    'Demo',
-    'Employee',
-    'employee',
-    o.id,
-    TRUE,
-    o.company_id
-FROM users o WHERE o.email = 'owner@demo.com'
-ON CONFLICT (email) DO NOTHING;
-
--- Insert demo employee record
-INSERT INTO employees (user_id, owner_id, department, position, phone, hire_date, hourly_rate, skills, notes, is_active)
-SELECT 
-    e.id,
-    o.id,
-    'Operations',
-    'Field Technician',
-    '+353 85 123 4567',
-    CURRENT_DATE - INTERVAL '6 months',
-    35.50,
-    'Electrical, Plumbing, Carpentry',
-    'Experienced field technician with 5 years of experience',
-    TRUE
-FROM users e, users o 
-WHERE e.email = 'employee@demo.com' 
-AND o.email = 'owner@demo.com'
-ON CONFLICT DO NOTHING;
-
--- Insert demo customer
-INSERT INTO customers (owner_id, name, email, phone, address, eircode, company_name, is_active)
-SELECT 
-    id,
-    'John Smith',
-    'john.smith@example.com',
-    '+353 1 987 6543',
-    '123 Main Street, Dublin',
-    'D02 XY45',
-    'Smith & Co.',
-    TRUE
-FROM users WHERE email = 'owner@demo.com'
-ON CONFLICT DO NOTHING;
-
--- Insert demo jobs
-INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id, status, priority, start_time, end_time, location, eircode, estimated_duration)
-SELECT 
-    'Kitchen Renovation Consultation',
-    'Initial consultation for kitchen renovation project',
-    c.id,
-    u.id,
-    u.id,
-    'scheduled',
-    'normal',
-    CURRENT_TIMESTAMP + INTERVAL '2 days',
-    CURRENT_TIMESTAMP + INTERVAL '2 days' + INTERVAL '2 hours',
-    '123 Main Street, Dublin',
-    'D02 XY45',
-    120
-FROM users u, customers c 
-WHERE u.email = 'owner@demo.com' 
-AND c.email = 'john.smith@example.com'
-ON CONFLICT DO NOTHING;
-
-INSERT INTO jobs (title, description, owner_id, created_by_id, status, priority, location, estimated_duration)
-SELECT 
-    'Follow-up Call',
-    'Schedule follow-up with potential client',
-    id,
-    id,
-    'pending',
-    'high',
     NULL,
-    30
-FROM users WHERE email = 'owner@demo.com'
-ON CONFLICT DO NOTHING;
+    NULL,
+    NULL
+) ON CONFLICT (email) DO NOTHING;
 
 -- Grant function to update timestamps
 CREATE OR REPLACE FUNCTION update_updated_at_column()
@@ -353,6 +339,28 @@ BEGIN
     DELETE FROM token_blacklist WHERE expires_at < CURRENT_TIMESTAMP;
 END;
 $$ LANGUAGE plpgsql;
+
+-- Triggers for new tables
+DROP TRIGGER IF EXISTS update_organizations_updated_at ON organizations;
+CREATE TRIGGER update_organizations_updated_at
+    BEFORE UPDATE ON organizations
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_platform_settings_updated_at ON platform_settings;
+CREATE TRIGGER update_platform_settings_updated_at
+    BEFORE UPDATE ON platform_settings
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+
+-- Seed default platform settings
+INSERT INTO platform_settings (key, value, description)
+VALUES
+    ('maintenance_mode', 'false', 'When true, only superadmins can access the platform'),
+    ('max_login_attempts', '5', 'Maximum failed login attempts before account lockout'),
+    ('default_billing_plan', '"free"', 'Default billing plan for new organizations'),
+    ('platform_version', '"1.1.0"', 'Current platform version (superadmin reference)')
+ON CONFLICT (key) DO NOTHING;
 
 -- Output success message
 DO $$

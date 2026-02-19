@@ -227,3 +227,160 @@ class TestSearchCustomers:
         response = owner_client.get("/api/v1/customers/search?q=alice")
         assert response.status_code == 200
         assert mock_get.call_args.kwargs["search"] == "alice"
+
+
+# ==============================================================================
+# Note Update Endpoint
+# ==============================================================================
+
+class TestNoteUpdateEndpoint:
+    """Tests for PUT /api/v1/notes/{note_id}."""
+
+    @patch("app.service_client.update_customer_note", new_callable=AsyncMock)
+    @patch("app.service_client.get_customer", new_callable=AsyncMock)
+    @patch("app.service_client.get_customer_note", new_callable=AsyncMock)
+    def test_update_note_happy_path(
+        self,
+        mock_note: AsyncMock,
+        mock_cust: AsyncMock,
+        mock_update: AsyncMock,
+        owner_client: TestClient,
+        sample_note: dict,
+        sample_customer: dict,
+    ) -> None:
+        """
+        Owner can update a note in their tenant.
+
+        Verifies:
+        - 200 status code
+        - Note content is updated
+        - Tenant isolation chain: note → customer → owner_id check
+        """
+        mock_note.return_value = sample_note
+        mock_cust.return_value = sample_customer
+        updated_note = {**sample_note, "content": "Updated content"}
+        mock_update.return_value = updated_note
+
+        response = owner_client.put(
+            f"/api/v1/notes/{sample_note['id']}",
+            json={"content": "Updated content"},
+        )
+
+        assert response.status_code == 200
+        assert response.json()["content"] == "Updated content"
+        mock_update.assert_called_once()
+
+    @patch("app.service_client.get_customer", new_callable=AsyncMock)
+    @patch("app.service_client.get_customer_note", new_callable=AsyncMock)
+    def test_update_note_wrong_tenant_denied(
+        self,
+        mock_note: AsyncMock,
+        mock_cust: AsyncMock,
+        owner_client: TestClient,
+        sample_note: dict,
+    ) -> None:
+        """
+        Updating a note from another tenant must be denied.
+
+        Verifies:
+        - 403 status code
+        """
+        mock_note.return_value = sample_note
+        mock_cust.return_value = {"id": 10, "owner_id": 999, "is_active": True}
+
+        response = owner_client.put(
+            f"/api/v1/notes/{sample_note['id']}",
+            json={"content": "Malicious update"},
+        )
+
+        assert response.status_code == 403
+
+
+# ==============================================================================
+# Note Delete Endpoint
+# ==============================================================================
+
+class TestNoteDeleteEndpoint:
+    """Tests for DELETE /api/v1/notes/{note_id}."""
+
+    @patch("app.service_client.delete_customer_note", new_callable=AsyncMock)
+    @patch("app.service_client.get_customer", new_callable=AsyncMock)
+    @patch("app.service_client.get_customer_note", new_callable=AsyncMock)
+    def test_owner_can_delete_note(
+        self,
+        mock_note: AsyncMock,
+        mock_cust: AsyncMock,
+        mock_del: AsyncMock,
+        owner_client: TestClient,
+        sample_note: dict,
+        sample_customer: dict,
+    ) -> None:
+        """
+        Owner can delete a note in their tenant.
+
+        Verifies:
+        - 204 status code
+        - delete_customer_note called
+        """
+        mock_note.return_value = sample_note
+        mock_cust.return_value = sample_customer
+        mock_del.return_value = None
+
+        response = owner_client.delete(f"/api/v1/notes/{sample_note['id']}")
+
+        assert response.status_code == 204
+        mock_del.assert_called_once()
+
+    @patch("app.service_client.get_customer_note", new_callable=AsyncMock)
+    def test_employee_cannot_delete_note(
+        self,
+        mock_note: AsyncMock,
+        employee_client: TestClient,
+        sample_note: dict,
+    ) -> None:
+        """
+        Employees cannot delete notes (require_role blocks them).
+
+        Verifies:
+        - 403 status code for employee role
+        """
+        mock_note.return_value = sample_note
+
+        response = employee_client.delete(f"/api/v1/notes/{sample_note['id']}")
+
+        assert response.status_code == 403
+
+
+# ==============================================================================
+# Delete Customer Cross-Tenant
+# ==============================================================================
+
+class TestDeleteCustomerCrossTenant:
+    """Tests for DELETE /api/v1/customers/{id} cross-tenant denial."""
+
+    @patch("app.service_client.get_customer", new_callable=AsyncMock)
+    def test_delete_customer_wrong_tenant_denied(
+        self,
+        mock_get: AsyncMock,
+        owner_client: TestClient,
+    ) -> None:
+        """
+        Deleting a customer from a different tenant returns 403.
+
+        Verifies:
+        - 403 status code when customer's owner_id != current user's owner_id
+        - delete_customer is never called
+        """
+        mock_get.return_value = {
+            "id": 99,
+            "first_name": "Other",
+            "last_name": "Tenant",
+            "owner_id": 999,
+            "is_active": True,
+            "created_at": datetime.utcnow().isoformat(),
+            "updated_at": datetime.utcnow().isoformat(),
+        }
+
+        response = owner_client.delete("/api/v1/customers/99")
+
+        assert response.status_code == 403

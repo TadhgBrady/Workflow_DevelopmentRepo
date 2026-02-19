@@ -368,17 +368,18 @@ class TestRoleBasedAccessControl:
 
     @patch("app.service_client.update_job", new_callable=AsyncMock)
     @patch("app.service_client.get_job", new_callable=AsyncMock)
-    def test_employee_can_update_own_assigned_jobs(
+    def test_employee_can_update_jobs_in_own_tenant(
         self,
         mock_get: AsyncMock,
         mock_update: AsyncMock,
         employee_client: TestClient,
     ) -> None:
         """
-        Employees can update jobs assigned to them.
-        
-        Allows field workers to update job status, notes, and
-        completion details for their assigned work.
+        Employees can update any job within their tenant.
+
+        Tenant isolation is enforced via ``owner_id`` — any
+        authenticated user in the same tenant can update job
+        fields like notes, status, etc.
         """
         now = datetime.utcnow().isoformat()
         job_assigned_to_employee = {
@@ -594,3 +595,253 @@ class TestSchedulingConflictDetection:
         assert response.status_code == 200
         data = response.json()
         assert data["has_conflicts"] is False
+
+
+# ==============================================================================
+# Calendar Endpoint
+# ==============================================================================
+
+class TestCalendarEndpoint:
+    """Tests for GET /api/v1/jobs/calendar."""
+
+    @patch("app.service_client.get_calendar_jobs", new_callable=AsyncMock)
+    def test_calendar_returns_200_with_grouped_days(
+        self, mock_cal: AsyncMock, owner_client: TestClient,
+    ) -> None:
+        """
+        Verify calendar endpoint groups jobs by date.
+
+        Verifies:
+        - 200 status code
+        - Response contains one entry per day in the range
+        - Jobs are grouped under the correct date
+        """
+        now = datetime.utcnow()
+        mock_cal.return_value = [
+            {
+                "id": 1,
+                "title": "Fix Sink",
+                "start_time": now.isoformat(),
+                "end_time": (now + timedelta(hours=2)).isoformat(),
+                "status": "scheduled",
+                "priority": "medium",
+                "all_day": False,
+                "color": None,
+                "assigned_to": 5,
+                "customer_id": 10,
+            },
+        ]
+
+        today = now.date()
+        response = owner_client.get(
+            "/api/v1/jobs/calendar",
+            params={"start_date": str(today), "end_date": str(today)},
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data) == 1
+        assert data[0]["date"] == str(today)
+        assert data[0]["total_jobs"] == 1
+        # Verify service_client was called with correct owner_id
+        assert mock_cal.call_args.kwargs["owner_id"] == 1
+
+    @patch("app.service_client.get_calendar_jobs", new_callable=AsyncMock)
+    def test_calendar_empty_range(
+        self, mock_cal: AsyncMock, owner_client: TestClient,
+    ) -> None:
+        """
+        Calendar with no jobs returns days with empty job lists.
+
+        Verifies:
+        - 200 status code
+        - Each day has total_jobs == 0
+        """
+        mock_cal.return_value = []
+
+        today = datetime.utcnow().date()
+        response = owner_client.get(
+            "/api/v1/jobs/calendar",
+            params={"start_date": str(today), "end_date": str(today)},
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data) == 1
+        assert data[0]["total_jobs"] == 0
+
+
+# ==============================================================================
+# Assign Endpoint
+# ==============================================================================
+
+class TestAssignEndpoint:
+    """Tests for POST /api/v1/jobs/{id}/assign."""
+
+    @patch("app.service_client.update_job", new_callable=AsyncMock)
+    @patch("app.service_client.get_job", new_callable=AsyncMock)
+    def test_assign_happy_path_no_times(
+        self,
+        mock_get: AsyncMock,
+        mock_update: AsyncMock,
+        owner_client: TestClient,
+        sample_job: dict,
+    ) -> None:
+        """
+        Assigning without times should skip conflict detection.
+
+        Verifies:
+        - 200 status code
+        - update_job called with assigned_to
+        """
+        mock_get.return_value = sample_job
+        mock_update.return_value = {**sample_job, "assigned_to": 7}
+
+        response = owner_client.post(
+            "/api/v1/jobs/1/assign",
+            json={"assigned_to": 7},
+        )
+
+        assert response.status_code == 200
+        mock_update.assert_called_once()
+        payload = mock_update.call_args.args[1]
+        assert payload["assigned_to"] == 7
+
+    @patch("app.service_client.update_job", new_callable=AsyncMock)
+    @patch("app.service_client.get_jobs_by_assignee_and_date", new_callable=AsyncMock)
+    @patch("app.service_client.get_job", new_callable=AsyncMock)
+    def test_assign_with_times_no_conflict(
+        self,
+        mock_get: AsyncMock,
+        mock_assignee: AsyncMock,
+        mock_update: AsyncMock,
+        owner_client: TestClient,
+        sample_job: dict,
+    ) -> None:
+        """
+        Assigning with times and no conflicts succeeds.
+
+        Verifies:
+        - 200 status code
+        - Status set to 'scheduled'
+        """
+        mock_get.return_value = sample_job
+        mock_assignee.return_value = []  # No existing jobs
+        mock_update.return_value = {**sample_job, "assigned_to": 7, "status": "scheduled"}
+
+        now = datetime.utcnow()
+        response = owner_client.post(
+            "/api/v1/jobs/1/assign",
+            json={
+                "assigned_to": 7,
+                "start_time": (now + timedelta(hours=5)).isoformat(),
+                "end_time": (now + timedelta(hours=7)).isoformat(),
+            },
+        )
+
+        assert response.status_code == 200
+
+    @patch("app.service_client.get_job", new_callable=AsyncMock)
+    def test_assign_wrong_tenant_denied(
+        self, mock_get: AsyncMock, owner_client: TestClient, sample_job: dict,
+    ) -> None:
+        """
+        Assigning a job from a different tenant must be denied.
+
+        Verifies:
+        - 403 status code
+        """
+        mock_get.return_value = {**sample_job, "owner_id": 999}
+
+        response = owner_client.post(
+            "/api/v1/jobs/1/assign",
+            json={"assigned_to": 7},
+        )
+
+        assert response.status_code == 403
+
+    @patch("app.service_client.get_job", new_callable=AsyncMock)
+    def test_assign_requires_owner_or_admin(
+        self, mock_get: AsyncMock, employee_client: TestClient, sample_job: dict,
+    ) -> None:
+        """
+        Employees cannot assign jobs (require_role blocks them).
+
+        Verifies:
+        - 403 status code for employee role
+        """
+        mock_get.return_value = sample_job
+
+        response = employee_client.post(
+            "/api/v1/jobs/1/assign",
+            json={"assigned_to": 7},
+        )
+
+        assert response.status_code == 403
+
+
+# ==============================================================================
+# Job Update Happy Path
+# ==============================================================================
+
+class TestJobUpdateHappyPath:
+    """Tests for PUT /api/v1/jobs/{id} successful updates."""
+
+    @patch("app.service_client.update_job", new_callable=AsyncMock)
+    @patch("app.service_client.get_job", new_callable=AsyncMock)
+    def test_owner_can_update_job(
+        self,
+        mock_get: AsyncMock,
+        mock_update: AsyncMock,
+        owner_client: TestClient,
+        sample_job: dict,
+    ) -> None:
+        """
+        Owner updating a job in their tenant succeeds.
+
+        Verifies:
+        - 200 status code
+        - Updated fields reflected in response
+        - update_job called with correct payload
+        """
+        mock_get.return_value = sample_job
+        updated = {**sample_job, "title": "Fix Sink v2", "priority": "high"}
+        mock_update.return_value = updated
+
+        response = owner_client.put(
+            "/api/v1/jobs/1",
+            json={"title": "Fix Sink v2", "priority": "high"},
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["title"] == "Fix Sink v2"
+        assert data["priority"] == "high"
+        mock_update.assert_called_once()
+
+    @patch("app.service_client.update_job", new_callable=AsyncMock)
+    @patch("app.service_client.get_job", new_callable=AsyncMock)
+    def test_update_partial_fields(
+        self,
+        mock_get: AsyncMock,
+        mock_update: AsyncMock,
+        owner_client: TestClient,
+        sample_job: dict,
+    ) -> None:
+        """
+        Partial update should only send provided fields.
+
+        Verifies:
+        - 200 status code
+        - Only the notes field is updated
+        """
+        mock_get.return_value = sample_job
+        mock_update.return_value = {**sample_job, "notes": "Updated note"}
+
+        response = owner_client.put(
+            "/api/v1/jobs/1",
+            json={"notes": "Updated note"},
+        )
+
+        assert response.status_code == 200
+        assert response.json()["notes"] == "Updated note"
