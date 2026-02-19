@@ -279,7 +279,7 @@ sonarqube-analysis:
       - sonar-scanner/
   before_script: []  # Override default pip install
   script:
-    - sonar-scanner -Dsonar.host.url="${SONAR_HOST_URL}"
+    - sonar-scanner -Dsonar.host.url="${SONAR_HOST_URL}" -Dproject.settings=ci/sonar-project.properties
   allow_failure: false
   rules:
     - if: $CI_COMMIT_BRANCH
