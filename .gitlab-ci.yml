@@ -4,23 +4,22 @@
 #
 # Pipeline Architecture (7 stages):
 #
-#   Feature branches: test → integration → scan:code
-#   Main branch:       test → quality → build → scan:image → integration → scan:code → deploy (manual gate)
+#   Feature branches: test → quality → integration
+#   Main branch:       test → quality → integration → build → scan:image → deploy (manual gate)
 #
 # Decision rationale:
-#   - Feature branches get fast feedback: unit tests + Trivy code scan + integration tests (~8-10 min)
-#   - SonarQube only runs on main (Community edition only stores results for one branch anyway)
+#   - Feature branches get fast feedback: unit tests + Trivy code scan + SonarQube + integration tests
+#   - SonarQube runs on all branches (Community Branch Plugin installed for multi-branch support)
 #   - Docker builds, image scanning, and deployment only trigger on main
 #   - Integration tests run on ALL branches so issues are caught before merging
 
 stages:
-  - test            # Unit tests per service (all branches)
-  - quality         # SonarQube static analysis (main only)
-  - build           # Docker image builds (main only)
-  - scan:image      # Trivy image vulnerability scan (main only)
-  - integration     # Integration tests via docker-compose (all branches)
-  - scan:code       # Trivy filesystem/dependency scan (all branches)
-  - deploy          # Push images + trigger deployment repo (main only)
+  - test             # Unit tests + Trivy code scan per service (all branches)
+  - quality          # SonarQube static analysis (all branches)
+  - integration      # Integration tests via docker-compose (all branches)
+  - build            # Docker image builds (main only)
+  - scan:image       # Trivy image vulnerability scan (main only)
+  - deploy           # Push images + trigger deployment repo (main only)
 
 variables:
   DOCKER_DRIVER: overlay2
@@ -251,14 +250,14 @@ test:frontend:
     - if: $CI_COMMIT_BRANCH
 
 # =============================================================================
-# STAGE 2: CODE QUALITY — SonarQube static analysis (main only)
+# STAGE 2: CODE QUALITY — SonarQube static analysis (all branches)
 # =============================================================================
 # Runs after unit tests so it can consume coverage.xml artifacts.
 # Uses sonar-project.properties at the repo root.
 #
-# Decision: Main-only because SonarQube Community edition only stores results
-# for one branch. Running it on feature branches would waste CI minutes with
-# no visible output in the SonarQube UI.
+# Decision: Runs on all branches thanks to the Community Branch Plugin,
+# which adds multi-branch analysis support to SonarQube Community edition.
+# Developers get quality feedback on feature branches before merging.
 #
 # Prerequisites:
 #   - SONAR_HOST_URL set in GitLab CI/CD variables (e.g., http://sonarqube:9000)
@@ -283,10 +282,10 @@ sonarqube-analysis:
     - sonar-scanner -Dsonar.host.url="${SONAR_HOST_URL}"
   allow_failure: false
   rules:
-    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH
 
 # =============================================================================
-# STAGE 3: TRIVY CODE SCAN — filesystem/dependency scan (ALL branches)
+# STAGE 1b: TRIVY CODE SCAN — filesystem/dependency scan (ALL branches, parallel with unit tests)
 # =============================================================================
 # Scans Python dependencies (requirements.txt) and source code for known CVEs.
 # This catches vulnerable packages BEFORE Docker images are built.
@@ -296,7 +295,8 @@ sonarqube-analysis:
 # fatigue while catching genuinely dangerous vulnerabilities.
 
 trivy-code-scan:
-  stage: scan:code
+  stage: test
+  needs: []
   image:
     name: aquasec/trivy:latest
     entrypoint: [""]
@@ -442,7 +442,7 @@ trivy-image-scan:
     - if: $CI_COMMIT_BRANCH == "main"
 
 # =============================================================================
-# STAGE 6: INTEGRATION TESTS — full-stack tests via Docker Compose (ALL branches)
+# STAGE 3: INTEGRATION TESTS — full-stack tests via Docker Compose (ALL branches)
 # =============================================================================
 # Spins up the entire application stack (all 11 services + Postgres + Redis)
 # and runs integration tests against it. Tests hit real endpoints through NGINX.
@@ -500,7 +500,7 @@ integration-tests:
     - if: $CI_COMMIT_BRANCH
 
 # =============================================================================
-# STAGE 7: DEPLOY — push images & trigger deployment repo (main only)
+# STAGE 6: DEPLOY — push images & trigger deployment repo (main only)
 # =============================================================================
 # After all tests and scans pass, trigger the deployment repository pipeline.
 # This stage uses a manual gate — a human must click "play" to deploy.
