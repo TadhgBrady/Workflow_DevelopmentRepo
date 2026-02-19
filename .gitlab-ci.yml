@@ -488,12 +488,17 @@ integration-tests:
       --exit-code-from integration-runner
 
   after_script:
+    # Copy JUnit XML from the integration-runner container for GitLab test reporting
+    - docker cp crm_integration_runner:/tests/results/integration-junit.xml ./integration-junit.xml || true
     # Always collect logs for debugging, even on failure
     - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml logs --tail=100 > integration-logs.txt 2>&1 || true
     - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml down -v || true
   artifacts:
     paths:
       - integration-logs.txt
+      - integration-junit.xml
+    reports:
+      junit: integration-junit.xml
     expire_in: 3 days
     when: always
   rules:
