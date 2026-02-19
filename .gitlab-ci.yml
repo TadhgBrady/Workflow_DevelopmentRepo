@@ -336,7 +336,7 @@ build-images:
     DOCKER_TLS_CERTDIR: "/certs"
   before_script: []  # Override default — Docker job, not Python
   script:
-    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_IMAGE"
 
     # Build all service images — context is ./services (matches docker-compose.yml)
     - |
