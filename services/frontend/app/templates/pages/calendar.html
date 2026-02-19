@@ -154,9 +154,15 @@
 
             /**
              * Called once when the component mounts.
+             * Redirects superadmin to the admin portal (no tenant context).
              * Triggers the initial event fetch for this month.
              */
             init() {
+                // Superadmin has no tenant — redirect to admin portal
+                if (typeof getUserRole === 'function' && getUserRole() === 'superadmin') {
+                    window.location.href = '/admin';
+                    return;
+                }
                 console.log('Calendar initialized');
                 this.loadEvents();
             },

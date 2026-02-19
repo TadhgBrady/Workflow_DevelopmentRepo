@@ -85,8 +85,8 @@ class Job(Base):
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     
     # Scheduling
-    start_time: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
-    end_time: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    start_time: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    end_time: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     all_day: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     
     # Status and priority
@@ -140,12 +140,12 @@ class Job(Base):
     
     # Timestamps
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, 
+        DateTime(timezone=True), 
         default=datetime.utcnow, 
         nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime, 
+        DateTime(timezone=True), 
         default=datetime.utcnow, 
         onupdate=datetime.utcnow,
         nullable=False
@@ -223,7 +223,7 @@ class JobHistory(Base):
     new_value: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, 
+        DateTime(timezone=True), 
         default=datetime.utcnow, 
         nullable=False
     )

@@ -154,6 +154,17 @@ def sample_employee() -> dict:
     }
 
 
+@pytest.fixture()
+def sample_superadmin() -> dict:
+    """Sample superadmin user data (no tenant)."""
+    return {
+        "id": 999,
+        "email": "superadmin@system.local",
+        "role": "superadmin",
+        "owner_id": None,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Token fixtures
 # ---------------------------------------------------------------------------
@@ -177,6 +188,17 @@ def access_token_for_employee(sample_employee: dict) -> tuple[str, str, datetime
         email=sample_employee["email"],
         role=sample_employee["role"],
         owner_id=sample_employee["owner_id"],
+    )
+
+
+@pytest.fixture()
+def access_token_for_superadmin(sample_superadmin: dict) -> tuple[str, str, datetime]:
+    """Create a valid access token for the sample superadmin."""
+    return create_access_token(
+        user_id=sample_superadmin["id"],
+        email=sample_superadmin["email"],
+        role=sample_superadmin["role"],
+        owner_id=sample_superadmin["owner_id"],
     )
 
 

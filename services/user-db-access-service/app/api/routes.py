@@ -18,13 +18,24 @@ from ..schemas import (
     UserCreate, UserUpdate, UserResponse, UserListResponse,
     EmployeeCreate, EmployeeUpdate, EmployeeResponse,
     UserWithEmployeeResponse, EmployeeWithUserResponse,
-    CompanyCreate, CompanyUpdate, CompanyResponse
+    CompanyCreate, CompanyUpdate, CompanyResponse,
+    OrganizationCreate, OrganizationUpdate, OrganizationResponse,
+    AuditLogCreate, AuditLogResponse, AuditLogListResponse,
+    PlatformSettingUpdate, PlatformSettingResponse,
+    PlatformSettingListResponse,
+    PasswordUpdate,
 )
 from ..crud import (
     get_user, get_user_by_email, get_users, create_user,
     update_user, delete_user, get_employee, get_employee_by_user_id,
     get_employees_by_owner, create_employee, update_employee,
-    get_company, create_company, update_company
+    get_company, create_company, update_company,
+    get_organizations, get_organization, create_organization,
+    update_organization, suspend_organization, unsuspend_organization,
+    get_audit_logs, create_audit_log,
+    get_platform_settings, get_platform_setting,
+    upsert_platform_setting,
+    get_password_hash,
 )
 from ..models.user import UserRole
 
@@ -61,6 +72,8 @@ async def health_check() -> HealthResponse:
 async def list_users(
     skip: int = Query(0, ge=0, description="Number of records to skip"),
     limit: int = Query(100, ge=1, le=1000, description="Max records to return"),
+    page: Optional[int] = Query(None, ge=1, description="Page number (overrides skip)"),
+    per_page: Optional[int] = Query(None, ge=1, le=1000, description="Items per page (overrides limit)"),
     owner_id: Optional[int] = Query(None, description="Filter by owner ID"),
     is_active: Optional[bool] = Query(None, description="Filter by active status"),
     role: Optional[UserRole] = Query(None, description="Filter by role"),
@@ -69,34 +82,47 @@ async def list_users(
     """
     List users with optional filtering and pagination.
 
+    Supports both ``skip``/``limit`` and ``page``/``per_page`` pagination
+    styles.  When ``page`` and ``per_page`` are provided they take
+    precedence over ``skip`` and ``limit``.
+
     Args:
-        skip: Pagination offset
-        limit: Maximum results per page
-        owner_id: Filter employees by owner
-        is_active: Filter by active/inactive status
-        role: Filter by user role
-        db: Async database session
+        skip:     Pagination offset (default style).
+        limit:    Maximum results per page (default style).
+        page:     Page number — overrides ``skip`` when provided.
+        per_page: Items per page — overrides ``limit`` when provided.
+        owner_id: Filter employees by owner.
+        is_active: Filter by active/inactive status.
+        role:     Filter by user role.
+        db:       Async database session.
 
     Returns:
-        UserListResponse: Paginated list of users
+        UserListResponse: Paginated list of users.
     """
+    # Allow page/per_page to override skip/limit
+    effective_limit = per_page if per_page is not None else limit
+    if page is not None:
+        effective_skip = (page - 1) * effective_limit
+    else:
+        effective_skip = skip
+
     users, total = await get_users(
         db,
-        skip=skip,
-        limit=limit,
+        skip=effective_skip,
+        limit=effective_limit,
         owner_id=owner_id,
         is_active=is_active,
         role=role,
     )
 
-    pages = (total + limit - 1) // limit if limit > 0 else 0
-    page = (skip // limit) + 1 if limit > 0 else 1
+    pages = (total + effective_limit - 1) // effective_limit if effective_limit > 0 else 0
+    current_page = (effective_skip // effective_limit) + 1 if effective_limit > 0 else 1
 
     return UserListResponse(
         items=[UserResponse.model_validate(u) for u in users],
         total=total,
-        page=page,
-        per_page=limit,
+        page=current_page,
+        per_page=effective_limit,
         pages=pages,
     )
 
@@ -231,6 +257,43 @@ async def delete_existing_user(
 # Employee Endpoints
 # ==============================================================================
 
+
+@router.put("/users/{user_id}/password", response_model=UserResponse)
+async def update_user_password(
+    user_id: int,
+    body: PasswordUpdate,
+    db: AsyncSession = Depends(get_async_db),
+) -> UserResponse:
+    """
+    Update a user's password.
+
+    Hashes the new password and persists it.
+
+    Args:
+        user_id: User's primary key
+        body: Current and new password
+        db: Async database session
+
+    Returns:
+        UserResponse: Updated user data
+
+    Raises:
+        HTTPException: 404 if user not found
+    """
+    db_user = await get_user(db, user_id)
+    if not db_user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found",
+        )
+
+    db_user.hashed_password = get_password_hash(body.new_password)
+    await db.commit()
+    await db.refresh(db_user)
+
+    return UserResponse.model_validate(db_user)
+
+
 @router.post("/employees", response_model=EmployeeResponse, status_code=status.HTTP_201_CREATED)
 async def create_employee_details(
     employee_data: EmployeeCreate,
@@ -267,20 +330,20 @@ async def create_employee_details(
     return EmployeeResponse.model_validate(employee)
 
 
-@router.get("/employees/{employee_id}", response_model=EmployeeResponse)
+@router.get("/employees/{employee_id}", response_model=EmployeeWithUserResponse)
 async def get_employee_details(
     employee_id: int,
     db: AsyncSession = Depends(get_async_db),
-) -> EmployeeResponse:
+) -> EmployeeWithUserResponse:
     """
-    Get employee details by ID.
+    Get employee details by ID, enriched with user information.
 
     Args:
         employee_id: Employee's primary key
         db: Async database session
 
     Returns:
-        EmployeeResponse: Employee data
+        EmployeeWithUserResponse: Employee data with user fields
 
     Raises:
         HTTPException: 404 if employee not found
@@ -292,15 +355,20 @@ async def get_employee_details(
             detail="Employee not found",
         )
 
-    return EmployeeResponse.model_validate(employee)
+    return EmployeeWithUserResponse(
+        **EmployeeResponse.model_validate(employee).model_dump(),
+        first_name=employee.user.first_name,
+        last_name=employee.user.last_name,
+        email=employee.user.email,
+    )
 
 
-@router.put("/employees/{employee_id}", response_model=EmployeeResponse)
+@router.put("/employees/{employee_id}", response_model=EmployeeWithUserResponse)
 async def update_employee_details(
     employee_id: int,
     employee_data: EmployeeUpdate,
     db: AsyncSession = Depends(get_async_db),
-) -> EmployeeResponse:
+) -> EmployeeWithUserResponse:
     """
     Update employee details.
 
@@ -322,7 +390,15 @@ async def update_employee_details(
             detail="Employee not found",
         )
 
-    return EmployeeResponse.model_validate(employee)
+    # Reload with user relationship for enriched response
+    employee = await get_employee(db, employee_id)
+
+    return EmployeeWithUserResponse(
+        **EmployeeResponse.model_validate(employee).model_dump(),
+        first_name=employee.user.first_name,
+        last_name=employee.user.last_name,
+        email=employee.user.email,
+    )
 
 
 @router.get("/users/{user_id}/employees", response_model=list[EmployeeWithUserResponse])
@@ -484,12 +560,301 @@ async def internal_authenticate(
     if not user:
         return AuthenticateResponse(authenticated=False)
 
+    # Determine owner_id: employee -> actual owner, owner -> self, superadmin -> None
+    if user.owner_id is not None:
+        # Employee with explicit owner_id
+        owner_id_value = user.owner_id
+    elif user.role == "superadmin":
+        # Superadmins sit outside tenants
+        owner_id_value = None
+    else:
+        # Owner users — self-referential
+        owner_id_value = user.id
+
     return AuthenticateResponse(
         authenticated=True,
         user_id=user.id,
         email=user.email,
         role=user.role.value if hasattr(user.role, "value") else str(user.role),
-        owner_id=user.owner_id if user.owner_id else user.id,
+        owner_id=owner_id_value,
         company_id=user.company_id,
         is_active=user.is_active,
     )
+
+
+# ==============================================================================
+# Organization Endpoints
+# ==============================================================================
+
+@router.get("/organizations", response_model=dict)
+async def list_organizations(
+    page: int = Query(1, ge=1, description="Page number"),
+    per_page: int = Query(50, ge=1, le=100, description="Items per page"),
+    is_active: Optional[bool] = Query(None, description="Filter by active status"),
+    db: AsyncSession = Depends(get_async_db),
+) -> dict:
+    """
+    List all organizations with pagination.
+
+    Used by admin-bl-service for platform administration.
+    """
+    skip = (page - 1) * per_page
+    organizations, total = await get_organizations(db, skip=skip, limit=per_page, is_active=is_active)
+    
+    pages = (total + per_page - 1) // per_page if per_page > 0 else 0
+    
+    return {
+        "items": [OrganizationResponse.model_validate(org) for org in organizations],
+        "total": total,
+        "page": page,
+        "per_page": per_page,
+        "pages": pages,
+    }
+
+
+@router.post("/organizations", response_model=OrganizationResponse, status_code=status.HTTP_201_CREATED)
+async def create_new_organization(
+    organization_data: OrganizationCreate,
+    db: AsyncSession = Depends(get_async_db),
+) -> OrganizationResponse:
+    """
+    Create a new organization.
+
+    Used by admin-bl-service when superadmins create organizations.
+    """
+    # Check for duplicate slug
+    from ..crud import get_organization_by_slug
+    existing = await get_organization_by_slug(db, organization_data.slug)
+    if existing:
+        raise ConflictError(f"Organization with slug '{organization_data.slug}' already exists")
+    
+    organization = await create_organization(db, organization_data)
+    return OrganizationResponse.model_validate(organization)
+
+
+@router.get("/organizations/{org_id}", response_model=OrganizationResponse)
+async def get_organization_by_id(
+    org_id: int,
+    db: AsyncSession = Depends(get_async_db),
+) -> OrganizationResponse:
+    """
+    Retrieve a single organization by ID.
+
+    Used by admin-bl-service for organization details.
+    """
+    organization = await get_organization(db, org_id)
+    if not organization:
+        raise NotFoundError(f"Organization {org_id} not found")
+    
+    return OrganizationResponse.model_validate(organization)
+
+
+@router.put("/organizations/{org_id}", response_model=OrganizationResponse)
+async def update_organization_by_id(
+    org_id: int,
+    organization_data: OrganizationUpdate,
+    db: AsyncSession = Depends(get_async_db),
+) -> OrganizationResponse:
+    """
+    Update an existing organization.
+
+    Used by admin-bl-service when superadmins modify organizations.
+    """
+    organization = await update_organization(db, org_id, organization_data)
+    if not organization:
+        raise NotFoundError(f"Organization {org_id} not found")
+    
+    return OrganizationResponse.model_validate(organization)
+
+
+@router.post("/organizations/{org_id}/suspend", response_model=OrganizationResponse)
+async def suspend_organization_by_id(
+    org_id: int,
+    db: AsyncSession = Depends(get_async_db),
+    reason: Optional[str] = Query(None, description="Reason for suspension"),
+) -> OrganizationResponse:
+    """
+    Suspend an organization.
+
+    Used by admin-bl-service when superadmins suspend organizations.
+    """
+    organization = await suspend_organization(db, org_id, reason)
+    if not organization:
+        raise NotFoundError(f"Organization {org_id} not found")
+    
+    return OrganizationResponse.model_validate(organization)
+
+
+@router.post("/organizations/{org_id}/unsuspend", response_model=OrganizationResponse)
+async def unsuspend_organization_by_id(
+    org_id: int,
+    db: AsyncSession = Depends(get_async_db),
+) -> OrganizationResponse:
+    """
+    Reactivate a suspended organization.
+
+    Used by admin-bl-service when superadmins reactivate organizations.
+    """
+    organization = await unsuspend_organization(db, org_id)
+    if not organization:
+        raise NotFoundError(f"Organization {org_id} not found")
+    
+    return OrganizationResponse.model_validate(organization)
+
+
+# ==============================================================================
+# Audit Log Endpoints
+# ==============================================================================
+
+@router.get("/audit-logs", response_model=AuditLogListResponse)
+async def list_audit_logs(
+    page: int = Query(1, ge=1, description="Page number"),
+    per_page: int = Query(50, ge=1, le=200, description="Items per page"),
+    organization_id: Optional[int] = Query(None, description="Filter by organization"),
+    actor_id: Optional[int] = Query(None, description="Filter by acting user"),
+    action: Optional[str] = Query(None, description="Filter by action string"),
+    resource_type: Optional[str] = Query(None, description="Filter by resource type"),
+    db: AsyncSession = Depends(get_async_db),
+) -> AuditLogListResponse:
+    """
+    List audit log entries with optional filtering and pagination.
+
+    Results are returned in reverse chronological order (newest first).
+    Used by admin-bl-service for the superadmin audit trail view.
+
+    Args:
+        page:            Page number (1-based).
+        per_page:        Items per page (max 200).
+        organization_id: Filter by organization context.
+        actor_id:        Filter by acting user.
+        action:          Filter by action string (e.g. ``"org.create"``).
+        resource_type:   Filter by affected resource type.
+        db:              Async database session.
+
+    Returns:
+        AuditLogListResponse: Paginated list of audit log entries.
+    """
+    skip = (page - 1) * per_page
+    logs, total = await get_audit_logs(
+        db,
+        skip=skip,
+        limit=per_page,
+        organization_id=organization_id,
+        actor_id=actor_id,
+        action=action,
+        resource_type=resource_type,
+    )
+
+    pages = (total + per_page - 1) // per_page if per_page > 0 else 0
+
+    return AuditLogListResponse(
+        items=[AuditLogResponse.model_validate(log) for log in logs],
+        total=total,
+        page=page,
+        per_page=per_page,
+        pages=pages,
+    )
+
+
+@router.post(
+    "/audit-logs",
+    response_model=AuditLogResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_audit_log_entry(
+    log_data: AuditLogCreate,
+    db: AsyncSession = Depends(get_async_db),
+) -> AuditLogResponse:
+    """
+    Create a new audit log entry.
+
+    Called by admin-bl-service to record superadmin actions.
+    Audit log entries are immutable once written.
+
+    Args:
+        log_data: Audit log creation payload.
+        db:       Async database session.
+
+    Returns:
+        AuditLogResponse: The newly created audit log entry.
+    """
+    log = await create_audit_log(db, log_data)
+    return AuditLogResponse.model_validate(log)
+
+
+# ==============================================================================
+# Platform Settings Endpoints
+# ==============================================================================
+
+@router.get("/platform-settings", response_model=PlatformSettingListResponse)
+async def list_platform_settings_endpoint(
+    db: AsyncSession = Depends(get_async_db),
+) -> PlatformSettingListResponse:
+    """
+    Retrieve all platform settings.
+
+    Platform settings are global key-value pairs managed by superadmins.
+    The dataset is expected to be small, so no pagination is needed.
+
+    Args:
+        db: Async database session.
+
+    Returns:
+        PlatformSettingListResponse: All platform settings.
+    """
+    settings_list = await get_platform_settings(db)
+    return PlatformSettingListResponse(
+        items=[PlatformSettingResponse.model_validate(s) for s in settings_list],
+        total=len(settings_list),
+    )
+
+
+@router.get("/platform-settings/{key}", response_model=PlatformSettingResponse)
+async def get_platform_setting_endpoint(
+    key: str,
+    db: AsyncSession = Depends(get_async_db),
+) -> PlatformSettingResponse:
+    """
+    Retrieve a single platform setting by key.
+
+    Args:
+        key: Unique setting key (e.g. ``"maintenance_mode"``).
+        db:  Async database session.
+
+    Returns:
+        PlatformSettingResponse: The requested setting.
+
+    Raises:
+        HTTPException: 404 if key does not exist.
+    """
+    setting = await get_platform_setting(db, key)
+    if not setting:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Setting '{key}' not found",
+        )
+    return PlatformSettingResponse.model_validate(setting)
+
+
+@router.put("/platform-settings/{key}", response_model=PlatformSettingResponse)
+async def update_platform_setting_endpoint(
+    key: str,
+    setting_data: PlatformSettingUpdate,
+    db: AsyncSession = Depends(get_async_db),
+) -> PlatformSettingResponse:
+    """
+    Create or update a platform setting.
+
+    If the key already exists, the value and description are updated.
+    If it does not exist, a new row is inserted (upsert behaviour).
+
+    Args:
+        key:          Setting key.
+        setting_data: New value and optional description.
+        db:           Async database session.
+
+    Returns:
+        PlatformSettingResponse: The created or updated setting.
+    """
+    setting = await upsert_platform_setting(db, key, setting_data)
+    return PlatformSettingResponse.model_validate(setting)

@@ -93,9 +93,15 @@ function customersApp() {
         // ====================================================================
 
         /**
-         * Initialise the component — load the first page of customers.
+         * Initialise the component — redirect superadmin (no tenant context),
+         * otherwise load the first page of customers.
          */
         async init() {
+            // Superadmin has no tenant — redirect to admin portal
+            if (typeof getUserRole === 'function' && getUserRole() === 'superadmin') {
+                window.location.href = '/admin';
+                return;
+            }
             await this.loadCustomers();
         },
 

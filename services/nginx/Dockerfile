@@ -11,8 +11,9 @@ FROM nginx:1.25-alpine
 RUN rm /etc/nginx/conf.d/default.conf \
     && rm /etc/nginx/nginx.conf
 
-# Copy custom configuration
-COPY nginx/nginx.conf /etc/nginx/nginx.conf
+# Copy custom configuration (CI override: NGINX_CONF=nginx/nginx-ci.conf)
+ARG NGINX_CONF=nginx/nginx.conf
+COPY ${NGINX_CONF} /etc/nginx/nginx.conf
 
 # Create log directory with correct permissions
 RUN mkdir -p /var/log/nginx \

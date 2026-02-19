@@ -10,7 +10,7 @@ pydantic-settings>=2.1.0
 email-validator>=2.0.0
 
 # Authentication
-python-jose[cryptography]>=3.3.0
+python-jose[cryptography]>=3.4.0
 
 # HTTP client for inter-service communication
 httpx>=0.26.0

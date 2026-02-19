@@ -12,8 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from passlib.context import CryptContext
 
-from ..models.user import User, Employee, Company, UserRole
-from ..schemas.user import UserCreate, UserUpdate, EmployeeCreate, EmployeeUpdate, CompanyCreate, CompanyUpdate
+from ..models.user import User, Employee, Company, UserRole, Organization, AuditLog, PlatformSetting
+from ..schemas.user import (
+    UserCreate, UserUpdate, EmployeeCreate, EmployeeUpdate, 
+    CompanyCreate, CompanyUpdate, OrganizationCreate, OrganizationUpdate,
+    AuditLogCreate, PlatformSettingCreate, PlatformSettingUpdate,
+)
 
 # Password hashing context
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -238,7 +242,7 @@ async def authenticate_user(
 
 async def get_employee(db: AsyncSession, employee_id: int) -> Optional[Employee]:
     """
-    Retrieve an employee by ID.
+    Retrieve an employee by ID with user data eagerly loaded.
 
     Args:
         db: Async database session
@@ -247,7 +251,11 @@ async def get_employee(db: AsyncSession, employee_id: int) -> Optional[Employee]
     Returns:
         Optional[Employee]: Employee if found, None otherwise
     """
-    result = await db.execute(select(Employee).filter(Employee.id == employee_id))
+    result = await db.execute(
+        select(Employee)
+        .options(selectinload(Employee.user))
+        .filter(Employee.id == employee_id)
+    )
     return result.scalar_one_or_none()
 
 
@@ -436,3 +444,353 @@ async def update_company(
     await db.refresh(db_company)
 
     return db_company
+
+
+# ==============================================================================
+# Organization CRUD Operations
+# ==============================================================================
+
+async def get_organizations(
+    db: AsyncSession,
+    skip: int = 0,
+    limit: int = 50,
+    is_active: Optional[bool] = None,
+) -> Tuple[List[Organization], int]:
+    """
+    Fetch all organizations with pagination and optional filtering.
+
+    Args:
+        db: Async database session
+        skip: Number of records to skip
+        limit: Maximum records to return
+        is_active: Optional filter by active status
+
+    Returns:
+        Tuple of (organizations list, total count)
+    """
+    stmt = select(Organization)
+    
+    if is_active is not None:
+        stmt = stmt.filter(Organization.is_active == is_active)
+    
+    # Get total count
+    count_stmt = select(func.count()).select_from(Organization)
+    if is_active is not None:
+        count_stmt = count_stmt.filter(Organization.is_active == is_active)
+    total_result = await db.execute(count_stmt)
+    total = total_result.scalar()
+    
+    # Get paginated results
+    stmt = stmt.offset(skip).limit(limit).order_by(Organization.created_at.desc())
+    result = await db.execute(stmt)
+    organizations = result.scalars().all()
+    
+    return list(organizations), total
+
+
+async def get_organization(db: AsyncSession, org_id: int) -> Optional[Organization]:
+    """
+    Retrieve a single organization by ID.
+
+    Args:
+        db: Async database session
+        org_id: Organization's primary key
+
+    Returns:
+        Optional[Organization]: Organization if found, None otherwise
+    """
+    result = await db.execute(select(Organization).filter(Organization.id == org_id))
+    return result.scalar_one_or_none()
+
+
+async def get_organization_by_slug(db: AsyncSession, slug: str) -> Optional[Organization]:
+    """
+    Retrieve an organization by its unique slug.
+
+    Args:
+        db: Async database session
+        slug: URL-safe unique identifier
+
+    Returns:
+        Optional[Organization]: Organization if found, None otherwise
+    """
+    result = await db.execute(select(Organization).filter(Organization.slug == slug))
+    return result.scalar_one_or_none()
+
+
+async def create_organization(
+    db: AsyncSession,
+    organization_data: OrganizationCreate,
+) -> Organization:
+    """
+    Create a new organization.
+
+    Args:
+        db: Async database session
+        organization_data: Organization creation payload
+
+    Returns:
+        Organization: Newly created organization
+    """
+    new_org = Organization(**organization_data.model_dump())
+    db.add(new_org)
+    await db.commit()
+    await db.refresh(new_org)
+    return new_org
+
+
+async def update_organization(
+    db: AsyncSession,
+    org_id: int,
+    organization_data: OrganizationUpdate,
+) -> Optional[Organization]:
+    """
+    Update an existing organization.
+
+    Args:
+        db: Async database session
+        org_id: Organization's primary key
+        organization_data: Fields to update
+
+    Returns:
+        Optional[Organization]: Updated organization if found, None otherwise
+    """
+    db_org = await get_organization(db, org_id)
+    if not db_org:
+        return None
+
+    update_data = organization_data.model_dump(exclude_unset=True)
+    for field, value in update_data.items():
+        setattr(db_org, field, value)
+
+    await db.commit()
+    await db.refresh(db_org)
+
+    return db_org
+
+
+async def suspend_organization(
+    db: AsyncSession,
+    org_id: int,
+    reason: Optional[str] = None,
+) -> Optional[Organization]:
+    """
+    Suspend an organization.
+
+    Args:
+        db: Async database session
+        org_id: Organization's primary key
+        reason: Optional reason for suspension
+
+    Returns:
+        Optional[Organization]: Suspended organization if found, None otherwise
+    """
+    from datetime import datetime
+    
+    db_org = await get_organization(db, org_id)
+    if not db_org:
+        return None
+
+    db_org.is_active = False
+    db_org.suspended_at = datetime.utcnow()
+    db_org.suspended_reason = reason
+
+    await db.commit()
+    await db.refresh(db_org)
+
+    return db_org
+
+
+async def unsuspend_organization(
+    db: AsyncSession,
+    org_id: int,
+) -> Optional[Organization]:
+    """
+    Reactivate a suspended organization.
+
+    Args:
+        db: Async database session
+        org_id: Organization's primary key
+
+    Returns:
+        Optional[Organization]: Reactivated organization if found, None otherwise
+    """
+    db_org = await get_organization(db, org_id)
+    if not db_org:
+        return None
+
+    db_org.is_active = True
+    db_org.suspended_at = None
+    db_org.suspended_reason = None
+
+    await db.commit()
+    await db.refresh(db_org)
+
+    return db_org
+
+
+# ==============================================================================
+# Audit Log CRUD Operations
+# ==============================================================================
+
+async def get_audit_logs(
+    db: AsyncSession,
+    skip: int = 0,
+    limit: int = 50,
+    organization_id: Optional[int] = None,
+    actor_id: Optional[int] = None,
+    action: Optional[str] = None,
+    resource_type: Optional[str] = None,
+) -> Tuple[List[AuditLog], int]:
+    """
+    Retrieve audit log entries with optional filtering and pagination.
+
+    Results are returned in reverse chronological order (newest first).
+
+    Args:
+        db:              Async database session.
+        skip:            Pagination offset.
+        limit:           Maximum records to return.
+        organization_id: Filter by organization.
+        actor_id:        Filter by acting user.
+        action:          Filter by action string (exact match).
+        resource_type:   Filter by resource type (exact match).
+
+    Returns:
+        Tuple of (audit_log list, total count).
+    """
+    stmt = select(AuditLog)
+
+    if organization_id is not None:
+        stmt = stmt.filter(AuditLog.organization_id == organization_id)
+    if actor_id is not None:
+        stmt = stmt.filter(AuditLog.actor_id == actor_id)
+    if action is not None:
+        stmt = stmt.filter(AuditLog.action == action)
+    if resource_type is not None:
+        stmt = stmt.filter(AuditLog.resource_type == resource_type)
+
+    # Total count
+    count_stmt = select(func.count()).select_from(stmt.subquery())
+    total_result = await db.execute(count_stmt)
+    total: int = total_result.scalar_one()
+
+    # Paginated results, newest first
+    stmt = stmt.order_by(AuditLog.timestamp.desc()).offset(skip).limit(limit)
+    result = await db.execute(stmt)
+    logs = list(result.scalars().all())
+
+    return logs, total
+
+
+async def create_audit_log(
+    db: AsyncSession,
+    log_data: AuditLogCreate,
+) -> AuditLog:
+    """
+    Write a new audit log entry.
+
+    Audit log entries are immutable — once written they cannot be
+    updated or deleted.
+
+    Args:
+        db:       Async database session.
+        log_data: Audit log creation payload.
+
+    Returns:
+        The newly created ``AuditLog`` instance.
+    """
+    db_log = AuditLog(**log_data.model_dump())
+    db.add(db_log)
+    await db.commit()
+    await db.refresh(db_log)
+    return db_log
+
+
+# ==============================================================================
+# Platform Settings CRUD Operations
+# ==============================================================================
+
+async def get_platform_settings(
+    db: AsyncSession,
+) -> List[PlatformSetting]:
+    """
+    Retrieve all platform settings.
+
+    Args:
+        db: Async database session.
+
+    Returns:
+        List of all platform setting records.
+    """
+    result = await db.execute(
+        select(PlatformSetting).order_by(PlatformSetting.key)
+    )
+    return list(result.scalars().all())
+
+
+async def get_platform_setting(
+    db: AsyncSession,
+    key: str,
+) -> Optional[PlatformSetting]:
+    """
+    Retrieve a single platform setting by key.
+
+    Args:
+        db:  Async database session.
+        key: Unique setting key.
+
+    Returns:
+        ``PlatformSetting`` if found, ``None`` otherwise.
+    """
+    result = await db.execute(
+        select(PlatformSetting).filter(PlatformSetting.key == key)
+    )
+    return result.scalar_one_or_none()
+
+
+async def upsert_platform_setting(
+    db: AsyncSession,
+    key: str,
+    setting_data: PlatformSettingUpdate,
+    updated_by: Optional[int] = None,
+) -> PlatformSetting:
+    """
+    Create or update a platform setting.
+
+    If the key already exists, the value and description are updated.
+    If it does not exist, a new row is inserted.
+
+    Args:
+        db:           Async database session.
+        key:          Setting key.
+        setting_data: New value/description payload.
+        updated_by:   User ID of the updater (superadmin).
+
+    Returns:
+        The created or updated ``PlatformSetting``.
+    """
+    existing = await get_platform_setting(db, key)
+
+    if existing:
+        update_data = setting_data.model_dump(exclude_unset=True)
+        for field, value in update_data.items():
+            setattr(existing, field, value)
+        if updated_by is not None:
+            existing.updated_by = updated_by
+        await db.commit()
+        await db.refresh(existing)
+        return existing
+
+    # Create new setting
+    new_setting = PlatformSetting(
+        key=key,
+        value=setting_data.value,
+        description=setting_data.description,
+        updated_by=updated_by,
+    )
+    db.add(new_setting)
+    await db.commit()
+    await db.refresh(new_setting)
+    return new_setting
+
