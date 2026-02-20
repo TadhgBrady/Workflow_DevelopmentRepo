@@ -39,8 +39,6 @@ variables:
 # =============================================================================
 
 default:
-  tags:
-    - docker
   image: python:3.11-slim
   cache:
     key:
