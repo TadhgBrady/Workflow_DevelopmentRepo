@@ -11,10 +11,11 @@
   - [Step 1 — Push the Pipeline File](#step-1--push-the-pipeline-file)
   - [Step 2 — Set Up a GitLab Runner](#step-2--set-up-a-gitlab-runner)
   - [Step 3 — Set Up SonarQube](#step-3--set-up-sonarqube)
-  - [Step 4 — Configure GitLab CI/CD Variables](#step-4--configure-gitlab-cicd-variables)
-  - [Step 5 — Configure Container Registry](#step-5--configure-container-registry)
-  - [Step 6 — Configure the Deployment Trigger](#step-6--configure-the-deployment-trigger)
-  - [Step 7 — Verify the Pipeline](#step-7--verify-the-pipeline)
+  - [Step 4 — Configure Aikido Security](#step-4--configure-aikido-security)
+  - [Step 5 — Configure GitLab CI/CD Variables](#step-5--configure-gitlab-cicd-variables)
+  - [Step 6 — Configure Container Registry](#step-6--configure-container-registry)
+  - [Step 7 — Configure the Deployment Trigger](#step-7--configure-the-deployment-trigger)
+  - [Step 8 — Verify the Pipeline](#step-8--verify-the-pipeline)
 - [Pipeline Overview](#pipeline-overview)
 - [What Each Stage Does](#what-each-stage-does)
 - [Running Things Locally](#running-things-locally)
@@ -155,7 +156,29 @@ docker compose -f ci/docker-compose.sonarqube.yml logs -f sonarqube
 
 > **Note on resources:** SonarQube needs ~2 GB of RAM. If running on a low-spec machine, make sure Docker has enough memory allocated.
 
-### Step 4 — Configure GitLab CI/CD Variables
+### Step 4 — Configure Aikido Security
+
+Aikido Security provides SAST, SCA (dependency scanning), secrets detection, and IaC scanning. It runs at two points in the pipeline: before image builds (source scan) and before deployment (release gate).
+
+```bash
+# 1. Sign up / log in at https://app.aikido.dev/
+
+# 2. Connect your GitLab repository
+#    Go to Integrations → Add your GitLab repo
+
+# 3. Generate a CI API token
+#    Go to CI/CD settings (https://app.aikido.dev/) → Continuous Integration
+#    Click "Generate token" and COPY it immediately (you won't see it again)
+
+# 4. (Optional) Configure PR Quality Gating
+#    Go to Integrations → PR Quality Gating → Your repo
+#    Set severity threshold (e.g., fail on Critical + High)
+#    Enable/disable specific scan types (SAST, SCA, secrets, IaC)
+```
+
+> **The CI pipeline uses the Aikido CLI** (`@aikidosec/ci-api-client`). It runs as a `node:22` Docker image in GitLab CI, so no local installation is needed.
+
+### Step 5 — Configure GitLab CI/CD Variables
 
 Go to GitLab → your project → **Settings → CI/CD → Variables** and add these:
 
@@ -163,12 +186,15 @@ Go to GitLab → your project → **Settings → CI/CD → Variables** and add t
 |----------|-------|------|:---------:|:------:|
 | `SONAR_HOST_URL` | `http://<sonarqube-host>:9000` | Variable | No | No |
 | `SONAR_TOKEN` | The token you generated in Step 3 | Variable | No | **Yes** |
+| `AIKIDO_CLIENT_API_KEY` | The token you generated in Step 4 | Variable | No | **Yes** |
 
-> **"Protected" means** the variable is only available on protected branches (like `main`). Set SonarQube variables to **not protected** so they work on all branches and MRs.
+> **"Protected" means** the variable is only available on protected branches (like `main`). Set SonarQube and Aikido variables to **not protected** so they work on all branches.
 
 > **"Masked" means** the value is hidden in CI job logs. Always mask tokens and passwords.
 
-### Step 5 — Configure Container Registry
+> **Aikido API key:** When adding `AIKIDO_CLIENT_API_KEY`, make sure the variable is available on all branches (uncheck "Protect variable") and is masked in logs (check "Mask variable").
+
+### Step 6 — Configure Container Registry
 
 The `build-images` stage pushes Docker images to a container registry. You have two options:
 
@@ -193,7 +219,7 @@ If using Docker Hub instead:
 
 To create a Docker Hub access token: [hub.docker.com](https://hub.docker.com) → Account Settings → Security → New Access Token.
 
-### Step 6 — Configure the Deployment Trigger
+### Step 7 — Configure the Deployment Trigger
 
 The final `trigger-deploy` stage calls the deployment repository's pipeline via GitLab API. Set this up:
 
@@ -214,7 +240,7 @@ The final `trigger-deploy` stage calls the deployment repository's pipeline via 
 
 > These are set to **Protected = Yes** because deployment should only happen from `main`.
 
-### Step 7 — Verify the Pipeline
+### Step 8 — Verify the Pipeline
 
 Now test that everything works:
 
@@ -235,15 +261,15 @@ Go to GitLab → **CI/CD → Pipelines**. You should see:
 
 | Stage | Expected Result |
 |-------|----------------|
-| ✅ `test` | 8 parallel unit test jobs — all pass |
+| ✅ `test` | 9 parallel unit test jobs + Trivy code scan |
 | ✅ `quality` | SonarQube analysis — quality gate passes |
-| ✅ `scan:code` | Trivy code scan — no CRITICAL CVEs |
+| ⏭️ `security:code` | Skipped (not `main` branch) |
 | ⏭️ `build` | Skipped (not `main` branch) |
-| ⏭️ `scan:image` | Skipped (not `main` branch) |
 | ⏭️ `integration` | Skipped (not `main` branch) |
+| ⏭️ `scan:image` | Skipped (not `main` branch) |
 | ⏭️ `deploy` | Skipped (not `main` branch) |
 
-Once merged to `main`, all 7 stages will run. The deploy stage will show a ▶️ play button — it requires manual approval.
+Once merged to `main`, all 8 stages will run. The deploy stage will show a ▶️ play button — it requires manual approval.
 
 ```bash
 # Clean up the test branch
@@ -257,29 +283,31 @@ git push origin --delete test/verify-pipeline
 ## Pipeline Overview
 
 ```
-Feature/MR branches (~5-7 min):
+Feature/MR branches (~3-5 min):
 
-  ┌──────────┐    ┌───────────┐    ┌────────────┐
-  │ 1. Unit  │───▶│ 2. Sonar- │───▶│ 3. Trivy   │
-  │  Tests   │    │   Qube    │    │  Code Scan │
-  └──────────┘    └───────────┘    └────────────┘
-  (8 parallel)    (~1-2 min)       (~1 min)
+  ┌─────────────────────────────────────────┐    ┌───────────┐
+  │ 1. Unit Tests (9 parallel)              │───▶│ 2. Sonar- │
+  │    + Trivy Code Scan (parallel)         │    │   Qube    │
+  └─────────────────────────────────────────┘    └───────────┘
+  ✅ Done — fast feedback for developers
 
-main branch — full pipeline (~15-20 min):
+main branch — full pipeline (~12-16 min):
 
-  ┌──────┐  ┌──────┐  ┌──────┐  ┌──────┐  ┌──────┐  ┌──────┐  ┌──────────┐
-  │ Unit │─▶│Sonar │─▶│Trivy │─▶│Build │─▶│Trivy │─▶│Integ │─▶│  Deploy  │
-  │Tests │  │ Qube │  │ Code │  │Images│  │Image │  │Tests │  │ (manual) │
-  └──────┘  └──────┘  └──────┘  └──────┘  └──────┘  └──────┘  └──────────┘
+  ┌──────┐  ┌──────┐  ┌────────┐  ┌──────┐  ┌──────┐  ┌──────────────┐  ┌──────────┐
+  │ Unit │─▶│Sonar │─▶│Aikido  │─▶│Build │─▶│Integ │─▶│Trivy Image + │─▶│  Deploy  │
+  │Tests │  │ Qube │  │Source  │  │Images│  │Tests │  │Aikido Release│  │ (manual) │
+  │+Trivy│  │      │  │  Scan  │  │      │  │(pre- │  │    (parallel)│  │          │
+  │ Code │  │      │  │        │  │      │  │built)│  │              │  │          │
+  └──────┘  └──────┘  └────────┘  └──────┘  └──────┘  └──────────────┘  └──────────┘
 ```
 
 ### Branch Rules
 
 | Branch / Event | Stages That Run |
 |----------------|----------------|
-| Any **merge request** | 1 (test) → 2 (quality) → 3 (scan:code) |
-| Push to **`develop`** | 1 (test) → 2 (quality) → 3 (scan:code) |
-| Push to **`main`** | All 7 stages |
+| Any **merge request** | 1 (test) → 2 (quality) |
+| Push to **`develop`** | 1 (test) → 2 (quality) |
+| Push to **`main`** | All 8 stages |
 | Any other branch | Nothing (pipeline not triggered) |
 
 ---
@@ -307,25 +335,29 @@ Each job produces a `coverage.xml` (Cobertura format) passed as an artifact to S
 
 Uses the `sonarsource/sonar-scanner-cli` image. Reads `sonar-project.properties` and sends code + coverage reports to your SonarQube server. Waits for the quality gate verdict before passing/failing.
 
-### Stage 3 — Trivy Code Scan
+### Stage 3 — Aikido Source Scan (main only)
 
-Uses the `aquasec/trivy` image. Runs `trivy fs ./services/` to scan all `requirements.txt` files for known CVEs. CRITICAL = pipeline fails. A full JSON report (HIGH + CRITICAL) is saved as an artifact.
+Uses the Aikido CLI (`@aikidosec/ci-api-client`) on a `node:22` image. Scans source code for SAST vulnerabilities, dependency CVEs (SCA), hardcoded secrets, and IaC misconfigurations. Runs **before** building Docker images to catch security issues early and avoid wasting CI minutes on vulnerable code.
 
 ### Stage 4 — Build Images (main only)
 
-Uses Docker-in-Docker. Builds all 9 Dockerfiles, tags with commit SHA + `:latest`, pushes to the container registry.
+Uses Docker-in-Docker. Builds all 10 Dockerfiles, tags with commit SHA + `:latest`, pushes to the container registry.
 
-### Stage 5 — Trivy Image Scan (main only)
+### Stage 5 — Integration Tests (main only)
 
-Pulls each built image and scans it for OS-level vulnerabilities. Separate from the code scan because images contain additional packages from `apt-get` and the base Python image.
+Pulls **pre-built images** from the build stage (via `ci/docker-compose.ci-prebuilt.yml`) instead of building from scratch. This eliminates the double-build problem and speeds up integration tests by ~3-4 minutes. Only the integration-runner container is built from scratch (it's not in the registry).
 
-### Stage 6 — Integration Tests (main only)
+### Stage 6a — Trivy Image Scan (main only)
 
-Spins up the **entire** Docker Compose stack inside CI, waits for health checks, then runs the integration test suite (`tests/integration/`) inside the Docker network. Service logs are captured as artifacts for debugging.
+Pulls each built image and scans it for OS-level vulnerabilities. Runs in parallel with the Aikido release gate for defence in depth.
+
+### Stage 6b — Aikido Release Gate (main only)
+
+Final security gate before deployment. Uses the Aikido CLI to scan the release and block deployment if new critical/high issues are detected. Runs in parallel with the Trivy image scan — different vulnerability databases provide broader coverage.
 
 ### Stage 7 — Deploy (main only, manual)
 
-Requires a human to click the ▶️ play button. Sends a `curl` POST to the deployment repo's trigger URL, passing the image tag and commit SHA.
+Requires a human to click the ▶️ play button. Only triggers after both security scans (Trivy + Aikido) and integration tests pass. Sends a `curl` POST to the deployment repo's trigger URL, passing the image tag and commit SHA.
 
 ---
 
@@ -500,6 +532,7 @@ Complete list of all variables used by the pipeline:
 | `CI_REGISTRY_USER` | ✅ | Auto (GitLab CR) or manual | — | Registry login username |
 | `CI_REGISTRY_PASSWORD` | ✅ | Auto (GitLab CR) or manual | — | Registry login password |
 | `CI_REGISTRY_IMAGE` | ✅ | Auto (GitLab CR) or manual | — | Base image path (e.g., `registry.example.com/group/project`) |
+| `AIKIDO_CLIENT_API_KEY` | ✅ | GitLab CI/CD Variables (masked) | — | Aikido Security CI API token |
 | `DEPLOY_REPO_TRIGGER_TOKEN` | For deploy | GitLab CI/CD Variables (masked, protected) | — | Pipeline trigger token for deployment repo |
 | `DEPLOY_REPO_TRIGGER_URL` | For deploy | GitLab CI/CD Variables (protected) | — | API URL to trigger deployment repo |
 | `DOCKER_DRIVER` | No | `.gitlab-ci.yml` | `overlay2` | Docker storage driver |
@@ -511,9 +544,10 @@ Complete list of all variables used by the pipeline:
 
 | File | What It Does |
 |------|-------------|
-| `.gitlab-ci.yml` | The pipeline definition — 7 stages, all job configurations, rules |
+| `.gitlab-ci.yml` | The pipeline definition — 8 stages, all job configurations, rules |
 | `docker-compose.yml` | Main application stack (11 services + Postgres + Redis) |
 | `ci/docker-compose.ci.yml` | CI overrides — removes ports, pins env vars, adds integration-runner |
+| `ci/docker-compose.ci-prebuilt.yml` | Pre-built image overrides — maps services to registry images for integration tests |
 | `ci/docker-compose.sonarqube.yml` | SonarQube + its own Postgres (separate from the app) |
 | `ci/sonar-project.properties` | SonarQube scanner config — project key, sources, exclusions, coverage paths |
 | `ci/.trivy.yaml` | Trivy scanner config — severity policy, skip-dirs, timeout |

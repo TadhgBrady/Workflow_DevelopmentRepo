@@ -2,24 +2,28 @@
 # CRM Calendar Microservices — GitLab CI/CD Pipeline
 # =============================================================================
 #
-# Pipeline Architecture (7 stages):
+# Pipeline Architecture (8 stages):
 #
-#   Feature branches: test → quality → integration
-#   Main branch:       test → quality → integration → build → scan:image → deploy (manual gate)
+#   Feature branches: test → quality  (~3-5 min fast feedback)
+#   Main branch:      test → quality → security:code → build → integration → scan:image → deploy
 #
 # Decision rationale:
-#   - Feature branches get fast feedback: unit tests + Trivy code scan + SonarQube + integration tests
-#   - SonarQube runs on all branches (Community Branch Plugin installed for multi-branch support)
-#   - Docker builds, image scanning, and deployment only trigger on main
-#   - Integration tests run on ALL branches so issues are caught before merging
+#   - Feature branches get fast feedback: unit tests + Trivy code scan + SonarQube
+#   - SonarQube runs on all branches (Community Branch Plugin for multi-branch support)
+#   - Aikido source scan (SAST, SCA, secrets) catches security issues before building
+#   - Docker images are built ONCE, then reused for integration tests (no double-build)
+#   - Integration tests pull pre-built images via ci/docker-compose.ci-prebuilt.yml
+#   - Aikido release gate + Trivy image scan = defence in depth before deploy
+#   - Trivy remains on all branches for fast, free, offline security scanning
 
 stages:
   - test             # Unit tests + Trivy code scan per service (all branches)
   - quality          # SonarQube static analysis (all branches)
-  - integration      # Integration tests via docker-compose (all branches)
+  - security:code    # Aikido source-level security scan (main only)
   - build            # Docker image builds (main only)
-  - scan:image       # Trivy image vulnerability scan (main only)
-  - deploy           # Push images + trigger deployment repo (main only)
+  - integration      # Integration tests against pre-built images (main only)
+  - scan:image       # Trivy image scan + Aikido release gate (main only)
+  - deploy           # Trigger deployment repo (main only, manual gate)
 
 variables:
   DOCKER_DRIVER: overlay2
@@ -316,15 +320,49 @@ trivy-code-scan:
     - if: $CI_COMMIT_BRANCH
 
 # =============================================================================
+# STAGE 3: AIKIDO SOURCE SCAN — SAST, SCA, secrets (main only)
+# =============================================================================
+# Scans source code for security issues BEFORE building Docker images.
+# Aikido covers: SAST (code vulnerabilities), SCA (dependency CVEs),
+# secrets detection, IaC misconfigurations, and license compliance.
+#
+# Decision: Runs on main only to conserve Aikido API scan quota.
+# Feature branches get Trivy code scan (free, fast, offline) instead.
+# Catches security issues early — before wasting CI minutes building images.
+#
+# Prerequisites:
+#   - AIKIDO_CLIENT_API_KEY set in GitLab CI/CD variables (masked, ALL branches)
+#   - Generate token at: https://app.aikido.dev → CI/CD settings
+
+aikido-source-scan:
+  stage: security:code
+  image: node:22
+  before_script: []  # Override default — Node job, not Python
+  script:
+    - npm install --global @aikidosec/ci-api-client
+    - |
+      aikido-api-client scan-release \
+        "$CI_PROJECT_ID" \
+        "$CI_COMMIT_SHA" \
+        --apikey "$AIKIDO_CLIENT_API_KEY" \
+        --fail-on-sast-scan \
+        --fail-on-iac-scan \
+        --fail-on-secrets-scan
+  allow_failure: false
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+# =============================================================================
 # STAGE 4: BUILD — Docker image builds (main only)
 # =============================================================================
-# Builds all 9 service images using Docker-in-Docker.
+# Builds all 10 service images using Docker-in-Docker.
 # Images are tagged with the commit SHA for traceability and :latest for convenience.
-# Pushed to the container registry for the scan and deploy stages.
+# Pushed to the container registry for the integration and scan stages.
 #
 # Decision: Only runs on main to save CI minutes. Feature branch code is
-# validated by unit tests + code scan; images are only built for code that
-# has passed review and been merged.
+# validated by unit tests + Trivy code scan + SonarQube; images are only
+# built for code that has passed review and been merged.
+# Integration tests now depend on this stage (pre-built image strategy).
 
 build-images:
   stage: build
@@ -369,14 +407,14 @@ build-images:
     - if: $CI_COMMIT_BRANCH == "main"
 
 # =============================================================================
-# STAGE 5: TRIVY IMAGE SCAN — scan built Docker images (main only)
+# STAGE 6a: TRIVY IMAGE SCAN — scan built Docker images (main only)
 # =============================================================================
 # Scans each Docker image for OS-level vulnerabilities (e.g., openssl, libc)
 # and application-layer issues that only appear in the final built image.
 #
-# Decision: Separate from code scan because image scanning catches different
-# issues — OS packages, base image CVEs, and runtime dependencies that aren't
-# in requirements.txt. Together, code scan + image scan = defense in depth.
+# Decision: Runs in parallel with the Aikido release gate (6b) for defence
+# in depth — Trivy and Aikido use different vulnerability databases, so
+# together they catch more issues than either alone.
 
 trivy-image-scan:
   stage: scan:image
@@ -442,25 +480,65 @@ trivy-image-scan:
     - if: $CI_COMMIT_BRANCH == "main"
 
 # =============================================================================
-# STAGE 3: INTEGRATION TESTS — full-stack tests via Docker Compose (ALL branches)
+# STAGE 6b: AIKIDO RELEASE GATE — full security scan before deploy (main only)
+# =============================================================================
+# Final security gate before deployment. Runs in parallel with Trivy image scan.
+# Aikido scans the release (source + dependencies + secrets + IaC + SAST) and
+# blocks deployment if new critical/high issues are detected.
+#
+# Decision: Defence in depth — Trivy scans container images (OS-level CVEs),
+# Aikido scans application-level security. Different databases, different
+# perspectives. Combined, they provide comprehensive pre-deploy assurance.
+
+aikido-release-gate:
+  stage: scan:image
+  image: node:22
+  needs:
+    - build-images
+    - integration-tests
+  before_script: []  # Override default — Node job, not Python
+  script:
+    - npm install --global @aikidosec/ci-api-client
+    - |
+      aikido-api-client scan-release \
+        "$CI_PROJECT_ID" \
+        "$CI_COMMIT_SHA" \
+        --apikey "$AIKIDO_CLIENT_API_KEY" \
+        --fail-on-sast-scan \
+        --fail-on-iac-scan \
+        --fail-on-secrets-scan
+  allow_failure: false
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+# =============================================================================
+# STAGE 5: INTEGRATION TESTS — pre-built images via Docker Compose (main only)
 # =============================================================================
 # Spins up the entire application stack (all 11 services + Postgres + Redis)
-# and runs integration tests against it. Tests hit real endpoints through NGINX.
+# using PRE-BUILT images from the build stage. Tests hit real endpoints
+# through NGINX.
 #
-# Decision: Runs on ALL branches so integration issues are caught before merging
-# to main. Uses --build so images are built inline — no dependency on the
-# build stage (which only runs on main).
+# Decision: Runs on main only. Feature branches rely on unit tests (80%
+# coverage minimum) + Trivy + SonarQube for fast feedback. Integration tests
+# use pre-built images (via ci/docker-compose.ci-prebuilt.yml) to eliminate
+# the double-build problem — images are built once in the build stage.
 #
-# Two types of integration tests:
+# How pre-built images work:
+#   - docker-compose.yml defines build: directives
+#   - ci/docker-compose.ci-prebuilt.yml adds image: tags pointing to the registry
+#   - `docker compose pull` fetches pre-built images
+#   - `docker compose up` (without --build) uses the pulled images
+#   - Only the integration-runner builds from scratch (not in the registry)
+#
+# Test types:
 #   1. Pairwise — tests specific service pairs (e.g., job-bl ↔ job-db-access)
-#      to isolate failures to a specific domain
-#   2. E2E Smoke — tests the critical business path through ALL layers
-#      (login → create customer → create job → schedule → verify)
-#      to catch cross-cutting issues like NGINX routing and auth propagation
+#   2. E2E Smoke — full business path through ALL layers
 
 integration-tests:
   stage: integration
   image: docker:24
+  needs:
+    - build-images
   services:
     - name: docker:24-dind
       alias: docker
@@ -469,30 +547,48 @@ integration-tests:
     DOCKER_HOST: tcp://docker:2376
     DOCKER_CERT_PATH: "/certs/client"
     DOCKER_TLS_VERIFY: "1"
-    # BuildKit: parallel stage builds + better layer caching
-    DOCKER_BUILDKIT: "1"
-    COMPOSE_DOCKER_CLI_BUILD: "1"
   before_script: []
   script:
     # Install docker compose plugin
     - apk add --no-cache docker-compose || true
 
-    # Build and run the full stack; exit with integration-runner's exit code.
-    # The integration-runner's depends_on (condition: service_healthy) ensures
-    # all services are healthy before tests start — no manual polling needed.
+    # Authenticate to the container registry
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin
+
+    # Pull all pre-built service images from the registry
+    - >
+      IMAGE_TAG="$IMAGE_TAG" IMAGE_VERSION="$IMAGE_VERSION"
+      docker compose
+      -f docker-compose.yml
+      -f ci/docker-compose.ci.yml
+      -f ci/docker-compose.ci-prebuilt.yml
+      pull
+
+    # Build only the integration-runner (not in registry)
     - >
       docker compose
       -f docker-compose.yml
       -f ci/docker-compose.ci.yml
-      up --build
+      -f ci/docker-compose.ci-prebuilt.yml
+      build integration-runner
+
+    # Start the stack using pre-built images (no --build flag!).
+    # The integration-runner's depends_on (condition: service_healthy) ensures
+    # all services are healthy before tests start.
+    - >
+      docker compose
+      -f docker-compose.yml
+      -f ci/docker-compose.ci.yml
+      -f ci/docker-compose.ci-prebuilt.yml
+      up
       --exit-code-from integration-runner
 
   after_script:
     # Copy JUnit XML from the integration-runner container for GitLab test reporting
     - docker cp crm_integration_runner:/tests/results/integration-junit.xml ./integration-junit.xml || true
     # Always collect logs for debugging, even on failure
-    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml logs --tail=100 > integration-logs.txt 2>&1 || true
-    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml down -v || true
+    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml -f ci/docker-compose.ci-prebuilt.yml logs --tail=100 > integration-logs.txt 2>&1 || true
+    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml -f ci/docker-compose.ci-prebuilt.yml down -v || true
   artifacts:
     paths:
       - integration-logs.txt
@@ -502,7 +598,7 @@ integration-tests:
     expire_in: 3 days
     when: always
   rules:
-    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_BRANCH == "main"
 
 # =============================================================================
 # STAGE 6: DEPLOY — push images & trigger deployment repo (main only)
@@ -517,6 +613,10 @@ integration-tests:
 trigger-deploy:
   stage: deploy
   image: alpine:latest
+  needs:
+    - trivy-image-scan
+    - aikido-release-gate
+    - integration-tests
   before_script: []
   script:
     - apk add --no-cache curl
