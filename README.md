@@ -1651,61 +1651,70 @@ yr4-projectdevelopmentrepo/
 
 ### Pipeline Architecture
 
-The pipeline has **7 stages**. Feature branches run the first 3 stages for fast feedback (~5-7 min). Merges to `main` run all 7 stages including Docker builds, security scanning, integration tests, and deployment (~15-20 min).
+The pipeline has **7 stages**. Feature branches run Stages 1–2 for fast feedback (~3-5 min). Merges to `main` run all 7 stages including Aikido security scans, Docker builds, integration tests, image scanning, and deployment (~15-20 min).
 
 ```
-Feature branches / MRs:
+Feature branches / MRs (~3-5 min):
 
-┌──────────┐    ┌───────────┐    ┌────────────┐
-│  1. Unit │───▶│ 2. Sonar- │───▶│ 3. Trivy   │
-│   Tests  │    │   Qube    │    │  Code Scan │
-└──────────┘    └───────────┘    └────────────┘
+┌─────────────────────────────────┐    ┌───────────┐
+│ Stage 1: Unit Tests (8 parallel)│───▶│ Stage 2:  │
+│ + Trivy Code Scan (parallel)    │    │ SonarQube │
+└─────────────────────────────────┘    └───────────┘
 
-main branch (full pipeline):
+main branch — full pipeline (~15-20 min):
 
-┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐
-│ 1. Unit  │─▶│ 2. Sonar │─▶│ 3. Trivy │─▶│ 4. Build │─▶│ 5. Trivy │─▶│ 6.Integr │─▶│ 7.Deploy │
-│  Tests   │  │   Qube   │  │Code Scan │  │  Images  │  │Img Scan  │  │  Tests   │  │ (manual) │
-└──────────┘  └──────────┘  └──────────┘  └──────────┘  └──────────┘  └──────────┘  └──────────┘
+┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────────┐  ┌──────────┐
+│ 1. Unit  │─▶│ 2. Sonar │─▶│ 3. Aikido│─▶│ 4. Build │─▶│ 5. Integ │─▶│ 6. Trivy Img │─▶│ 7.Deploy │
+│  Tests   │  │   Qube   │  │  Source  │  │  Images  │  │  Tests   │  │ + Aikido Rel │  │ (manual) │
+│ + Trivy  │  │          │  │   Scan   │  │          │  │ (pre-    │  │  (parallel)  │  │          │
+│CodeScan  │  │          │  │          │  │          │  │  built)  │  │              │  │          │
+└──────────┘  └──────────┘  └──────────┘  └──────────┘  └──────────┘  └──────────────┘  └──────────┘
 ```
 
 ### Stage Details
 
-| Stage | What Happens | Runs On | Blocks On |
-|-------|-------------|---------|-----------|
-| **1. Unit Tests** | 8 parallel pytest jobs (one per service). DB-access services spin up Postgres as a service container. Produces Cobertura coverage XML reports. | All branches + MRs | Any test failure |
-| **2. SonarQube Analysis** | `sonar-scanner` sends code + coverage reports to SonarQube server. Analyses bugs, code smells, duplication, and coverage on new code. Waits for quality gate result. | All branches + MRs | Quality gate failure |
-| **3. Trivy Code Scan** | `trivy fs` scans all `requirements.txt` files and Python source for known CVEs in dependencies. Produces JSON report artifact. | All branches + MRs | CRITICAL severity CVEs |
-| **4. Build Images** | Docker-in-Docker builds all 9 service images. Tags with commit SHA and `:latest`. Pushes to container registry. | `main` only | Build failure |
-| **5. Trivy Image Scan** | `trivy image` scans each of the 9 built Docker images for OS-level vulnerabilities (openssl, libc, etc.) and application dependencies. JSON reports saved as artifacts. | `main` only | CRITICAL severity CVEs |
-| **6. Integration Tests** | Spins up full Docker Compose stack. Waits for health checks. Runs pairwise + E2E tests against live services through NGINX. Service logs captured as artifacts. | `main` only | Any test failure |
-| **7. Deploy** | Triggers downstream pipeline in the deployment repo (`yr4-projectdeploymentrepo`) via GitLab API, passing image tags. **Manual gate** — requires human approval. | `main` only (manual) | Human approval |
+| Stage | Tool | What Happens | Runs On | Blocks On |
+|:-----:|------|-------------|---------|-----------|
+| **1a. Unit Tests** | pytest + pytest-xdist | 8 parallel test jobs (one per service). DB-access services spin up Postgres service containers. Produces Cobertura coverage XML reports. | All branches + MRs | Any test failure or <80% coverage |
+| **1b. Dependency Scan** | Trivy (`trivy fs`) | Scans all `requirements.txt` files and Python source for known CVEs. Runs in parallel with unit tests (`needs: []`). | All branches + MRs | CRITICAL severity CVEs |
+| **2. Code Quality** | SonarQube | `sonar-scanner` sends code + coverage reports to self-hosted SonarQube. Analyses bugs, code smells, duplication, and coverage on new code. Waits for quality gate. | All branches + MRs | Quality gate failure |
+| **3. Source Security** | Aikido Security | **Fail-fast gate** — SAST, SCA, secrets detection, IaC misconfiguration. Catches security issues BEFORE building Docker images, saving ~10 min of CI time if it fails. | `main` only | Any security finding |
+| **4. Build & Push** | Docker-in-Docker | Builds all 10 service Docker images. Tags with commit SHA + `:latest`. Pushes to container registry. Images reused by Stages 5, 6a, and 7. | `main` only | Build failure |
+| **5. Integration Tests** | Docker Compose + pytest | Spins up full stack using pre-built images from Stage 4. Waits for health checks. Runs pairwise + E2E tests through NGINX. Service logs captured as artifacts. | `main` only | Any test failure |
+| **6a. Image Scan** | Trivy (`trivy image`) | Scans each of the 10 built Docker images for OS-level vulnerabilities (openssl, libc, base image CVEs). Runs in parallel with 6b. | `main` only | CRITICAL severity CVEs |
+| **6b. Release Gate** | Aikido Security | **Different from Stage 3.** Registers this commit as a release for **continuous monitoring** — Aikido alerts if new CVEs are published post-deploy. Can also scan container images. Final security gate. | `main` only | Any security finding |
+| **7. Deploy** | `curl` → GitLab API | Triggers deployment repo (`yr4-projectdeploymentrepo`) pipeline, passing image tags. **Manual gate** — requires human ▶️ approval. | `main` only (manual) | Human approval |
 
 ### Design Decisions
 
 | Decision | Rationale |
 |----------|-----------|
 | **`rules:` instead of `only:`** | Migrated from deprecated `only:` syntax to `rules:` for better control and forward compatibility with GitLab CI. |
-| **`needs: []` on unit test jobs** | Makes parallelism explicit — all 8 test jobs start simultaneously without waiting for each other. |
+| **`needs: []` on unit test jobs** | Makes parallelism explicit — all 8 test jobs + Trivy code scan start simultaneously without waiting for each other. |
 | **SonarQube on all branches** | Code quality feedback should be available on every MR, not just `main`. Fast (~1-2 min) and gives developers immediate feedback in the MR diff. |
-| **Trivy code scan on all branches** | Catches vulnerable dependencies early — before images are built. A developer fixing a bug shouldn't have to wait for `main` to discover they introduced a CVE. |
-| **Image builds on `main` only** | Saves CI minutes. Feature branch code is validated by unit tests + code scan; images are only built for code that has passed review and been merged. |
+| **Trivy code scan on all branches** | Catches vulnerable dependencies early — before images are built. Free, fast (~1 min), offline-capable. |
+| **Aikido source scan (Stage 3) as fail-fast** | Runs BEFORE the build stage. If a security issue is found, Stages 4–7 are skipped — saving ~10 min of CI time. Runs on `main` only to conserve API quota. |
+| **Aikido release gate (Stage 6b) for monitoring** | Different purpose from Stage 3. Registers the release for **continuous monitoring** — Aikido alerts if a new CVE is published post-deploy. Can also scan container images via registry integration. |
+| **Defence in depth (Trivy + Aikido)** | Trivy is free, fast, offline with its own CVE database. Aikido adds SAST, secrets detection, IaC scanning, and continuous monitoring. Different tools, different databases, broader coverage. |
+| **Build once, reuse everywhere** | Docker images built in Stage 4 are reused by Stage 5 (integration tests), Stage 6a (Trivy image scan), and Stage 7 (deployment). No double-build waste. |
+| **Image builds on `main` only** | Saves CI minutes. Feature branch code is validated by unit tests + Trivy + SonarQube; images are only built for code that has passed review and been merged. |
 | **Manual deploy gate** | Automatic deployment to production is risky for a microservices app with 11 services. A human reviews the pipeline results before triggering deployment. |
 | **Integration runner as a container** | Running tests inside the Docker network avoids port mapping issues. The runner hits `http://nginx-gateway` directly — same as services communicate internally. |
-| **CRITICAL-only blocking for Trivy** | Blocking on CRITICAL only avoids false-positive fatigue. HIGH vulnerabilities are reported in artifacts for review but don't break the pipeline. Can be tightened later. |
+| **CRITICAL-only blocking for Trivy** | Blocking on CRITICAL only avoids false-positive fatigue. HIGH vulnerabilities are reported in artifacts for review but don't break the pipeline. |
 | **Separate compose files** | `docker-compose.yml` (app), `ci/docker-compose.ci.yml` (CI overrides), `ci/docker-compose.sonarqube.yml` (dev tooling). Keeps each concern isolated and composable. |
 
 ### CI/CD Variables Required
 
 These must be configured in GitLab (Settings → CI/CD → Variables):
 
-| Variable | Purpose | Masked |
-|----------|---------|:------:|
-| `SONAR_HOST_URL` | URL of SonarQube instance | No |
-| `SONAR_TOKEN` | SonarQube authentication token | Yes |
-| `DEPLOY_REPO_TRIGGER_TOKEN` | Token to trigger deployment repo pipeline | Yes |
-| `DEPLOY_REPO_TRIGGER_URL` | API URL for deployment repo trigger | No |
-| `CI_REGISTRY` / `CI_REGISTRY_USER` / `CI_REGISTRY_PASSWORD` | Container registry credentials (auto-provided by GitLab CR) | Yes |
+| Variable | Purpose | Protected | Masked |
+|----------|---------|:---------:|:------:|
+| `SONAR_HOST_URL` | URL of SonarQube instance | No | No |
+| `SONAR_TOKEN` | SonarQube authentication token | No | Yes |
+| `AIKIDO_CLIENT_API_KEY` | Aikido Security CI API token ([generate at aikido.dev](https://app.aikido.dev)) | No (all branches) | Yes |
+| `DEPLOY_REPO_TRIGGER_TOKEN` | Token to trigger deployment repo pipeline | Yes (main only) | Yes |
+| `DEPLOY_REPO_TRIGGER_URL` | API URL for deployment repo trigger | Yes (main only) | No |
+| `CI_REGISTRY` / `CI_REGISTRY_USER` / `CI_REGISTRY_PASSWORD` | Container registry credentials (auto-provided by GitLab CR) | — | Yes |
 
 ### Two-Repository Strategy
 
@@ -1789,8 +1798,8 @@ Trivy provides two layers of security scanning in the CI pipeline:
 
 | Layer | Command | What It Catches | When It Runs |
 |-------|---------|----------------|--------------|
-| **Code/Dependency Scan** | `trivy fs ./services/` | Vulnerable Python packages in `requirements.txt`, known CVE patterns in source code | Every branch (Stage 3) |
-| **Image Scan** | `trivy image <image>` | OS-level vulnerabilities (openssl, libc, etc.), base image CVEs, runtime dependencies not in requirements.txt | `main` only after build (Stage 5) |
+| **Code/Dependency Scan** | `trivy fs ./services/` | Vulnerable Python packages in `requirements.txt`, known CVE patterns in source code | Every branch (Stage 1b) |
+| **Image Scan** | `trivy image <image>` | OS-level vulnerabilities (openssl, libc, etc.), base image CVEs, runtime dependencies not in requirements.txt | `main` only after build (Stage 6a) |
 
 > **Why both?** Code scanning catches issues early (before images are built), saving CI time. Image scanning catches different issues — OS packages in the `python:3.11-slim` base image, system libraries installed via `apt-get`, and dependencies that are only present in the built container. Together they provide defense in depth.
 
@@ -1818,6 +1827,53 @@ trivy image crm_auth_service:latest
 # Scan with full details (HIGH + CRITICAL)
 trivy fs --severity HIGH,CRITICAL ./services/
 ```
+
+---
+
+## Security Scanning (Aikido)
+
+> **Added in iteration-testing branch — February 2026**
+
+[Aikido Security](https://www.aikido.dev/) provides comprehensive application security scanning via its CI/CD API client. It runs **twice** in the pipeline at different stages for different purposes.
+
+### Two-Stage Aikido Strategy
+
+| | Stage 3 — Source Scan | Stage 6b — Release Gate |
+|---|---|---|
+| **When** | Before build (saves CI time if it fails) | After build + integration tests |
+| **Purpose** | Fail-fast gate — skip Stages 4–7 if security issues found | Final security gate + release registration |
+| **Scans source code (SAST)** | ✅ | ✅ |
+| **Scans dependencies (SCA)** | ✅ | ✅ |
+| **Detects secrets** | ✅ | ✅ |
+| **Scans IaC (Dockerfiles, Compose)** | ✅ | ✅ |
+| **Scans container images** | ❌ (not built yet) | ✅ (if registry access configured) |
+| **Registers release for monitoring** | ❌ | ✅ |
+| **Continuous CVE alerting** | ❌ | ✅ (alerts post-deploy) |
+
+> **Why run Aikido twice?** Stage 3 is a **cost-saving early gate** — if it catches a vulnerability, you skip ~10 min of build + integration + image scanning. Stage 6b is a **security assurance final gate** that also registers the release for **continuous monitoring**. If a new CVE is published next week affecting your deployed dependencies, Aikido alerts you via its dashboard. Trivy (a point-in-time scanner) cannot do this.
+
+### Aikido vs Trivy — Complementary Coverage
+
+| Capability | Trivy | Aikido |
+|-----------|:-----:|:------:|
+| Dependency CVEs (SCA) | ✅ | ✅ (different DB) |
+| OS-level image CVEs | ✅ | ✅ (via registry) |
+| SAST (code analysis) | ❌ | ✅ |
+| Secrets detection | ❌ | ✅ |
+| IaC misconfiguration | ❌ | ✅ |
+| Continuous monitoring | ❌ | ✅ |
+| Offline / free | ✅ | ❌ (API quota) |
+| Runs on feature branches | ✅ | Via MR quality gating |
+
+### Configuration
+
+Aikido is configured via GitLab CI/CD variables:
+
+| Variable | Purpose | Protected | Masked |
+|----------|---------|:---------:|:------:|
+| `AIKIDO_CLIENT_API_KEY` | CI API token ([generate at aikido.dev](https://app.aikido.dev) → CI/CD settings) | No (all branches) | Yes |
+
+> The API key is set to **not protected** so it is available on all branches. While the pipeline stages only run on `main`, this allows Aikido's own GitLab MR quality gating integration to also scan feature branch merge requests.
 
 ---
 

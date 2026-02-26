@@ -10,7 +10,7 @@
 - [First-Time Setup (Step by Step)](#first-time-setup-step-by-step)
   - [Step 1 — Push the Pipeline File](#step-1--push-the-pipeline-file)
   - [Step 2 — Set Up a GitLab Runner](#step-2--set-up-a-gitlab-runner)
-  - [Step 3 — Set Up SonarQube](#step-3--set-up-sonarqube)
+  - [Step 3 — Set Up SonarCloud](#step-3--set-up-sonarcloud)
   - [Step 4 — Configure Aikido Security](#step-4--configure-aikido-security)
   - [Step 5 — Configure GitLab CI/CD Variables](#step-5--configure-gitlab-cicd-variables)
   - [Step 6 — Configure Container Registry](#step-6--configure-container-registry)
@@ -59,13 +59,13 @@ The pipeline is defined in `.gitlab-ci.yml` at the project root. GitLab automati
 ```bash
 # Make sure .gitlab-ci.yml is committed
 git add .gitlab-ci.yml
-git commit -m "ci: add 7-stage CI/CD pipeline"
+git commit -m "ci: add 6-stage CI/CD pipeline"
 git push origin iteration-testing
 ```
 
-Once pushed, go to the repo in GitLab → **CI/CD → Pipelines**. You should see a pipeline appear. If the branch rules match (`main`, `develop`, or a merge request), the first 3 stages will start.
+Once pushed, go to the repo in GitLab → **CI/CD → Pipelines**. You should see a pipeline appear. On any branch push, stages 1–2 (unit tests + integration tests) will start.
 
-> **First run will be slow** — GitLab needs to pull the Docker images (`python:3.11-slim`, `sonarsource/sonar-scanner-cli`, `aquasec/trivy`). Subsequent runs use cached images and pip packages.
+> **First run will be slow** — GitLab needs to pull the Docker images (`python:3.11-slim`, `aquasec/trivy`, `docker:24`) and build all service images from Dockerfiles. Subsequent runs use cached layers and pip packages.
 
 ### Step 2 — Set Up a GitLab Runner
 
@@ -115,46 +115,37 @@ Restart the runner after changing `config.toml`:
 gitlab-runner restart
 ```
 
-### Step 3 — Set Up SonarQube
+### Step 3 — Set Up SonarCloud
 
-SonarQube runs as a self-hosted Docker container. You need to set it up **once** and keep it running on a machine accessible from your GitLab Runner.
+SonarCloud is a hosted service at [sonarcloud.io](https://sonarcloud.io) — no self-hosted server required.
 
 ```bash
-# 1. Start SonarQube (from the project root)
-docker compose -f ci/docker-compose.sonarqube.yml up -d
+# 1. Sign up / log in at https://sonarcloud.io
+#    You can log in with your GitHub or GitLab account.
 
-# 2. Wait about 60 seconds for it to initialise
-#    Check status:
-docker compose -f ci/docker-compose.sonarqube.yml logs -f sonarqube
-#    Look for: "SonarQube is operational"
+# 2. Create an organization (if you don't have one)
+#    Organization key: workflow-platform
+#    (This MUST match sonar.organization in ci/sonar-project.properties)
 
-# 3. Open the dashboard
-#    http://localhost:9000
-#    Default login: admin / admin
-#    You WILL be prompted to change the password on first login — do it now.
-
-# 4. Create a project
-#    - Click "Create Project" → "Manually"
-#    - Project display name: CRM Calendar Microservices
-#    - Project key: crm-calendar-microservices   (MUST match sonar-project.properties)
-#    - Main branch name: main
+# 3. Create a project
+#    - Click "Analyze new project" → "Create a project manually"
+#    - Project key: workflow-platform_workflow
+#      (This MUST match sonar.projectKey in ci/sonar-project.properties)
+#    - Display name: CRM Calendar Microservices
 #    - Click "Set Up"
 
-# 5. Generate an authentication token
+# 4. Generate an authentication token
 #    My Account (top-right avatar) → Security → Tokens
 #    - Name: gitlab-ci
 #    - Type: Project Analysis Token
-#    - Project: CRM Calendar Microservices
 #    - Click "Generate" and COPY the token immediately (you won't see it again)
 
-# 6. (Optional) Configure Quality Gate
+# 5. (Optional) Configure Quality Gate
 #    Quality Gates → "Sonar way" (default) is fine to start.
 #    You can customise thresholds later (e.g., minimum 80% coverage on new code).
 ```
 
-**Keep SonarQube running.** The CI pipeline's `sonarqube-analysis` job connects to it every run. If SonarQube is hosted on a different machine from the runner, note the URL (e.g., `http://192.168.1.50:9000`) — you'll need it in Step 4.
-
-> **Note on resources:** SonarQube needs ~2 GB of RAM. If running on a low-spec machine, make sure Docker has enough memory allocated.
+> **No server to manage.** SonarCloud runs at `sonarcloud.io`. The CI pipeline's `sonarcloud-analysis` job sends code + coverage reports there automatically.
 
 ### Step 4 — Configure Aikido Security
 
@@ -184,15 +175,14 @@ Go to GitLab → your project → **Settings → CI/CD → Variables** and add t
 
 | Variable | Value | Type | Protected | Masked |
 |----------|-------|------|:---------:|:------:|
-| `SONAR_HOST_URL` | `http://<sonarqube-host>:9000` | Variable | No | No |
-| `SONAR_TOKEN` | The token you generated in Step 3 | Variable | No | **Yes** |
-| `AIKIDO_CLIENT_API_KEY` | The token you generated in Step 4 | Variable | No | **Yes** |
+| `SONAR_TOKEN` | The token you generated in Step 3 (from SonarCloud) | Variable | **Yes** | **Yes** |
+| `AIKIDO_CLIENT_API_KEY` | The token you generated in Step 4 | Variable | **Yes** | **Yes** |
 
-> **"Protected" means** the variable is only available on protected branches (like `main`). Set SonarQube and Aikido variables to **not protected** so they work on all branches.
+> **"Protected" means** the variable is only available on protected branches (like `main`). SonarCloud and Aikido only run on `main`, so **Protected = Yes** is correct.
 
 > **"Masked" means** the value is hidden in CI job logs. Always mask tokens and passwords.
 
-> **Aikido API key:** When adding `AIKIDO_CLIENT_API_KEY`, make sure the variable is available on all branches (uncheck "Protect variable") and is masked in logs (check "Mask variable").
+> **Note:** `SONAR_HOST_URL` is **no longer needed** — the host URL (`https://sonarcloud.io`) is set directly in `ci/sonar-project.properties`.
 
 ### Step 6 — Configure Container Registry
 
@@ -262,14 +252,13 @@ Go to GitLab → **CI/CD → Pipelines**. You should see:
 | Stage | Expected Result |
 |-------|----------------|
 | ✅ `test` | 9 parallel unit test jobs + Trivy code scan |
-| ✅ `quality` | SonarQube analysis — quality gate passes |
-| ⏭️ `security:code` | Skipped (not `main` branch) |
+| ✅ `integration` | Integration tests — builds all images locally with Docker Compose |
+| ⏭️ `quality` | Skipped (not `main` branch) |
 | ⏭️ `build` | Skipped (not `main` branch) |
-| ⏭️ `integration` | Skipped (not `main` branch) |
 | ⏭️ `scan:image` | Skipped (not `main` branch) |
 | ⏭️ `deploy` | Skipped (not `main` branch) |
 
-Once merged to `main`, all 8 stages will run. The deploy stage will show a ▶️ play button — it requires manual approval.
+Once merged to `main`, all 6 stages will run. The deploy stage will show a ▶️ play button — it requires manual approval.
 
 ```bash
 # Clean up the test branch
@@ -283,32 +272,32 @@ git push origin --delete test/verify-pipeline
 ## Pipeline Overview
 
 ```
-Feature/MR branches (~3-5 min):
+Feature/MR branches (~7-9 min):
 
-  ┌─────────────────────────────────────────┐    ┌───────────┐
-  │ 1. Unit Tests (9 parallel)              │───▶│ 2. Sonar- │
-  │    + Trivy Code Scan (parallel)         │    │   Qube    │
-  └─────────────────────────────────────────┘    └───────────┘
-  ✅ Done — fast feedback for developers
+  ┌─────────────────────────────────────────┐    ┌──────────────────────┐
+  │ 1. Unit Tests (9 parallel)              │───▶│ 2. Integration Tests │
+  │    + Trivy Code Scan (parallel)         │    │    (local --build)   │
+  └─────────────────────────────────────────┘    └──────────────────────┘
+  ✅ Done — fast feedback with full stack validation
 
-main branch — full pipeline (~12-16 min):
+main branch — full pipeline (~15-20 min):
 
-  ┌──────┐  ┌──────┐  ┌────────┐  ┌──────┐  ┌──────┐  ┌──────────────┐  ┌──────────┐
-  │ Unit │─▶│Sonar │─▶│Aikido  │─▶│Build │─▶│Integ │─▶│Trivy Image + │─▶│  Deploy  │
-  │Tests │  │ Qube │  │Source  │  │Images│  │Tests │  │Aikido Release│  │ (manual) │
-  │+Trivy│  │      │  │  Scan  │  │      │  │(pre- │  │    (parallel)│  │          │
-  │ Code │  │      │  │        │  │      │  │built)│  │              │  │          │
-  └──────┘  └──────┘  └────────┘  └──────┘  └──────┘  └──────────────┘  └──────────┘
+  ┌──────┐  ┌──────┐  ┌────────────┐  ┌───────────────┐  ┌─────────┐  ┌──────────┐
+  │ Unit │─▶│Integ │─▶│ SonarCloud │─▶│ Build + Trivy │─▶│ Aikido  │─▶│  Deploy  │
+  │Tests │  │Tests │  │   (code    │  │ Image Scan +  │  │ Release │  │ (manual) │
+  │+Trivy│  │(local│  │  quality)  │  │ Push if Clean │  │  Gate   │  │          │
+  │ Code │  │build)│  │            │  │               │  │         │  │          │
+  └──────┘  └──────┘  └────────────┘  └───────────────┘  └─────────┘  └──────────┘
 ```
 
 ### Branch Rules
 
 | Branch / Event | Stages That Run |
 |----------------|----------------|
-| Any **merge request** | 1 (test) → 2 (quality) |
-| Push to **`develop`** | 1 (test) → 2 (quality) |
-| Push to **`main`** | All 8 stages |
-| Any other branch | Nothing (pipeline not triggered) |
+| Any **merge request** | 1 (test) → 2 (integration) |
+| Push to **`develop`** | 1 (test) → 2 (integration) |
+| Push to **`main`** | All 6 stages |
+| Any other branch | 1 (test) → 2 (integration) |
 
 ---
 
@@ -329,35 +318,35 @@ Runs 8 parallel pytest jobs, one per service:
 | `test:job-bl-service` | Job BL | No (HTTP mocked) |
 | `test:frontend` | Frontend | No (HTTP mocked) |
 
-Each job produces a `coverage.xml` (Cobertura format) passed as an artifact to Stage 2.
+Each job produces a `coverage.xml` (Cobertura format) passed as an artifact to the quality stage.
 
-### Stage 2 — SonarQube Quality
+### Stage 2 — Integration Tests (all branches)
 
-Uses the `sonarsource/sonar-scanner-cli` image. Reads `sonar-project.properties` and sends code + coverage reports to your SonarQube server. Waits for the quality gate verdict before passing/failing.
+Builds the entire application stack from Dockerfiles using `docker compose up --build` with BuildKit enabled for parallel builds. Tests hit real endpoints through NGINX. Runs on **all branches** for thorough validation.
 
-### Stage 3 — Aikido Source Scan (main only)
+### Stage 3 — Quality: SonarCloud (main only)
 
-Uses the Aikido CLI (`@aikidosec/ci-api-client`) on a `node:22` image. Scans source code for SAST vulnerabilities, dependency CVEs (SCA), hardcoded secrets, and IaC misconfigurations. Runs **before** building Docker images to catch security issues early and avoid wasting CI minutes on vulnerable code.
+Uses `sonarsource/sonar-scanner-cli` to send code + coverage reports to [sonarcloud.io](https://sonarcloud.io). Analyses code quality — bugs, code smells, maintainability, duplication, and coverage thresholds. Waits for the quality gate verdict before passing/failing.
 
-### Stage 4 — Build Images (main only)
+> **Why no Aikido here?** Aikido runs once in the release stage (Stage 5) covering security + code quality + release registration. Running it twice would duplicate API calls without added value.
 
-Uses Docker-in-Docker. Builds all 10 Dockerfiles, tags with commit SHA + `:latest`, pushes to the container registry.
+### Stage 4 — Build, Scan & Push (main only)
 
-### Stage 5 — Integration Tests (main only)
+A single job with three phases, all in one Docker-in-Docker environment:
 
-Pulls **pre-built images** from the build stage (via `ci/docker-compose.ci-prebuilt.yml`) instead of building from scratch. This eliminates the double-build problem and speeds up integration tests by ~3-4 minutes. Only the integration-runner container is built from scratch (it's not in the registry).
+1. **Build** — builds all 10 Dockerfiles, tags with commit SHA + `:latest`
+2. **Scan** — runs Trivy image scan on each locally-built image (CRITICAL = fail, HIGH = report). No images leave the runner.
+3. **Push** — only reached if all scans pass. Authenticates and pushes all images to the container registry.
 
-### Stage 6a — Trivy Image Scan (main only)
+This ensures **no vulnerable images ever reach the registry**. Trivy is installed inside the `docker:24` Alpine image for local scanning.
 
-Pulls each built image and scans it for OS-level vulnerabilities. Runs in parallel with the Aikido release gate for defence in depth.
+### Stage 5 — Aikido Release Gate (main only)
 
-### Stage 6b — Aikido Release Gate (main only)
+The single Aikido scan in the pipeline, covering both security and code quality before deployment. Uses the Aikido CLI to check SAST vulnerabilities, dependency CVEs (SCA), hardcoded secrets, IaC misconfigurations, and 25+ code quality rules. Blocks deployment if critical/high issues are detected. Also registers the commit SHA as a release for **continuous monitoring** — if a new CVE is published next week that affects this deployed version, Aikido alerts via dashboard/email.
 
-Final security gate before deployment. Uses the Aikido CLI to scan the release and block deployment if new critical/high issues are detected. Runs in parallel with the Trivy image scan — different vulnerability databases provide broader coverage.
+### Stage 6 — Deploy (main only, manual)
 
-### Stage 7 — Deploy (main only, manual)
-
-Requires a human to click the ▶️ play button. Only triggers after both security scans (Trivy + Aikido) and integration tests pass. Sends a `curl` POST to the deployment repo's trigger URL, passing the image tag and commit SHA.
+Requires a human to click the ▶️ play button. Only triggers after build-scan-push, Aikido release gate, and integration tests all pass. Sends a `curl` POST to the deployment repo's trigger URL, passing the image tag and commit SHA.
 
 ---
 
@@ -423,26 +412,22 @@ docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml run --rm integr
 docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml down -v
 ```
 
-### SonarQube Scan
+### SonarCloud Scan
 
 ```bash
-# 1. Start SonarQube (if not already running)
-docker compose -f ci/docker-compose.sonarqube.yml up -d
-
-# 2. Wait for it to be ready (~60 seconds)
-#    Check: http://localhost:9000
-
-# 3. Run unit tests first (to generate coverage.xml files)
+# 1. Run unit tests first (to generate coverage.xml files)
 ./scripts/test-all.sh
 
-# 4. Run the scanner
+# 2. Run the scanner (sonar-scanner must be installed locally or use Docker)
+#    The host URL and organization are configured in ci/sonar-project.properties
 sonar-scanner \
-  -Dsonar.host.url=http://localhost:9000 \
-  -Dsonar.token=YOUR_TOKEN_HERE \
+  -Dsonar.token=YOUR_SONARCLOUD_TOKEN \
   -Dproject.settings=ci/sonar-project.properties
 
-# 5. View results at http://localhost:9000/dashboard?id=crm-calendar-microservices
+# 3. View results at https://sonarcloud.io/project/overview?id=workflow-platform_workflow
 ```
+
+> **No local SonarQube server needed.** SonarCloud is fully hosted at sonarcloud.io.
 
 ### Trivy Security Scan
 
@@ -478,14 +463,14 @@ trivy fs --severity HIGH,CRITICAL --format json --output report.json ./services/
 | DB-access test fails with connection error | Postgres service container might not be ready. Add `sleep 5` before pytest if needed. |
 | `pytest-xdist` not found (`-n auto` fails) | Add `pytest-xdist` to the service's `requirements.txt`. |
 
-### SonarQube stage fails
+### SonarCloud stage fails
 
 | Symptom | Fix |
 |---------|-----|
-| "Not authorized" / 401 | `SONAR_TOKEN` is wrong or expired. Generate a new one in SonarQube dashboard. |
-| "Project not found" | `sonar.projectKey` in `ci/sonar-project.properties` must match the project key in SonarQube. It should be `crm-calendar-microservices`. |
-| "Quality Gate FAILED" | This is intentional — fix the issues shown in the SonarQube dashboard. Common: insufficient coverage on new code, code smells, bugs. |
-| Connection refused | SonarQube is not running, or `SONAR_HOST_URL` points to the wrong address. The runner must be able to reach SonarQube over the network. |
+| "Not authorized" / 401 | `SONAR_TOKEN` is wrong or expired. Generate a new one at sonarcloud.io → My Account → Security → Tokens. |
+| "Project not found" | `sonar.projectKey` in `ci/sonar-project.properties` must match the project key in SonarCloud. It should be `workflow-platform_workflow`. |
+| "Quality Gate FAILED" | This is intentional — fix the issues shown in the SonarCloud dashboard at sonarcloud.io. Common: insufficient coverage on new code, code smells, bugs. |
+| "Organization not found" | `sonar.organization` in `ci/sonar-project.properties` must match your SonarCloud org key (`workflow-platform`). |
 
 ### Trivy stage fails
 
@@ -526,8 +511,7 @@ Complete list of all variables used by the pipeline:
 
 | Variable | Required | Where to Set | Default | Purpose |
 |----------|:--------:|-------------|---------|---------|
-| `SONAR_HOST_URL` | ✅ | GitLab CI/CD Variables | — | URL of your SonarQube instance |
-| `SONAR_TOKEN` | ✅ | GitLab CI/CD Variables (masked) | — | SonarQube auth token |
+| `SONAR_TOKEN` | ✅ | GitLab CI/CD Variables (masked, protected) | — | SonarCloud auth token (host URL is in sonar-project.properties) |
 | `CI_REGISTRY` | ✅ | Auto (GitLab CR) or manual | — | Container registry hostname |
 | `CI_REGISTRY_USER` | ✅ | Auto (GitLab CR) or manual | — | Registry login username |
 | `CI_REGISTRY_PASSWORD` | ✅ | Auto (GitLab CR) or manual | — | Registry login password |
@@ -544,12 +528,11 @@ Complete list of all variables used by the pipeline:
 
 | File | What It Does |
 |------|-------------|
-| `.gitlab-ci.yml` | The pipeline definition — 8 stages, all job configurations, rules |
+| `.gitlab-ci.yml` | The pipeline definition — 6 stages, all job configurations, rules |
 | `docker-compose.yml` | Main application stack (11 services + Postgres + Redis) |
 | `ci/docker-compose.ci.yml` | CI overrides — removes ports, pins env vars, adds integration-runner |
-| `ci/docker-compose.ci-prebuilt.yml` | Pre-built image overrides — maps services to registry images for integration tests |
-| `ci/docker-compose.sonarqube.yml` | SonarQube + its own Postgres (separate from the app) |
-| `ci/sonar-project.properties` | SonarQube scanner config — project key, sources, exclusions, coverage paths |
+| `ci/docker-compose.ci-prebuilt.yml` | Pre-built image overrides (kept for reference, not used in pipeline) |
+| `ci/sonar-project.properties` | SonarCloud scanner config — project key, organization, sources, exclusions, coverage paths |
 | `ci/.trivy.yaml` | Trivy scanner config — severity policy, skip-dirs, timeout |
 | `.gitignore` | Keeps build artifacts, caches, and secrets out of Git |
 | `services/.dockerignore` | Keeps tests, caches, and IDE files out of Docker images |
