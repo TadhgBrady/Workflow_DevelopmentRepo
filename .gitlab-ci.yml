@@ -5,14 +5,15 @@
 # Pipeline Architecture (6 stages):
 #
 #   Feature branches: test → integration  (~7-9 min feedback with full stack testing)
-#   Main branch:      test → integration → quality → build → scan:image → deploy
+#   Main branch:      test → integration → quality → build → release → deploy
 #
 # Decision rationale:
 #   - Feature branches get unit tests + Trivy code scan + integration tests
 #   - Integration tests build images locally via Docker Compose (--build flag)
 #     with BuildKit enabled for parallel layer builds and faster feedback
 #   - SonarCloud + Aikido run on main only in a combined quality stage
-#   - Docker images are built and pushed to the registry on main for scans + deploy
+#   - Docker images are built, scanned with Trivy locally, and only pushed
+#     to the registry AFTER scans pass — no vulnerable images in the registry
 #   - Aikido release gate registers the release for continuous monitoring
 #   - Trivy remains on all branches for fast, free, offline security scanning
 
@@ -20,8 +21,8 @@ stages:
   - test             # Unit tests + Trivy code scan per service (all branches)
   - integration      # Integration tests — local Docker Compose build (all branches)
   - quality          # SonarCloud + Aikido source scan (main only)
-  - build            # Docker image builds + registry push (main only)
-  - scan:image       # Trivy image scan + Aikido release gate & monitoring (main only)
+  - build            # Build + Trivy image scan locally + push if clean (main only)
+  - release          # Aikido release gate — registers for continuous monitoring (main only)
   - deploy           # Trigger deployment repo (main only, manual gate)
 
 variables:
@@ -359,18 +360,21 @@ aikido-source-scan:
     - if: $CI_COMMIT_BRANCH == "main"
 
 # =============================================================================
-# STAGE 4: BUILD — Docker image builds + registry push (main only)
+# STAGE 4: BUILD — build, scan, then push (main only)
 # =============================================================================
-# Builds all 10 service images using Docker-in-Docker.
-# Images are tagged with the commit SHA for traceability and :latest for convenience.
-# Pushed to the container registry for the scan:image stage and deployment.
+# Builds all 10 service images locally using Docker-in-Docker, scans each
+# with Trivy for OS-level and application-layer vulnerabilities, and ONLY
+# pushes to the container registry if all scans pass.
 #
-# Decision: Only runs on main. Feature branch code is validated by unit tests
-# + Trivy code scan + integration tests (which build images locally).
-# This stage exists to push images to the registry for Trivy image scanning,
-# Aikido release gate, and the deploy trigger.
+# Decision: Images are pushed LAST — after building and scanning. This ensures
+# no vulnerable images ever reach the registry. Trivy is installed inside the
+# docker:24 (Alpine) image so scanning happens on locally-built images without
+# needing a separate job (DinD jobs don't share Docker daemons).
+#
+# Flow: build all → scan all → push all (only if scans pass)
+# CRITICAL severity = pipeline fail (no push). HIGH = report artifact only.
 
-build-images:
+build-scan-push:
   stage: build
   image: docker:24
   services:
@@ -380,82 +384,36 @@ build-images:
     DOCKER_TLS_CERTDIR: "/certs"
   before_script: []  # Override default — Docker job, not Python
   script:
-    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin
+    # Install Trivy for local image scanning
+    - apk add --no-cache curl
+    - curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
 
-    # Build all service images — context is ./services (matches docker-compose.yml)
+    # Build → Scan → Push (all in one block so $SERVICES is shared)
     - |
-      for SERVICE in \
-        nginx \
-        auth-service \
-        user-db-access-service \
-        customer-db-access-service \
-        job-db-access-service \
-        user-bl-service \
-        job-bl-service \
-        customer-bl-service \
-        admin-bl-service \
-        frontend; do
+      SERVICES="nginx auth-service user-db-access-service customer-db-access-service \
+        job-db-access-service user-bl-service job-bl-service customer-bl-service \
+        admin-bl-service frontend"
 
+      # ── Phase 1: BUILD all images locally ──
+      for SERVICE in $SERVICES; do
         echo "========================================="
         echo "Building: $SERVICE"
         echo "========================================="
-
         docker build \
           -f services/$SERVICE/Dockerfile \
           -t "$IMAGE_TAG/$SERVICE:$IMAGE_VERSION" \
           -t "$IMAGE_TAG/$SERVICE:latest" \
           services/
-
-        docker push "$IMAGE_TAG/$SERVICE:$IMAGE_VERSION"
-        docker push "$IMAGE_TAG/$SERVICE:latest"
       done
-  rules:
-    - if: $CI_COMMIT_BRANCH == "main"
 
-# =============================================================================
-# STAGE 6a: TRIVY IMAGE SCAN — scan built Docker images (main only)
-# =============================================================================
-# Scans each Docker image for OS-level vulnerabilities (e.g., openssl, libc)
-# and application-layer issues that only appear in the final built image.
-#
-# Decision: Runs in parallel with the Aikido release gate (6b) for defence
-# in depth — Trivy and Aikido use different vulnerability databases, so
-# together they catch more issues than either alone.
-
-trivy-image-scan:
-  stage: scan:image
-  image:
-    name: aquasec/trivy:latest
-    entrypoint: [""]
-  services:
-    - name: docker:24-dind
-      alias: docker
-  variables:
-    DOCKER_HOST: tcp://docker:2376
-    DOCKER_TLS_CERTDIR: "/certs"
-    DOCKER_CERT_PATH: "/certs/client"
-    DOCKER_TLS_VERIFY: "1"
-  before_script: []
-  script:
-    - |
+      # ── Phase 2: SCAN all images with Trivy ──
       SCAN_FAILED=0
-      for SERVICE in \
-        nginx \
-        auth-service \
-        user-db-access-service \
-        customer-db-access-service \
-        job-db-access-service \
-        user-bl-service \
-        job-bl-service \
-        customer-bl-service \
-        admin-bl-service \
-        frontend; do
-
+      for SERVICE in $SERVICES; do
         echo "========================================="
         echo "Scanning image: $SERVICE"
         echo "========================================="
 
-        # CRITICAL = fail pipeline; HIGH = report only
+        # CRITICAL = fail pipeline (no push); HIGH = report only
         trivy image \
           --severity CRITICAL \
           --exit-code 1 \
@@ -463,7 +421,7 @@ trivy-image-scan:
           --format table \
           "$IMAGE_TAG/$SERVICE:$IMAGE_VERSION" || SCAN_FAILED=1
 
-        # Full report for artifact
+        # Full report (HIGH + CRITICAL) as artifact for review
         trivy image \
           --severity HIGH,CRITICAL \
           --exit-code 0 \
@@ -474,9 +432,20 @@ trivy-image-scan:
       done
 
       if [ "$SCAN_FAILED" -eq 1 ]; then
-        echo "CRITICAL vulnerabilities found in one or more images!"
+        echo "CRITICAL vulnerabilities found — images will NOT be pushed!"
         exit 1
       fi
+
+      # ── Phase 3: PUSH all images (only reached if scans passed) ──
+      echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin
+
+      for SERVICE in $SERVICES; do
+        echo "========================================="
+        echo "Pushing: $SERVICE"
+        echo "========================================="
+        docker push "$IMAGE_TAG/$SERVICE:$IMAGE_VERSION"
+        docker push "$IMAGE_TAG/$SERVICE:latest"
+      done
   artifacts:
     paths:
       - trivy-image-*.json
@@ -486,29 +455,29 @@ trivy-image-scan:
     - if: $CI_COMMIT_BRANCH == "main"
 
 # =============================================================================
-# STAGE 6b: AIKIDO RELEASE GATE — release registration & monitoring (main only)
+# STAGE 5: AIKIDO RELEASE GATE — release registration & monitoring (main only)
 # =============================================================================
-# Final security gate before deployment. Runs in parallel with Trivy image scan.
+# Final security gate before deployment. Runs after build-scan-push.
 #
-# This stage does MORE than Stage 3 (source scan). The scan-release command:
+# This stage does MORE than the quality-stage Aikido scan. The scan-release command:
 #   1. Re-scans source (SAST, SCA, secrets, IaC) — catches CVEs published
-#      since Stage 3 ran (~10-15 min earlier)
+#      since the quality stage ran (~10-15 min earlier)
 #   2. Scans built container images — OS-level CVEs (openssl, libc, etc.)
 #      if Aikido is configured with container registry access
 #   3. Registers this commit SHA as a "release" in Aikido's platform for
 #      CONTINUOUS MONITORING — if a new CVE is published next week that
 #      affects this deployed version, Aikido alerts via dashboard/email
 #
-# Decision: Defence in depth — Trivy scans container images (OS-level CVEs,
-# offline DB), Aikido scans application-level security + registers for
-# ongoing monitoring. Different databases, different purposes.
-# Stage 3 = fail-fast before build. Stage 6b = release gate + monitoring.
+# Decision: Defence in depth — Trivy scans container images locally in the
+# build stage (OS-level CVEs, offline DB), Aikido scans application-level
+# security + registers for ongoing monitoring. Different databases, different
+# purposes. Quality stage = code scan. This stage = release gate + monitoring.
 
 aikido-release-gate:
-  stage: scan:image
+  stage: release
   image: node:22
   needs:
-    - build-images
+    - build-scan-push
     - integration-tests
   before_script: []  # Override default — Node job, not Python
   script:
@@ -609,7 +578,7 @@ trigger-deploy:
   stage: deploy
   image: alpine:latest
   needs:
-    - trivy-image-scan
+    - build-scan-push
     - aikido-release-gate
     - integration-tests
   before_script: []

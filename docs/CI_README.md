@@ -282,12 +282,12 @@ Feature/MR branches (~7-9 min):
 
 main branch — full pipeline (~15-20 min):
 
-  ┌──────┐  ┌──────┐  ┌──────────────┐  ┌──────┐  ┌──────────────┐  ┌──────────┐
-  │ Unit │─▶│Integ │─▶│ SonarCloud + │─▶│Build │─▶│Trivy Image + │─▶│  Deploy  │
-  │Tests │  │Tests │  │   Aikido     │  │Images│  │Aikido Release│  │ (manual) │
-  │+Trivy│  │(local│  │  (parallel)  │  │      │  │  (parallel)  │  │          │
-  │ Code │  │build)│  │              │  │      │  │              │  │          │
-  └──────┘  └──────┘  └──────────────┘  └──────┘  └──────────────┘  └──────────┘
+  ┌──────┐  ┌──────┐  ┌──────────────┐  ┌───────────────┐  ┌─────────┐  ┌──────────┐
+  │ Unit │─▶│Integ │─▶│ SonarCloud + │─▶│ Build + Trivy │─▶│ Aikido  │─▶│  Deploy  │
+  │Tests │  │Tests │  │   Aikido     │  │ Image Scan +  │  │ Release │  │ (manual) │
+  │+Trivy│  │(local│  │  (parallel)  │  │ Push if Clean │  │  Gate   │  │          │
+  │ Code │  │build)│  │              │  │               │  │         │  │          │
+  └──────┘  └──────┘  └──────────────┘  └───────────────┘  └─────────┘  └──────────┘
 ```
 
 ### Branch Rules
@@ -318,7 +318,7 @@ Runs 8 parallel pytest jobs, one per service:
 | `test:job-bl-service` | Job BL | No (HTTP mocked) |
 | `test:frontend` | Frontend | No (HTTP mocked) |
 
-Each job produces a `coverage.xml` (Cobertura format) passed as an artifact to Stage 2.
+Each job produces a `coverage.xml` (Cobertura format) passed as an artifact to the quality stage.
 
 ### Stage 2 — Integration Tests (all branches)
 
@@ -331,21 +331,23 @@ Two jobs run in parallel within this stage:
 - **SonarCloud** — uses `sonarsource/sonar-scanner-cli` to send code + coverage reports to [sonarcloud.io](https://sonarcloud.io). Waits for the quality gate verdict before passing/failing.
 - **Aikido Source Scan** — uses the Aikido CLI (`@aikidosec/ci-api-client`) on `node:22` to scan for SAST vulnerabilities, dependency CVEs (SCA), hardcoded secrets, and IaC misconfigurations.
 
-### Stage 4 — Build Images (main only)
+### Stage 4 — Build, Scan & Push (main only)
 
-Uses Docker-in-Docker. Builds all 10 Dockerfiles, tags with commit SHA + `:latest`, pushes to the container registry for scanning and deployment.
+A single job with three phases, all in one Docker-in-Docker environment:
 
-### Stage 5a — Trivy Image Scan (main only)
+1. **Build** — builds all 10 Dockerfiles, tags with commit SHA + `:latest`
+2. **Scan** — runs Trivy image scan on each locally-built image (CRITICAL = fail, HIGH = report). No images leave the runner.
+3. **Push** — only reached if all scans pass. Authenticates and pushes all images to the container registry.
 
-Pulls each built image and scans it for OS-level vulnerabilities. Runs in parallel with the Aikido release gate for defence in depth.
+This ensures **no vulnerable images ever reach the registry**. Trivy is installed inside the `docker:24` Alpine image for local scanning.
 
-### Stage 5b — Aikido Release Gate (main only)
+### Stage 5 — Aikido Release Gate (main only)
 
-Final security gate before deployment. Uses the Aikido CLI to scan the release and block deployment if new critical/high issues are detected. Registers the commit SHA as a release for **continuous monitoring**. Runs in parallel with the Trivy image scan — different vulnerability databases provide broader coverage.
+Final security gate before deployment. Uses the Aikido CLI to scan the release and block deployment if new critical/high issues are detected. Registers the commit SHA as a release for **continuous monitoring** — if a new CVE is published next week that affects this deployed version, Aikido alerts via dashboard/email.
 
 ### Stage 6 — Deploy (main only, manual)
 
-Requires a human to click the ▶️ play button. Only triggers after both security scans (Trivy + Aikido) and integration tests pass. Sends a `curl` POST to the deployment repo's trigger URL, passing the image tag and commit SHA.
+Requires a human to click the ▶️ play button. Only triggers after build-scan-push, Aikido release gate, and integration tests all pass. Sends a `curl` POST to the deployment repo's trigger URL, passing the image tag and commit SHA.
 
 ---
 
