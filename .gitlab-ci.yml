@@ -275,6 +275,7 @@ test:frontend:
 
 sonarcloud-analysis:
   stage: quality
+  needs: []  # Skip waiting for test stage
   image:
     name: sonarsource/sonar-scanner-cli:11
     entrypoint: [""]
