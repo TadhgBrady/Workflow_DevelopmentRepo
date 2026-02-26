@@ -264,6 +264,11 @@ test:frontend:
 # SonarCloud (sonarcloud.io) replaces self-hosted SonarQube — no need to
 # manage a SonarQube server. The scanner image is the same.
 #
+# Note: Aikido (security + code quality) runs once in the release stage,
+# after images are built/scanned/pushed. No need to duplicate it here —
+# SonarCloud handles deep code quality (bugs, smells, coverage, duplication)
+# while Aikido handles security (SAST, SCA, secrets, IaC) + code quality checks.
+#
 # Prerequisites:
 #   - SONAR_TOKEN set in GitLab CI/CD variables (masked)
 #     Generate at: https://sonarcloud.io → My Account → Security → Tokens
@@ -319,45 +324,6 @@ trivy-code-scan:
   allow_failure: false
   rules:
     - if: $CI_COMMIT_BRANCH
-
-# =============================================================================
-# STAGE 3: AIKIDO SOURCE SCAN — quality gate (main only, parallel with SonarCloud)
-# =============================================================================
-# Scans source code for security issues in the quality stage.
-# Aikido covers: SAST (code vulnerabilities), SCA (dependency CVEs),
-# secrets detection, IaC misconfigurations, and license compliance.
-#
-# Runs in parallel with SonarCloud in the same quality stage on main.
-# Together they provide code quality (SonarCloud) + security analysis (Aikido).
-#
-# Note: This is NOT redundant with the Aikido release gate (scan:image stage).
-# This is a point-in-time source scan. The release gate registers the release
-# for CONTINUOUS MONITORING and can also scan the built container images.
-#
-# Decision: Runs on main only to conserve Aikido API scan quota.
-# Feature branches get Trivy code scan (free, fast, offline) instead.
-#
-# Prerequisites:
-#   - AIKIDO_CLIENT_API_KEY set in GitLab CI/CD variables (masked, ALL branches)
-#   - Generate token at: https://app.aikido.dev → CI/CD settings
-
-aikido-source-scan:
-  stage: quality
-  image: node:22
-  before_script: []  # Override default — Node job, not Python
-  script:
-    - npm install --global @aikidosec/ci-api-client
-    - |
-      aikido-api-client scan-release \
-        "$CI_PROJECT_ID" \
-        "$CI_COMMIT_SHA" \
-        --apikey "$AIKIDO_CLIENT_API_KEY" \
-        --fail-on-sast-scan \
-        --fail-on-iac-scan \
-        --fail-on-secrets-scan
-  allow_failure: false
-  rules:
-    - if: $CI_COMMIT_BRANCH == "main"
 
 # =============================================================================
 # STAGE 4: BUILD — build, scan, then push (main only)
@@ -455,23 +421,30 @@ build-scan-push:
     - if: $CI_COMMIT_BRANCH == "main"
 
 # =============================================================================
-# STAGE 5: AIKIDO RELEASE GATE — release registration & monitoring (main only)
+# STAGE 5: AIKIDO RELEASE GATE — security + code quality + monitoring (main only)
 # =============================================================================
-# Final security gate before deployment. Runs after build-scan-push.
+# Single Aikido scan covering security AND code quality before deployment.
+# Aikido runs once here (not duplicated in the quality stage) to conserve
+# API quota while still providing full coverage.
 #
-# This stage does MORE than the quality-stage Aikido scan. The scan-release command:
-#   1. Re-scans source (SAST, SCA, secrets, IaC) — catches CVEs published
-#      since the quality stage ran (~10-15 min earlier)
-#   2. Scans built container images — OS-level CVEs (openssl, libc, etc.)
-#      if Aikido is configured with container registry access
-#   3. Registers this commit SHA as a "release" in Aikido's platform for
-#      CONTINUOUS MONITORING — if a new CVE is published next week that
-#      affects this deployed version, Aikido alerts via dashboard/email
+# What Aikido checks:
+#   - SAST (code vulnerabilities)
+#   - SCA (dependency CVEs)
+#   - Secrets detection
+#   - IaC misconfigurations
+#   - Code quality (25+ checks)
+#   - License compliance
 #
-# Decision: Defence in depth — Trivy scans container images locally in the
-# build stage (OS-level CVEs, offline DB), Aikido scans application-level
-# security + registers for ongoing monitoring. Different databases, different
-# purposes. Quality stage = code scan. This stage = release gate + monitoring.
+# The scan-release command also:
+#   - Scans built container images (if Aikido has registry access)
+#   - Registers this commit SHA as a "release" in Aikido's platform for
+#     CONTINUOUS MONITORING — if a new CVE is published next week that
+#     affects this deployed version, Aikido alerts via dashboard/email
+#
+# Decision: Defence in depth — SonarCloud (quality stage) covers deep code
+# quality (bugs, smells, coverage, duplication). Aikido covers security +
+# code quality + release registration. Trivy (build stage) covers OS-level
+# image CVEs. Three tools, three different databases, comprehensive coverage.
 
 aikido-release-gate:
   stage: release

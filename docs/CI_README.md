@@ -282,12 +282,12 @@ Feature/MR branches (~7-9 min):
 
 main branch — full pipeline (~15-20 min):
 
-  ┌──────┐  ┌──────┐  ┌──────────────┐  ┌───────────────┐  ┌─────────┐  ┌──────────┐
-  │ Unit │─▶│Integ │─▶│ SonarCloud + │─▶│ Build + Trivy │─▶│ Aikido  │─▶│  Deploy  │
-  │Tests │  │Tests │  │   Aikido     │  │ Image Scan +  │  │ Release │  │ (manual) │
-  │+Trivy│  │(local│  │  (parallel)  │  │ Push if Clean │  │  Gate   │  │          │
-  │ Code │  │build)│  │              │  │               │  │         │  │          │
-  └──────┘  └──────┘  └──────────────┘  └───────────────┘  └─────────┘  └──────────┘
+  ┌──────┐  ┌──────┐  ┌────────────┐  ┌───────────────┐  ┌─────────┐  ┌──────────┐
+  │ Unit │─▶│Integ │─▶│ SonarCloud │─▶│ Build + Trivy │─▶│ Aikido  │─▶│  Deploy  │
+  │Tests │  │Tests │  │   (code    │  │ Image Scan +  │  │ Release │  │ (manual) │
+  │+Trivy│  │(local│  │  quality)  │  │ Push if Clean │  │  Gate   │  │          │
+  │ Code │  │build)│  │            │  │               │  │         │  │          │
+  └──────┘  └──────┘  └────────────┘  └───────────────┘  └─────────┘  └──────────┘
 ```
 
 ### Branch Rules
@@ -324,12 +324,11 @@ Each job produces a `coverage.xml` (Cobertura format) passed as an artifact to t
 
 Builds the entire application stack from Dockerfiles using `docker compose up --build` with BuildKit enabled for parallel builds. Tests hit real endpoints through NGINX. Runs on **all branches** for thorough validation.
 
-### Stage 3 — Quality: SonarCloud + Aikido (main only)
+### Stage 3 — Quality: SonarCloud (main only)
 
-Two jobs run in parallel within this stage:
+Uses `sonarsource/sonar-scanner-cli` to send code + coverage reports to [sonarcloud.io](https://sonarcloud.io). Analyses code quality — bugs, code smells, maintainability, duplication, and coverage thresholds. Waits for the quality gate verdict before passing/failing.
 
-- **SonarCloud** — uses `sonarsource/sonar-scanner-cli` to send code + coverage reports to [sonarcloud.io](https://sonarcloud.io). Waits for the quality gate verdict before passing/failing.
-- **Aikido Source Scan** — uses the Aikido CLI (`@aikidosec/ci-api-client`) on `node:22` to scan for SAST vulnerabilities, dependency CVEs (SCA), hardcoded secrets, and IaC misconfigurations.
+> **Why no Aikido here?** Aikido runs once in the release stage (Stage 5) covering security + code quality + release registration. Running it twice would duplicate API calls without added value.
 
 ### Stage 4 — Build, Scan & Push (main only)
 
@@ -343,7 +342,7 @@ This ensures **no vulnerable images ever reach the registry**. Trivy is installe
 
 ### Stage 5 — Aikido Release Gate (main only)
 
-Final security gate before deployment. Uses the Aikido CLI to scan the release and block deployment if new critical/high issues are detected. Registers the commit SHA as a release for **continuous monitoring** — if a new CVE is published next week that affects this deployed version, Aikido alerts via dashboard/email.
+The single Aikido scan in the pipeline, covering both security and code quality before deployment. Uses the Aikido CLI to check SAST vulnerabilities, dependency CVEs (SCA), hardcoded secrets, IaC misconfigurations, and 25+ code quality rules. Blocks deployment if critical/high issues are detected. Also registers the commit SHA as a release for **continuous monitoring** — if a new CVE is published next week that affects this deployed version, Aikido alerts via dashboard/email.
 
 ### Stage 6 — Deploy (main only, manual)
 
