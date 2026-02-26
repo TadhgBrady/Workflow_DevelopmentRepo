@@ -292,7 +292,7 @@ sonarcloud-analysis:
     - sonar-scanner -Dproject.settings=ci/sonar-project.properties
   allow_failure: false
   rules:
-    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "new-pipeline-design"
 
 # =============================================================================
 # STAGE 1b: TRIVY CODE SCAN — filesystem/dependency scan (ALL branches, parallel with unit tests)
@@ -418,7 +418,7 @@ build-scan-push:
     expire_in: 1 week
     when: always
   rules:
-    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "new-pipeline-design"
 
 # =============================================================================
 # STAGE 5: AIKIDO RELEASE GATE — security + code quality + monitoring (main only)
@@ -465,7 +465,7 @@ aikido-release-gate:
         --fail-on-secrets-scan
   allow_failure: false
   rules:
-    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "new-pipeline-design"
 
 # =============================================================================
 # STAGE 2: INTEGRATION TESTS — local Docker Compose build (ALL branches)
@@ -568,6 +568,6 @@ trigger-deploy:
       --form "variables[SOURCE_BRANCH]=${CI_COMMIT_BRANCH}"
       "${DEPLOY_REPO_TRIGGER_URL}"
   rules:
-    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "new-pipeline-design"
       when: manual
       allow_failure: false
