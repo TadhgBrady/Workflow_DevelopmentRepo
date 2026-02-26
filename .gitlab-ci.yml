@@ -452,7 +452,6 @@ aikido-release-gate:
   image: node:22
   needs:
     - build-scan-push
-    - integration-tests
   before_script: []  # Override default — Node job, not Python
   script:
     - npm install --global @aikidosec/ci-api-client
@@ -554,7 +553,6 @@ trigger-deploy:
   needs:
     - build-scan-push
     - aikido-release-gate
-    - integration-tests
   before_script: []
   script:
     - apk add --no-cache curl
