@@ -504,15 +504,66 @@ build-scan-push:
       fi
 
       # ── Phase 3: PUSH all images (only reached if scans passed) ──
-      echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin
+      echo ""
+      echo "========================================="
+      echo "Authenticating to container registry"
+      echo "========================================="
+      echo "Registry: ${CI_REGISTRY:-registry.gitlab.com}"
+      echo "User: $CI_REGISTRY_USER"
+      
+      # Login to the container registry (GitLab CR or Docker Hub)
+      if [ -z "$CI_REGISTRY" ]; then
+        echo "⚠️  CI_REGISTRY not set, using Docker Hub"
+        echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin
+      else
+        echo "Using GitLab Container Registry: $CI_REGISTRY"
+        echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+      fi
+      
+      if [ $? -ne 0 ]; then
+        echo ""
+        echo "❌ Docker login failed!"
+        echo ""
+        echo "TROUBLESHOOTING:"
+        echo "  • Verify CI/CD variables are set in GitLab project settings:"
+        echo "    - CI_REGISTRY_USER (auto-provided by GitLab)"
+        echo "    - CI_REGISTRY_PASSWORD (auto-provided by GitLab)"
+        echo "  • For Docker Hub, manually set:"
+        echo "    - CI_REGISTRY_USER = your Docker Hub username"
+        echo "    - CI_REGISTRY_PASSWORD = your Docker Hub access token"
+        echo "    - CI_REGISTRY_IMAGE = docker.io/username/project"
+        echo "  • Check that Deploy Tokens or Personal Access Tokens have write access"
+        exit 1
+      fi
+      
+      echo "✅ Authentication successful"
+      echo ""
 
       for SERVICE in $SERVICES; do
         echo "========================================="
         echo "Pushing: $SERVICE"
         echo "========================================="
-        docker push "$IMAGE_TAG/$SERVICE:$IMAGE_VERSION"
-        docker push "$IMAGE_TAG/$SERVICE:latest"
+        
+        if docker push "$IMAGE_TAG/$SERVICE:$IMAGE_VERSION"; then
+          echo "✅ Pushed $SERVICE:$IMAGE_VERSION"
+        else
+          echo "❌ Failed to push $SERVICE:$IMAGE_VERSION"
+          exit 1
+        fi
+        
+        if docker push "$IMAGE_TAG/$SERVICE:latest"; then
+          echo "✅ Pushed $SERVICE:latest"
+        else
+          echo "❌ Failed to push $SERVICE:latest"
+          exit 1
+        fi
+        
+        echo ""
       done
+      
+      echo "========================================="
+      echo "✅ All images pushed successfully"
+      echo "========================================="
   artifacts:
     paths:
       - trivy-image-*.json
