@@ -7,24 +7,22 @@ including password hashing, role assignment, and lifecycle management.
 All database interactions are async (matching the production layer).
 """
 
-import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud import (
+    create_employee,
     create_user,
+    delete_user,
+    get_employee_by_user_id,
+    get_password_hash,
     get_user,
     get_user_by_email,
     update_user,
-    delete_user,
-    create_employee,
-    get_employee_by_user_id,
     verify_password,
-    get_password_hash,
 )
-from app.schemas import UserCreate, UserUpdate, EmployeeCreate
-from app.models import User, UserRole
-
+from app.models import UserRole
+from app.schemas import EmployeeCreate, UserCreate, UserUpdate
 
 # ==============================================================================
 # Password Hashing Tests  (sync — no DB required)
@@ -131,7 +129,8 @@ class TestEmployeeCRUD:
         user_data = {**sample_user_data, "owner_id": owner.id}
         user = await create_user(db_session, UserCreate(**user_data))
         emp = await create_employee(
-            db_session, EmployeeCreate(user_id=user.id, owner_id=owner.id, **sample_employee_data)
+            db_session,
+            EmployeeCreate(user_id=user.id, owner_id=owner.id, **sample_employee_data),
         )
         assert emp.id is not None
         assert emp.user_id == user.id
@@ -148,7 +147,8 @@ class TestEmployeeCRUD:
         user_data = {**sample_user_data, "owner_id": owner.id}
         user = await create_user(db_session, UserCreate(**user_data))
         created = await create_employee(
-            db_session, EmployeeCreate(user_id=user.id, owner_id=owner.id, **sample_employee_data)
+            db_session,
+            EmployeeCreate(user_id=user.id, owner_id=owner.id, **sample_employee_data),
         )
         retrieved = await get_employee_by_user_id(db_session, user.id)
         assert retrieved is not None
@@ -196,9 +196,7 @@ class TestUserAPI:
         assert response.status_code == 200
         assert response.json()["id"] == user_id
 
-    async def test_get_nonexistent_user_returns_404(
-        self, client: AsyncClient
-    ) -> None:
+    async def test_get_nonexistent_user_returns_404(self, client: AsyncClient) -> None:
         response = await client.get("/api/v1/users/99999")
         assert response.status_code == 404
 
@@ -251,7 +249,9 @@ class TestEmployeeAPI:
     ) -> None:
         owner_resp = await client.post("/api/v1/users", json=sample_owner_data)
         owner_id: int = owner_resp.json()["id"]
-        user_resp = await client.post("/api/v1/users", json={**sample_user_data, "owner_id": owner_id})
+        user_resp = await client.post(
+            "/api/v1/users", json={**sample_user_data, "owner_id": owner_id}
+        )
         user_id: int = user_resp.json()["id"]
         response = await client.post(
             "/api/v1/employees",
@@ -269,7 +269,9 @@ class TestEmployeeAPI:
     ) -> None:
         owner_resp = await client.post("/api/v1/users", json=sample_owner_data)
         owner_id: int = owner_resp.json()["id"]
-        user_resp = await client.post("/api/v1/users", json={**sample_user_data, "owner_id": owner_id})
+        user_resp = await client.post(
+            "/api/v1/users", json={**sample_user_data, "owner_id": owner_id}
+        )
         user_id: int = user_resp.json()["id"]
         emp_resp = await client.post(
             "/api/v1/employees",
@@ -289,9 +291,7 @@ class TestEmployeeAPI:
 class TestEmailValidationAndDuplicates:
     """Tests for email format validation."""
 
-    async def test_invalid_email_format_rejected(
-        self, client: AsyncClient
-    ) -> None:
+    async def test_invalid_email_format_rejected(self, client: AsyncClient) -> None:
         invalid_emails = [
             "notanemail",
             "@nodomain.com",
@@ -330,9 +330,7 @@ class TestUserRolesAndPermissions:
         assert user.role == UserRole.OWNER
         assert user.owner_id is None
 
-    async def test_user_role_cannot_be_invalid(
-        self, client: AsyncClient
-    ) -> None:
+    async def test_user_role_cannot_be_invalid(self, client: AsyncClient) -> None:
         response = await client.post(
             "/api/v1/users",
             json={
@@ -375,9 +373,7 @@ class TestUserLifecycleManagement:
     ) -> None:
         user = await create_user(db_session, UserCreate(**sample_user_data))
         await delete_user(db_session, user.id)
-        reactivated = await update_user(
-            db_session, user.id, UserUpdate(is_active=True)
-        )
+        reactivated = await update_user(db_session, user.id, UserUpdate(is_active=True))
         assert reactivated.is_active is True
 
 
@@ -407,7 +403,9 @@ class TestEmployeeUserRelationship:
     ) -> None:
         owner_resp = await client.post("/api/v1/users", json=sample_owner_data)
         owner_id: int = owner_resp.json()["id"]
-        user_resp = await client.post("/api/v1/users", json={**sample_user_data, "owner_id": owner_id})
+        user_resp = await client.post(
+            "/api/v1/users", json={**sample_user_data, "owner_id": owner_id}
+        )
         user_id: int = user_resp.json()["id"]
         emp_data = {**sample_employee_data, "user_id": user_id, "owner_id": owner_id}
         resp1 = await client.post("/api/v1/employees", json=emp_data)
@@ -493,7 +491,9 @@ class TestCompanyCRUD:
 
         company = await create_company(
             db_session,
-            CompanyCreate(name="Acme Plumbing", phone="0851234567", email="info@acme.ie"),
+            CompanyCreate(
+                name="Acme Plumbing", phone="0851234567", email="info@acme.ie"
+            ),
         )
         assert company.id is not None
         assert company.name == "Acme Plumbing"
@@ -505,9 +505,7 @@ class TestCompanyCRUD:
         from app.crud import create_company, get_company
         from app.schemas import CompanyCreate
 
-        created = await create_company(
-            db_session, CompanyCreate(name="Test Co")
-        )
+        created = await create_company(db_session, CompanyCreate(name="Test Co"))
         retrieved = await get_company(db_session, created.id)
         assert retrieved is not None
         assert retrieved.id == created.id
@@ -602,9 +600,7 @@ class TestCompanyAPI:
         self, client: AsyncClient
     ) -> None:
         """Test PUT /api/v1/companies/{id} returns 404 for missing company."""
-        response = await client.put(
-            "/api/v1/companies/99999", json={"name": "Nope"}
-        )
+        response = await client.put("/api/v1/companies/99999", json={"name": "Nope"})
         assert response.status_code == 404
 
 
@@ -652,9 +648,7 @@ class TestInternalAuthentication:
         assert data["authenticated"] is False
         assert data["user_id"] is None
 
-    async def test_authenticate_nonexistent_email(
-        self, client: AsyncClient
-    ) -> None:
+    async def test_authenticate_nonexistent_email(self, client: AsyncClient) -> None:
         """Test that a non-existent email returns authenticated=false."""
         response = await client.post(
             "/api/v1/internal/authenticate",
@@ -690,20 +684,14 @@ class TestInternalAuthentication:
 class TestUserAPI404Paths:
     """Tests for 404 responses on nonexistent user resources."""
 
-    async def test_get_nonexistent_user_returns_404(
-        self, client: AsyncClient
-    ) -> None:
+    async def test_get_nonexistent_user_returns_404(self, client: AsyncClient) -> None:
         """Test GET /api/v1/users/{id} returns 404 for missing user."""
         response = await client.get("/api/v1/users/99999")
         assert response.status_code == 404
 
-    async def test_put_nonexistent_user_returns_404(
-        self, client: AsyncClient
-    ) -> None:
+    async def test_put_nonexistent_user_returns_404(self, client: AsyncClient) -> None:
         """Test PUT /api/v1/users/{id} returns 404 for missing user."""
-        response = await client.put(
-            "/api/v1/users/99999", json={"first_name": "Ghost"}
-        )
+        response = await client.put("/api/v1/users/99999", json={"first_name": "Ghost"})
         assert response.status_code == 404
 
     async def test_delete_nonexistent_user_returns_404(
@@ -856,9 +844,7 @@ class TestOrganizationAPI:
         )
         org_id: int = create_resp.json()["id"]
         await client.post(f"/api/v1/organizations/{org_id}/suspend")
-        response = await client.post(
-            f"/api/v1/organizations/{org_id}/unsuspend"
-        )
+        response = await client.post(f"/api/v1/organizations/{org_id}/unsuspend")
         assert response.status_code == 200
         data = response.json()
         assert data["is_active"] is True
@@ -917,9 +903,7 @@ class TestAuditLogAPI:
         assert data["total"] >= 1
         assert data["items"][0]["action"] == "test.action"
 
-    async def test_list_audit_logs_filter_by_action(
-        self, client: AsyncClient
-    ) -> None:
+    async def test_list_audit_logs_filter_by_action(self, client: AsyncClient) -> None:
         """Test GET /api/v1/audit-logs?action=... filters results."""
         await client.post(
             "/api/v1/audit-logs",
@@ -951,9 +935,7 @@ class TestAuditLogAPI:
 class TestPlatformSettingsAPI:
     """Tests for Platform Settings HTTP API endpoints."""
 
-    async def test_list_platform_settings_empty(
-        self, client: AsyncClient
-    ) -> None:
+    async def test_list_platform_settings_empty(self, client: AsyncClient) -> None:
         """Test GET /api/v1/platform-settings returns empty list initially."""
         response = await client.get("/api/v1/platform-settings")
         assert response.status_code == 200
@@ -961,9 +943,7 @@ class TestPlatformSettingsAPI:
         assert data["items"] == []
         assert data["total"] == 0
 
-    async def test_upsert_creates_new_setting(
-        self, client: AsyncClient
-    ) -> None:
+    async def test_upsert_creates_new_setting(self, client: AsyncClient) -> None:
         """Test PUT /api/v1/platform-settings/{key} creates a new setting."""
         response = await client.put(
             "/api/v1/platform-settings/maintenance_mode",
@@ -975,9 +955,7 @@ class TestPlatformSettingsAPI:
         assert data["value"] == {"enabled": False}
         assert data["description"] == "Toggle maintenance"
 
-    async def test_upsert_updates_existing_setting(
-        self, client: AsyncClient
-    ) -> None:
+    async def test_upsert_updates_existing_setting(self, client: AsyncClient) -> None:
         """Test PUT /api/v1/platform-settings/{key} updates existing value."""
         await client.put(
             "/api/v1/platform-settings/rate_limit",
@@ -990,9 +968,7 @@ class TestPlatformSettingsAPI:
         assert response.status_code == 200
         assert response.json()["value"] == {"max_rps": 200}
 
-    async def test_get_platform_setting_by_key(
-        self, client: AsyncClient
-    ) -> None:
+    async def test_get_platform_setting_by_key(self, client: AsyncClient) -> None:
         """Test GET /api/v1/platform-settings/{key} returns the setting."""
         await client.put(
             "/api/v1/platform-settings/feature_flag",
@@ -1056,9 +1032,7 @@ class TestUserListPagePerPage:
         assert data["per_page"] == 2
         assert data["pages"] >= 1
 
-    async def test_page_two(
-        self, client: AsyncClient, sample_user_data: dict
-    ) -> None:
+    async def test_page_two(self, client: AsyncClient, sample_user_data: dict) -> None:
         """Test navigating to page 2."""
         for i in range(4):
             await client.post(
@@ -1261,9 +1235,7 @@ class TestAuditLogPagination:
         assert len(data["items"]) <= 2
         assert data["total"] >= 5
 
-    async def test_audit_logs_filter_by_actor_id(
-        self, client: AsyncClient
-    ) -> None:
+    async def test_audit_logs_filter_by_actor_id(self, client: AsyncClient) -> None:
         """Test actor_id filter on audit logs."""
         await client.post(
             "/api/v1/audit-logs",
@@ -1282,9 +1254,7 @@ class TestAuditLogPagination:
 class TestOrganizationPagination:
     """Tests for organization list pagination."""
 
-    async def test_organization_list_page_per_page(
-        self, client: AsyncClient
-    ) -> None:
+    async def test_organization_list_page_per_page(self, client: AsyncClient) -> None:
         """Test page/per_page on organization list."""
         for i in range(3):
             await client.post(

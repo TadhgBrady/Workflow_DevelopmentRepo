@@ -20,7 +20,7 @@ from common.database import async_init_db
 from common.exceptions import BaseServiceException
 from common.redis import close_redis
 
-from .api.routes import router, init_http_client, close_http_client
+from .api.routes import close_http_client, init_http_client, router
 
 # Create FastAPI application
 app = FastAPI(
@@ -49,6 +49,7 @@ app.add_middleware(
 # Exception Handlers
 # ==============================================================================
 
+
 @app.exception_handler(BaseServiceException)
 async def service_exception_handler(
     request: Request,
@@ -70,6 +71,7 @@ async def service_exception_handler(
 # ==============================================================================
 # Startup / Shutdown Events
 # ==============================================================================
+
 
 @app.on_event("startup")
 async def startup_event() -> None:

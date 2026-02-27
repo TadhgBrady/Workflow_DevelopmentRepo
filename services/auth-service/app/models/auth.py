@@ -6,19 +6,17 @@ tokens. Access tokens are stateless JWTs; refresh tokens are tracked
 in the database so they can be revoked per-user or per-device.
 """
 
-from datetime import datetime, timezone
-from typing import Optional
+import sys
+from datetime import UTC, datetime
 
 from sqlalchemy import (
     Boolean,
     DateTime,
     Integer,
     String,
-    Text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-import sys
 sys.path.append("../../shared")
 from common.database import Base
 
@@ -47,33 +45,24 @@ class RefreshToken(Base):
 
     __tablename__ = "refresh_tokens"
 
-    id: Mapped[int] = mapped_column(
-        Integer, primary_key=True, index=True
-    )
-    user_id: Mapped[int] = mapped_column(
-        Integer, nullable=False, index=True
-    )
-    owner_id: Mapped[int] = mapped_column(
-        Integer, nullable=False, index=True
-    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    owner_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
     token_hash: Mapped[str] = mapped_column(
         String(64), unique=True, nullable=False, index=True
     )
-    device_info: Mapped[Optional[str]] = mapped_column(
-        String(255), nullable=True
-    )
-    ip_address: Mapped[Optional[str]] = mapped_column(
-        String(45), nullable=True          # supports IPv6
+    device_info: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    ip_address: Mapped[str | None] = mapped_column(
+        String(45),
+        nullable=True,  # supports IPv6
     )
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
-    is_revoked: Mapped[bool] = mapped_column(
-        Boolean, default=False, nullable=False
-    )
+    is_revoked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
         nullable=False,
     )
 
@@ -86,10 +75,10 @@ class RefreshToken(Base):
     @property
     def is_expired(self) -> bool:
         """Return True when the token has passed its expiry time."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         exp = self.expires_at
         if exp.tzinfo is None:
-            exp = exp.replace(tzinfo=timezone.utc)
+            exp = exp.replace(tzinfo=UTC)
         return now > exp
 
 
@@ -112,21 +101,17 @@ class TokenBlacklist(Base):
 
     __tablename__ = "token_blacklist"
 
-    id: Mapped[int] = mapped_column(
-        Integer, primary_key=True, index=True
-    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     jti: Mapped[str] = mapped_column(
         String(36), unique=True, nullable=False, index=True
     )
-    user_id: Mapped[int] = mapped_column(
-        Integer, nullable=False, index=True
-    )
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
         nullable=False,
     )
 

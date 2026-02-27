@@ -25,7 +25,7 @@ app = FastAPI(
     description="Database access layer for users and employees",
     version="1.0.0",
     docs_url="/docs",
-    redoc_url="/redoc"
+    redoc_url="/redoc",
 )
 
 # Configure CORS
@@ -42,23 +42,19 @@ app.add_middleware(
 # Exception Handlers
 # ==============================================================================
 
+
 @app.exception_handler(BaseServiceException)
 async def service_exception_handler(
-    request: Request, 
-    exc: BaseServiceException
+    request: Request, exc: BaseServiceException
 ) -> JSONResponse:
     """
     Handle custom service exceptions.
-    
+
     Converts BaseServiceException to proper HTTP response.
     """
     return JSONResponse(
         status_code=exc.status_code,
-        content={
-            "detail": exc.message,
-            "code": exc.code,
-            "details": exc.details
-        }
+        content={"detail": exc.message, "code": exc.code, "details": exc.details},
     )
 
 
@@ -66,11 +62,12 @@ async def service_exception_handler(
 # Startup/Shutdown Events
 # ==============================================================================
 
+
 @app.on_event("startup")
 async def startup_event() -> None:
     """
     Application startup handler.
-    
+
     Initializes database tables and any other required resources.
     """
     # Initialize database tables
@@ -83,7 +80,7 @@ async def startup_event() -> None:
 async def shutdown_event() -> None:
     """
     Application shutdown handler.
-    
+
     Cleanup resources on shutdown.
     """
     print("User Service shutting down")
@@ -104,8 +101,4 @@ async def health() -> dict:
 @app.get("/")
 async def root() -> dict:
     """Root endpoint returning service info."""
-    return {
-        "service": "user-service",
-        "version": "1.0.0",
-        "status": "running"
-    }
+    return {"service": "user-service", "version": "1.0.0", "status": "running"}

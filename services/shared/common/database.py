@@ -12,18 +12,17 @@ Usage:
       do not need this module.
 """
 
-from typing import AsyncGenerator, Generator
+from collections.abc import AsyncGenerator, Generator
 
 from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker, Session, declarative_base
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
 from .config import settings
-
 
 # ── Declarative base (shared by both sync & async models) ────────────────────
 Base = declarative_base()
@@ -33,6 +32,7 @@ Base = declarative_base()
 # Synchronous engine (legacy — kept for migration scripts / tests)
 # Lazy-initialised so services without psycopg2 are not affected.
 # ==============================================================================
+
 
 def _sync_url(url: str) -> str:
     """Ensure the URL uses a synchronous driver."""
@@ -72,8 +72,10 @@ def _get_sync_session_factory():
 # Backward-compatible aliases (evaluated lazily via property-like access)
 class _EngineProxy:
     """Proxy that defers engine creation until attribute access."""
+
     def __getattr__(self, name):
         return getattr(_get_sync_engine(), name)
+
 
 engine = _EngineProxy()
 
@@ -100,6 +102,7 @@ def get_db() -> Generator[Session, None, None]:
 # Asynchronous engine (preferred for all new services)
 # ==============================================================================
 
+
 def _async_url(url: str) -> str:
     """Ensure the URL uses the asyncpg driver."""
     if "+asyncpg" in url:
@@ -125,12 +128,12 @@ AsyncSessionLocal = async_sessionmaker(
 async def get_async_db() -> AsyncGenerator[AsyncSession, None]:
     """
     Async database session dependency for FastAPI ``Depends()``.
-    
+
     Yields an ``AsyncSession`` and ensures it is closed after use.
-    
+
     Yields:
         AsyncSession: SQLAlchemy async database session
-        
+
     Example:
         @app.get("/users")
         async def get_users(db: AsyncSession = Depends(get_async_db)):
@@ -147,6 +150,7 @@ async def get_async_db() -> AsyncGenerator[AsyncSession, None]:
 # ==============================================================================
 # Utilities
 # ==============================================================================
+
 
 def get_test_db_engine():
     """

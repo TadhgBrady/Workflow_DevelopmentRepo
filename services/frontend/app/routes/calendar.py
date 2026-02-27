@@ -18,7 +18,6 @@ from __future__ import annotations
 import calendar as cal
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Optional
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -38,6 +37,7 @@ WEEKDAYS: list[str] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
+
 
 def _build_day_cell(
     day_date: date,
@@ -89,15 +89,11 @@ def get_calendar_days(year: int, month: int) -> list[CalendarDay]:
     if start_weekday > 0:
         pad_start: date = first_day - timedelta(days=start_weekday)
         for i in range(start_weekday):
-            days.append(
-                _build_day_cell(pad_start + timedelta(days=i), False, today)
-            )
+            days.append(_build_day_cell(pad_start + timedelta(days=i), False, today))
 
     # ── Current-month days ───────────────────────────────────────────
     for day_num in range(1, days_in_month + 1):
-        days.append(
-            _build_day_cell(date(year, month, day_num), True, today)
-        )
+        days.append(_build_day_cell(date(year, month, day_num), True, today))
 
     # ── Next-month padding (fill to 42 cells) ────────────────────────
     remaining: int = 42 - len(days)
@@ -143,11 +139,12 @@ def _month_context(year: int, month: int) -> dict[str, object]:
 
 # ── Route handlers ───────────────────────────────────────────────────────────
 
+
 @router.get("/calendar", response_class=HTMLResponse)
 async def calendar_page(
     request: Request,
-    year: Optional[int] = None,
-    month: Optional[int] = None,
+    year: int | None = None,
+    month: int | None = None,
 ) -> HTMLResponse:
     """Render the full calendar page.
 
@@ -225,8 +222,8 @@ async def calendar_next(
 @router.get("/calendar/grid", response_class=HTMLResponse)
 async def calendar_grid(
     request: Request,
-    year: Optional[int] = None,
-    month: Optional[int] = None,
+    year: int | None = None,
+    month: int | None = None,
 ) -> HTMLResponse:
     """Render just the calendar grid (HTMX partial).
 
@@ -306,8 +303,8 @@ async def job_queue_panel(request: Request) -> HTMLResponse:
 @router.get("/calendar/job-modal", response_class=HTMLResponse)
 async def job_modal(
     request: Request,
-    job_id: Optional[int] = None,
-    date: Optional[str] = None,
+    job_id: int | None = None,
+    date: str | None = None,
 ) -> HTMLResponse:
     """Render the job create / edit modal (HTMX partial).
 
@@ -322,7 +319,7 @@ async def job_modal(
     Returns:
         Rendered ``partials/job_modal.html`` fragment.
     """
-    job: Optional[dict] = None
+    job: dict | None = None
     if job_id:
         # TODO(job-integration): Fetch job details from job-bl-service via service_client
         # Example: job = await service_client.get_job(job_id)
@@ -343,6 +340,7 @@ async def job_modal(
 # Registered after all specific two-segment routes (``/calendar/day/…``,
 # ``/calendar/job-queue``, ``/calendar/job-modal``) so that FastAPI
 # doesn't attempt to coerce e.g. "day" into ``year: int``.
+
 
 @router.get("/calendar/{year}/{month}", response_class=HTMLResponse)
 async def calendar_by_month(

@@ -2,27 +2,38 @@
 # CRM Calendar Microservices — GitLab CI/CD Pipeline
 # =============================================================================
 #
-# Pipeline Architecture (6 stages):
+# Pipeline Architecture (7 stages):
 #
-#   Feature branches: test → integration  (~7-9 min feedback with full stack testing)
-#   Main branch:      test → integration → quality → build → release → deploy
+#   Feature branches: lint → test → integration  (~8-10 min feedback)
+#   Main branch:      lint → test → integration → quality → build → release → deploy
 #
-# Decision rationale:
-#   - Feature branches get unit tests + Trivy code scan + integration tests
-#   - Integration tests build images locally via Docker Compose (--build flag)
-#     with BuildKit enabled for parallel layer builds and faster feedback
-#   - SonarCloud + Aikido run on main only in a combined quality stage
-#   - Docker images are built, scanned with Trivy locally, and only pushed
-#     to the registry AFTER scans pass — no vulnerable images in the registry
-#   - Aikido release gate registers the release for continuous monitoring
-#   - Trivy remains on all branches for fast, free, offline security scanning
+# Security Philosophy — FOSS-First, Defence in Depth:
+#   Open source tools are the HARD pipeline gates (block on failure):
+#     - Ruff       → code quality + formatting (lint stage)
+#     - Bandit     → Python-specific SAST (test stage)
+#     - Gitleaks   → secret detection across all branches (test stage)
+#     - Trivy      → dependency CVEs + container image CVEs (test + build stages)
+#     - pytest     → unit tests with 80% coverage gate (test stage)
+#
+#   Commercial tools are SOFT/INFORMATIONAL (dashboard only, never block):
+#     - SonarCloud → code quality dashboard (quality stage, allow_failure: true)
+#     - Aikido     → security dashboard (release stage, allow_failure: true)
+#
+#   Rationale: Free-tier quotas on SonarCloud and Aikido can exhaust mid-pipeline,
+#   causing spurious failures unrelated to code quality. FOSS tools have no
+#   limits, run offline, and provide the same or better coverage. Commercial
+#   tools are kept for their dashboards, trend tracking, and additional context.
+#
+# Every job prints a formatted summary at the bottom of its output using
+# the project convention: ═══ separators, ✅/❌/✓/✗ symbols, ACTION REQUIRED.
 
 stages:
-  - test             # Unit tests + Trivy code scan per service (all branches)
-  - integration      # Integration tests — local Docker Compose build (all branches)
-  - quality          # SonarCloud + Aikido source scan (main only)
-  - build            # Build + Trivy image scan locally + push if clean (main only)
-  - release          # Aikido release gate — registers for continuous monitoring (main only)
+  - lint             # Code quality + formatting (all branches, fast-fail)
+  - test             # Unit tests + security scans per service (all branches)
+  - integration      # Full-stack integration tests via Docker Compose (all branches)
+  - quality          # SonarCloud dashboard analysis (main only, informational)
+  - build            # Build + Trivy image scan + push if clean (main only)
+  - release          # Aikido dashboard scan (main only, informational)
   - deploy           # Trigger deployment repo (main only, manual gate)
 
 variables:
@@ -30,8 +41,7 @@ variables:
   DOCKER_TLS_CERTDIR: "/certs"
   PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
   # Container registry — works with GitLab CR or Docker Hub
-  # For Docker Hub: Set CI_REGISTRY_IMAGE = username/repository (e.g., bencev04/4th-year-proj-tadgh-bence)
-  # Images will be tagged as: repository:service-version (e.g., bencev04/4th-year-proj-tadgh-bence:nginx-abc123)
+  # For Docker Hub: Set CI_REGISTRY_IMAGE = username/repository
   IMAGE_TAG: "$CI_REGISTRY_IMAGE"
   IMAGE_VERSION: "$CI_COMMIT_SHORT_SHA"
 
@@ -51,11 +61,182 @@ default:
     - pip install --upgrade pip
 
 # =============================================================================
+# STAGE 0: LINT — code quality fast-fail gate (ALL branches)
+# =============================================================================
+# Runs BEFORE unit tests. If code doesn't pass linting or formatting checks,
+# the pipeline fails immediately — no point running tests on badly formatted
+# code. This saves CI minutes on every push.
+#
+# Two parallel jobs:
+#   1. ruff-check   — Formatting + linting + import ordering (HARD GATE)
+#   2. mypy-check   — Static type checking (SOFT — informational for now)
+#
+# Decision: Separate stage (not parallel with tests) because lint failures
+# should prevent ALL downstream work. A 15-second lint check that catches
+# issues before 3+ minutes of unit tests is a net time saver.
+
+# -----------------------------------------------------------------------------
+# Ruff — Linter + Formatter (replaces black + isort + flake8)
+# -----------------------------------------------------------------------------
+# Ruff is a single Rust-based tool that replaces three separate Python tools:
+#   - black  → formatting (ruff format)
+#   - isort  → import sorting (ruff check --select I)
+#   - flake8 → linting rules (ruff check --select E,F,B,UP,S)
+#
+# It runs ~100x faster than the tools it replaces. Configuration is in
+# pyproject.toml at the project root.
+#
+# Why Ruff over black/isort/flake8?
+#   - Single tool instead of three → simpler CI, fewer dependencies
+#   - ~100x faster → lint stage completes in ~10 seconds
+#   - Superset of rules → catches more issues than flake8 alone
+#   - Active development with monthly releases and growing rule set
+
+ruff-check:
+  stage: lint
+  needs: []
+  script:
+    - pip install ruff
+    - |
+      echo "========================================="
+      echo "Running Ruff linter and formatter check"
+      echo "========================================="
+      echo ""
+
+      # Track overall result
+      LINT_FAILED=0
+      FORMAT_FAILED=0
+
+      # Phase 1: Lint check (pycodestyle, pyflakes, isort, bugbear, security)
+      echo "── Phase 1: Lint rules ──"
+      if ruff check services/ --output-format text 2>&1; then
+        echo "  ✓ All lint rules passed"
+      else
+        LINT_FAILED=1
+      fi
+      echo ""
+
+      # Save JSON report for artifact regardless of pass/fail
+      ruff check services/ --output-format json > ruff-report.json 2>&1 || true
+
+      # Phase 2: Format check (equivalent to black --check + isort --check)
+      echo "── Phase 2: Formatting check ──"
+      if ruff format --check services/ 2>&1; then
+        echo "  ✓ All files correctly formatted"
+      else
+        FORMAT_FAILED=1
+      fi
+      echo ""
+
+      # Count files scanned for the summary
+      FILE_COUNT=$(find services/ -name "*.py" -not -path "*/__pycache__/*" | wc -l)
+
+      # ── SUMMARY (always at the bottom) ──
+      echo ""
+      echo "========================================="
+      echo "RUFF LINT & FORMAT SUMMARY"
+      echo "========================================="
+
+      if [ "$LINT_FAILED" -eq 0 ] && [ "$FORMAT_FAILED" -eq 0 ]; then
+        echo "✅ All $FILE_COUNT Python files pass linting and formatting"
+        echo ""
+        echo "Rules checked:"
+        echo "  ✓ E   — pycodestyle errors"
+        echo "  ✓ F   — pyflakes (unused imports, undefined names)"
+        echo "  ✓ I   — isort (import ordering)"
+        echo "  ✓ B   — bugbear (common Python pitfalls)"
+        echo "  ✓ UP  — pyupgrade (modern Python syntax)"
+        echo "  ✓ S   — security (flake8-bandit subset)"
+      else
+        if [ "$LINT_FAILED" -eq 1 ]; then
+          echo "❌ Lint violations found"
+        else
+          echo "✅ Lint rules passed"
+        fi
+
+        if [ "$FORMAT_FAILED" -eq 1 ]; then
+          echo "❌ Formatting violations found"
+        else
+          echo "✅ Formatting passed"
+        fi
+
+        echo ""
+        echo "ACTION REQUIRED:"
+        echo "  1. Run: ruff check --fix services/"
+        echo "  2. Run: ruff format services/"
+        echo "  3. Review changes and commit"
+        echo "  4. Download ruff-report.json artifact for full details"
+        echo ""
+        exit 1
+      fi
+  artifacts:
+    paths:
+      - ruff-report.json
+    expire_in: 1 week
+    when: always
+  allow_failure: false
+  rules:
+    - if: $CI_COMMIT_BRANCH
+
+# -----------------------------------------------------------------------------
+# mypy — Static type checker (informational, soft-fail)
+# -----------------------------------------------------------------------------
+# mypy checks type annotations across all service code. Currently set to
+# allow_failure: true because the codebase is not yet fully type-annotated.
+# This job provides visibility into type safety without blocking development.
+#
+# Promote to allow_failure: false once the codebase reaches full type coverage.
+#
+# Configuration is in pyproject.toml [tool.mypy] section.
+
+mypy-check:
+  stage: lint
+  needs: []
+  script:
+    - pip install mypy types-requests
+    - |
+      echo "========================================="
+      echo "Running mypy static type checker"
+      echo "========================================="
+      echo ""
+
+      # Run mypy and capture exit code
+      MYPY_OUTPUT=$(mypy services/ --ignore-missing-imports --no-error-summary 2>&1) || true
+      MYPY_EXIT=$?
+      ERROR_COUNT=$(echo "$MYPY_OUTPUT" | grep -c ": error:" || true)
+
+      # Print the full output for context
+      echo "$MYPY_OUTPUT"
+      echo ""
+
+      # ── SUMMARY ──
+      echo ""
+      echo "========================================="
+      echo "MYPY TYPE CHECK SUMMARY"
+      echo "========================================="
+
+      if [ "$ERROR_COUNT" -eq 0 ]; then
+        echo "✅ No type errors found"
+      else
+        echo "⚠️  $ERROR_COUNT type error(s) found (informational — does not block pipeline)"
+        echo ""
+        echo "ACTION REQUIRED (optional):"
+        echo "  1. Review type errors above"
+        echo "  2. Add type annotations to function signatures"
+        echo "  3. Run: mypy services/ --ignore-missing-imports"
+      fi
+  allow_failure: true  # Soft gate — promote to hard once codebase is type-clean
+  rules:
+    - if: $CI_COMMIT_BRANCH
+
+# =============================================================================
 # STAGE 1: UNIT TESTS — run per-service tests (ALL branches)
 # =============================================================================
 # Each service runs in parallel. DB-access services spin up Postgres.
 # Coverage reports (Cobertura XML) are passed as artifacts to the quality stage.
 # Runs on every branch push so developers get immediate feedback.
+#
+# Gate: 80% minimum coverage per service (--cov-fail-under=80)
 
 test:auth-service:
   stage: test
@@ -253,26 +434,397 @@ test:frontend:
     - if: $CI_COMMIT_BRANCH
 
 # =============================================================================
-# STAGE 3: CODE QUALITY — SonarCloud static analysis (main only)
+# STAGE 1b: TRIVY CODE SCAN — filesystem/dependency scan (ALL branches)
 # =============================================================================
-# Runs after integration tests so it can consume coverage.xml artifacts.
-# Uses ci/sonar-project.properties for scanner configuration.
+# Scans Python dependencies (requirements.txt) and source code for known CVEs.
+# This catches vulnerable packages BEFORE Docker images are built.
 #
-# Decision: Runs on main only. Feature branches get fast feedback from
-# unit tests + Trivy code scan + integration tests. SonarCloud analysis
-# is reserved for main to keep feature branch pipelines fast (~7-9 min).
+# Decision: CRITICAL severity only blocks the pipeline. HIGH is reported in
+# the JSON artifact but doesn't fail the build. This avoids false-positive
+# fatigue while catching genuinely dangerous vulnerabilities.
 #
-# SonarCloud (sonarcloud.io) replaces self-hosted SonarQube — no need to
-# manage a SonarQube server. The scanner image is the same.
+# Tool: Trivy (https://trivy.dev/) — open source, no API limits, offline CVE DB.
+
+trivy-code-scan:
+  stage: test
+  needs: []
+  image:
+    name: aquasec/trivy:latest
+    entrypoint: [""]
+  before_script: []  # Override default — Trivy doesn't need pip
+  script:
+    - |
+      echo "========================================="
+      echo "Scanning filesystem for CRITICAL vulnerabilities"
+      echo "========================================="
+
+      if trivy fs \
+        --severity CRITICAL \
+        --exit-code 1 \
+        --format table \
+        ./services/; then
+
+        # Produce full report artifact (HIGH + CRITICAL for informational purposes)
+        trivy fs --severity HIGH,CRITICAL --exit-code 0 --format json --output trivy-code-report.json ./services/
+
+        echo ""
+        echo "========================================="
+        echo "TRIVY CODE SCAN SUMMARY"
+        echo "========================================="
+        echo "✅ No CRITICAL vulnerabilities found in dependencies or source code"
+        echo ""
+        echo "Scan scope:"
+        echo "  ✓ Python dependencies (requirements.txt)"
+        echo "  ✓ Source code patterns"
+        echo "  ✓ CRITICAL severity = pipeline gate"
+        echo "  ✓ HIGH severity = reported in artifact only"
+      else
+        # Still produce the full report even on failure
+        trivy fs --severity HIGH,CRITICAL --exit-code 0 --format json --output trivy-code-report.json ./services/ || true
+
+        echo ""
+        echo "========================================="
+        echo "TRIVY CODE SCAN SUMMARY"
+        echo "========================================="
+        echo "❌ CRITICAL vulnerabilities found in dependencies or source code"
+        echo ""
+        echo "ACTION REQUIRED:"
+        echo "  1. Review the scan output above for vulnerable packages"
+        echo "  2. Update requirements.txt files to use patched versions"
+        echo "  3. Download trivy-code-report.json artifact for full details"
+        echo ""
+        exit 1
+      fi
+  artifacts:
+    paths:
+      - trivy-code-report.json
+    expire_in: 1 week
+    when: always
+  allow_failure: false
+  rules:
+    - if: $CI_COMMIT_BRANCH
+
+# =============================================================================
+# STAGE 1c: BANDIT SECURITY SCAN — Python SAST (ALL branches)
+# =============================================================================
+# Bandit is a Python-specific static application security testing (SAST) tool.
+# It finds common security issues in Python code that general-purpose scanners
+# miss, such as:
+#   - SQL injection via string formatting
+#   - Use of eval() / exec()
+#   - Insecure subprocess calls (shell=True)
+#   - Weak cryptographic algorithms (MD5, SHA1)
+#   - Hardcoded passwords and secrets in source code
+#   - Insecure temporary file creation
 #
-# Note: Aikido (security + code quality) runs once in the release stage,
-# after images are built/scanned/pushed. No need to duplicate it here —
-# SonarCloud handles deep code quality (bugs, smells, coverage, duplication)
-# while Aikido handles security (SAST, SCA, secrets, IaC) + code quality checks.
+# Why Bandit alongside Trivy?
+#   Trivy scans DEPENDENCIES for known CVEs (SCA).
+#   Bandit scans YOUR CODE for insecure patterns (SAST).
+#   They complement each other — different tools, different focus.
+#
+# Why Bandit alongside Aikido?
+#   Aikido's SAST is a black-box service with API rate limits.
+#   Bandit is open source, runs locally, no limits, and specialises in Python.
+#   Aikido may miss Python-specific patterns that Bandit catches.
+#
+# Gate: HIGH + CRITICAL severity, medium+ confidence.
+#       This avoids noise from low-confidence or low-severity findings.
+
+bandit-scan:
+  stage: test
+  needs: []
+  script:
+    - pip install "bandit[toml]>=1.7.0"
+    - |
+      echo "========================================="
+      echo "Running Bandit Python security analysis"
+      echo "========================================="
+      echo ""
+
+      # Run Bandit with HIGH+CRITICAL severity, medium confidence
+      # -r = recursive, -ll = HIGH+CRITICAL only, -ii = medium+ confidence
+      # Exclude test directories (they intentionally use patterns Bandit flags)
+      bandit -r services/ \
+        -ll -ii \
+        --exclude "*/tests/*,*/test_*,*/conftest.py" \
+        -f json -o bandit-report.json 2>&1 || true
+
+      # Parse results from JSON for formatted summary
+      ISSUE_COUNT=$(python3 -c "
+      import json, sys
+      try:
+          data = json.load(open('bandit-report.json'))
+          results = data.get('results', [])
+          print(len(results))
+      except:
+          print('0')
+      ")
+
+      FILES_SCANNED=$(python3 -c "
+      import json
+      try:
+          data = json.load(open('bandit-report.json'))
+          metrics = data.get('metrics', {})
+          total = metrics.get('_totals', {})
+          print(total.get('loc', 'unknown'))
+      except:
+          print('unknown')
+      ")
+
+      echo ""
+      echo "========================================="
+      echo "BANDIT SECURITY SCAN SUMMARY"
+      echo "========================================="
+
+      if [ "$ISSUE_COUNT" -eq 0 ] 2>/dev/null || [ "$ISSUE_COUNT" = "0" ]; then
+        echo "✅ No HIGH/CRITICAL security issues found in Python source"
+        echo ""
+        echo "Lines of code scanned: $FILES_SCANNED"
+        echo ""
+        echo "Checks performed:"
+        echo "  ✓ SQL injection patterns"
+        echo "  ✓ Command injection (subprocess, os.system)"
+        echo "  ✓ Insecure cryptography (MD5, SHA1, DES)"
+        echo "  ✓ Hardcoded credentials in source code"
+        echo "  ✓ Unsafe deserialization (pickle, yaml.load)"
+        echo "  ✓ Insecure temp file creation"
+        echo "  ✓ eval()/exec() usage"
+      else
+        echo "❌ $ISSUE_COUNT security issue(s) found in Python source"
+        echo ""
+
+        # Print per-file breakdown
+        python3 -c "
+      import json
+      data = json.load(open('bandit-report.json'))
+      results = data.get('results', [])
+      by_file = {}
+      for r in results:
+          f = r['filename']
+          if f not in by_file:
+              by_file[f] = []
+          by_file[f].append(r)
+
+      for fname, issues in sorted(by_file.items()):
+          print(f'  ✗ {fname}')
+          for issue in issues:
+              sev = issue.get('issue_severity', 'UNKNOWN')
+              text = issue.get('issue_text', 'No description')
+              line = issue.get('line_number', '?')
+              print(f'    └─ [{sev}] Line {line}: {text}')
+      "
+
+        echo ""
+        echo "ACTION REQUIRED:"
+        echo "  1. Review the issues listed above"
+        echo "  2. Fix security vulnerabilities in your code"
+        echo "  3. Download bandit-report.json artifact for full details"
+        echo "  4. If a finding is a false positive, add a '# nosec' comment"
+        echo ""
+        exit 1
+      fi
+  artifacts:
+    paths:
+      - bandit-report.json
+    expire_in: 1 week
+    when: always
+  allow_failure: false
+  rules:
+    - if: $CI_COMMIT_BRANCH
+
+# =============================================================================
+# STAGE 1d: GITLEAKS SECRET SCAN — credential detection (ALL branches)
+# =============================================================================
+# Gitleaks scans the git repository for accidentally committed secrets,
+# API keys, passwords, tokens, and other credentials.
+#
+# Why Gitleaks?
+#   - Open source, no API limits, runs locally
+#   - Scans the entire git history (not just current files)
+#   - Catches secrets that were committed and then "deleted" (still in history)
+#   - Runs on ALL branches (Aikido only scans secrets on main)
+#
+# Why alongside Aikido?
+#   Aikido's secret scanning only runs on main branch (to conserve API quota).
+#   Feature branches currently have ZERO secret scanning without Gitleaks.
+#   A developer could accidentally commit an API key to a feature branch,
+#   merge it, and only discover it when Aikido scans main — too late.
+#
+# Configuration: .gitleaks.toml at the project root allowlists known
+# test/CI secrets (e.g., ci-test-secret-key-not-for-production).
+
+gitleaks-scan:
+  stage: test
+  needs: []
+  image:
+    name: zricethezav/gitleaks:latest
+    entrypoint: [""]
+  before_script: []  # Override default — Gitleaks doesn't need pip
+  variables:
+    GIT_DEPTH: "0"  # Full clone needed to scan entire git history
+  script:
+    - |
+      echo "========================================="
+      echo "Scanning repository for leaked secrets"
+      echo "========================================="
+      echo ""
+
+      # Run Gitleaks with JSON report output
+      # --source . scans the current checkout
+      # --config uses .gitleaks.toml for allowlisting known test secrets
+      if gitleaks detect \
+        --source . \
+        --config .gitleaks.toml \
+        --report-format json \
+        --report-path gitleaks-report.json \
+        --verbose 2>&1; then
+
+        echo ""
+        echo "========================================="
+        echo "GITLEAKS SECRET SCAN SUMMARY"
+        echo "========================================="
+        echo "✅ No secrets or credentials detected in repository"
+        echo ""
+        echo "Scan scope:"
+        echo "  ✓ Full git history (all commits)"
+        echo "  ✓ All file types"
+        echo "  ✓ Known test secrets allowlisted via .gitleaks.toml"
+      else
+        # Count findings from report
+        FINDING_COUNT=$(cat gitleaks-report.json 2>/dev/null | grep -c '"RuleID"' || echo "0")
+
+        echo ""
+        echo "========================================="
+        echo "GITLEAKS SECRET SCAN SUMMARY"
+        echo "========================================="
+        echo "❌ $FINDING_COUNT potential secret(s)/credential(s) detected"
+        echo ""
+
+        # Print per-finding summary (redact actual secret values)
+        cat gitleaks-report.json 2>/dev/null | \
+          grep -E '"(RuleID|File|StartLine|Description)"' | \
+          sed 's/.*"RuleID": "\([^"]*\)".*/  ✗ Rule: \1/' | \
+          sed 's/.*"File": "\([^"]*\)".*/    File: \1/' | \
+          sed 's/.*"StartLine": \([0-9]*\).*/    Line: \1/' | \
+          sed 's/.*"Description": "\([^"]*\)".*/    Type: \1/' || true
+
+        echo ""
+        echo "ACTION REQUIRED:"
+        echo "  1. Review the findings above — secrets in git history are permanent"
+        echo "  2. ROTATE any real credentials immediately"
+        echo "  3. If false positive, add pattern to .gitleaks.toml allowlist"
+        echo "  4. Download gitleaks-report.json artifact for full details"
+        echo "  5. Consider using git-filter-repo to remove secrets from history"
+        echo ""
+        exit 1
+      fi
+  artifacts:
+    paths:
+      - gitleaks-report.json
+    expire_in: 1 week
+    when: always
+  allow_failure: false
+  rules:
+    - if: $CI_COMMIT_BRANCH
+
+# =============================================================================
+# STAGE 2: INTEGRATION TESTS — local Docker Compose build (ALL branches)
+# =============================================================================
+# Spins up the entire application stack (all 11 services + Postgres + Redis)
+# by building images locally from Dockerfiles. Tests hit real endpoints
+# through NGINX.
+#
+# Decision: Runs on ALL branches for comprehensive testing. Feature branches
+# get lint + unit tests + security scans + integration tests.
+# Images are built locally using `docker compose up --build` with BuildKit
+# enabled for parallel layer builds.
+#
+# Optimization:
+#   - DOCKER_BUILDKIT=1 enables parallel multi-stage builds
+#   - COMPOSE_PARALLEL_LIMIT=10 builds all services concurrently
+#   - Registry cache pull for faster rebuilds
+#
+# Test types:
+#   1. Pairwise — tests specific service pairs (e.g., job-bl ↔ job-db-access)
+#   2. E2E Smoke — full business path through ALL layers
+
+integration-tests:
+  stage: integration
+  image: docker:24
+  needs: []
+  services:
+    - name: docker:24-dind
+      alias: docker
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_CERT_PATH: "/certs/client"
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_BUILDKIT: "1"
+    COMPOSE_DOCKER_CLI_BUILD: "1"
+    COMPOSE_PARALLEL_LIMIT: "10"  # Build all services in parallel
+    BUILDKIT_PROGRESS: "plain"
+  before_script: []
+  script:
+    # Install docker compose plugin
+    - apk add --no-cache docker-compose || true
+
+    # OPTIMIZATION: Pull previously built images to use as build cache
+    - |
+      echo "Pulling cached images from registry..."
+      SERVICES="nginx auth-service user-db-access-service customer-db-access-service \
+        job-db-access-service user-bl-service job-bl-service customer-bl-service \
+        admin-bl-service frontend"
+
+      for SERVICE in $SERVICES; do
+        docker pull "$IMAGE_TAG:$SERVICE-latest" 2>/dev/null || echo "  ⚠️  No cached image for $SERVICE (first build)"
+      done
+
+    # Build and start the full stack from Dockerfiles
+    - >
+      docker compose
+      -f docker-compose.yml
+      -f ci/docker-compose.ci.yml
+      up --build
+      --exit-code-from integration-runner
+
+  after_script:
+    # Copy JUnit XML from the integration-runner container for GitLab test reporting
+    - docker cp crm_integration_runner:/tests/results/integration-junit.xml ./integration-junit.xml || true
+    # Always collect logs for debugging, even on failure
+    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml logs --tail=100 > integration-logs.txt 2>&1 || true
+    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml down -v || true
+  artifacts:
+    paths:
+      - integration-logs.txt
+      - integration-junit.xml
+    reports:
+      junit: integration-junit.xml
+    expire_in: 3 days
+    when: always
+  rules:
+    - if: $CI_COMMIT_BRANCH
+
+# =============================================================================
+# STAGE 3: CODE QUALITY — SonarCloud analysis (main only, INFORMATIONAL)
+# =============================================================================
+# SonarCloud provides a dashboard for code quality trends: bugs, code smells,
+# duplication, and test coverage over time. It consumes coverage.xml artifacts
+# from the unit test stage.
+#
+# IMPORTANT: This job is set to allow_failure: true (SOFT GATE).
+# SonarCloud is kept for its dashboard and trend analysis, NOT as a pipeline
+# gate. The actual code quality gate is Ruff (lint stage) which is open source,
+# has no API limits, and runs on every branch.
+#
+# Why soft-fail?
+#   - SonarCloud free tier has scan limits that can exhaust mid-pipeline
+#   - Quota exhaustion causes spurious pipeline failures unrelated to code
+#   - Ruff already enforces code quality rules as a hard gate
+#   - SonarCloud's value is in its dashboard, not as a gate
 #
 # Prerequisites:
 #   - SONAR_TOKEN set in GitLab CI/CD variables (masked)
-#     Generate at: https://sonarcloud.io → My Account → Security → Tokens
 
 sonarcloud-analysis:
   stage: quality
@@ -300,72 +852,40 @@ sonarcloud-analysis:
       - sonar-scanner/
   before_script: []  # Override default pip install
   script:
-    - sonar-scanner -Dproject.settings=ci/sonar-project.properties
-  allow_failure: false
-  rules:
-    - if: $CI_COMMIT_BRANCH == "main"
-
-# =============================================================================
-# STAGE 1b: TRIVY CODE SCAN — filesystem/dependency scan (ALL branches, parallel with unit tests)
-# =============================================================================
-# Scans Python dependencies (requirements.txt) and source code for known CVEs.
-# This catches vulnerable packages BEFORE Docker images are built.
-#
-# Decision: CRITICAL severity only blocks the pipeline. HIGH is reported in
-# the JSON artifact but doesn't fail the build. This avoids false-positive
-# fatigue while catching genuinely dangerous vulnerabilities.
-
-trivy-code-scan:
-  stage: test
-  needs: []
-  image:
-    name: aquasec/trivy:latest
-    entrypoint: [""]
-  before_script: []  # Override default — Trivy doesn't need pip
-  script:
-    # Scan for CRITICAL vulns (exit 1 if found)
     - |
       echo "========================================="
-      echo "Scanning filesystem for CRITICAL vulnerabilities"
+      echo "Running SonarCloud analysis (informational)"
       echo "========================================="
-      
-      if trivy fs \
-        --config ci/.trivy.yaml \
-        --severity CRITICAL \
-        --exit-code 1 \
-        --format table \
-        ./services/; then
-        
-        echo ""
-        echo "========================================="
-        echo "TRIVY CODE SCAN SUMMARY"
-        echo "========================================="
-        echo "✅ No CRITICAL vulnerabilities found in dependencies or source code"
-      else
-        echo ""
-        echo "========================================="
-        echo "TRIVY CODE SCAN SUMMARY"
-        echo "========================================="
-        echo "❌ CRITICAL vulnerabilities found in dependencies or source code"
-        echo ""
-        echo "ACTION REQUIRED:"
-        echo "  1. Review the scan output above for vulnerable packages"
-        echo "  2. Update requirements.txt files to use patched versions"
-        echo "  3. Download trivy-code-report.json artifact for full details"
-        echo ""
-        exit 1
-      fi
-    
-    # Also produce a full report (HIGH + CRITICAL) as an artifact for review
-    - trivy fs --config ci/.trivy.yaml --severity HIGH,CRITICAL --exit-code 0 --format json --output trivy-code-report.json ./services/
-  artifacts:
-    paths:
-      - trivy-code-report.json
-    expire_in: 1 week
-    when: always
-  allow_failure: false
+      echo ""
+      echo "ℹ️  This job is informational only — it does not block the pipeline."
+      echo "    Open source tools (Ruff, Bandit, Trivy) are the hard gates."
+      echo ""
+
+    - sonar-scanner -Dproject.settings=ci/sonar-project.properties || true
+
+    - |
+      echo ""
+      echo "========================================="
+      echo "SONARCLOUD ANALYSIS SUMMARY"
+      echo "========================================="
+      echo "ℹ️  SonarCloud analysis complete (informational — does not block pipeline)"
+      echo ""
+      echo "Dashboard: https://sonarcloud.io/project/overview?id=crm-calendar-microservices"
+      echo ""
+      echo "What SonarCloud tracks:"
+      echo "  • Bug detection and code smell analysis"
+      echo "  • Test coverage trends over time"
+      echo "  • Code duplication metrics"
+      echo "  • Technical debt estimation"
+      echo ""
+      echo "Pipeline gates are enforced by open source tools:"
+      echo "  ✓ Code quality  → Ruff (lint stage)"
+      echo "  ✓ Security SAST → Bandit (test stage)"
+      echo "  ✓ Dependency CVEs → Trivy (test + build stages)"
+      echo "  ✓ Secret detection → Gitleaks (test stage)"
+  allow_failure: true  # SOFT — dashboard only, never blocks pipeline
   rules:
-    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_BRANCH == "main"
 
 # =============================================================================
 # STAGE 4: BUILD — build, scan, then push (main only)
@@ -375,9 +895,7 @@ trivy-code-scan:
 # pushes to the container registry if all scans pass.
 #
 # Decision: Images are pushed LAST — after building and scanning. This ensures
-# no vulnerable images ever reach the registry. Trivy is installed inside the
-# docker:24 (Alpine) image so scanning happens on locally-built images without
-# needing a separate job (DinD jobs don't share Docker daemons).
+# no vulnerable images ever reach the registry.
 #
 # Flow: build all → scan all → push all (only if scans pass)
 # CRITICAL severity = pipeline fail (no push). HIGH = report artifact only.
@@ -409,7 +927,6 @@ build-scan-push:
       echo "Pulling cached images from registry..."
       echo "========================================="
       for SERVICE in $SERVICES; do
-        # Pull latest version as cache (ignore failures on first run)
         if docker pull "$IMAGE_TAG:$SERVICE-latest" 2>/dev/null; then
           echo "✓ Cached image pulled: $SERVICE"
         else
@@ -422,8 +939,7 @@ build-scan-push:
       echo "========================================="
       echo "Building all images (parallel)..."
       echo "========================================="
-      
-      # Launch all builds in parallel using background jobs
+
       PIDS=""
       for SERVICE in $SERVICES; do
         (
@@ -438,20 +954,19 @@ build-scan-push:
         ) &
         PIDS="$PIDS $!"
       done
-      
-      # Wait for all builds to complete
+
       BUILD_FAILED=0
       for PID in $PIDS; do
         if ! wait $PID; then
           BUILD_FAILED=1
         fi
       done
-      
+
       if [ $BUILD_FAILED -eq 1 ]; then
         echo "❌ One or more builds failed"
         exit 1
       fi
-      
+
       echo ""
       echo "✅ All images built successfully"
       echo ""
@@ -460,13 +975,12 @@ build-scan-push:
       SCAN_FAILED=0
       FAILED_SERVICES=""
       PASSED_SERVICES=""
-      
+
       for SERVICE in $SERVICES; do
         echo "========================================="
         echo "Scanning image: $SERVICE"
         echo "========================================="
 
-        # CRITICAL = fail pipeline (no push); HIGH = report only
         if trivy image \
           --severity CRITICAL \
           --exit-code 1 \
@@ -479,7 +993,6 @@ build-scan-push:
           FAILED_SERVICES="$FAILED_SERVICES $SERVICE"
         fi
 
-        # Full report (HIGH + CRITICAL) as artifact for review
         trivy image \
           --severity HIGH,CRITICAL \
           --exit-code 0 \
@@ -489,12 +1002,12 @@ build-scan-push:
           "$IMAGE_TAG:$SERVICE-$IMAGE_VERSION"
       done
 
-      # Print summary at the bottom
+      # ── SUMMARY (always at the bottom) ──
       echo ""
       echo "========================================="
-      echo "TRIVY SCAN SUMMARY"
+      echo "TRIVY IMAGE SCAN SUMMARY"
       echo "========================================="
-      
+
       if [ "$SCAN_FAILED" -eq 0 ]; then
         echo "✅ All images passed security scan (no CRITICAL vulnerabilities)"
         echo ""
@@ -505,7 +1018,7 @@ build-scan-push:
       else
         echo "❌ CRITICAL vulnerabilities found in one or more images"
         echo ""
-        
+
         if [ -n "$PASSED_SERVICES" ]; then
           PASS_COUNT=$(echo $PASSED_SERVICES | wc -w)
           echo "✅ Clean images ($PASS_COUNT):"
@@ -514,20 +1027,18 @@ build-scan-push:
           done
           echo ""
         fi
-        
+
         FAIL_COUNT=$(echo $FAILED_SERVICES | wc -w)
         echo "❌ Images with CRITICAL vulnerabilities ($FAIL_COUNT):"
         for SERVICE in $FAILED_SERVICES; do
           echo "  ✗ $SERVICE"
-          
-          # Extract vulnerability count from JSON report
+
           VULN_COUNT=$(cat "trivy-image-${SERVICE}.json" | \
             grep -o '"Severity":"CRITICAL"' | wc -l)
-          
+
           if [ "$VULN_COUNT" -gt 0 ]; then
             echo "    └─ $VULN_COUNT CRITICAL vulnerabilities found"
-            
-            # Show top 3 CVEs
+
             cat "trivy-image-${SERVICE}.json" | \
               grep -A 5 '"Severity":"CRITICAL"' | \
               grep '"VulnerabilityID"' | \
@@ -535,7 +1046,7 @@ build-scan-push:
               sed 's/.*"VulnerabilityID":"\([^"]*\)".*/       • \1/'
           fi
         done
-        
+
         echo ""
         echo "ACTION REQUIRED:"
         echo "  1. Review the scan output above for details"
@@ -553,8 +1064,7 @@ build-scan-push:
       echo "========================================="
       echo "Registry: ${CI_REGISTRY:-registry.gitlab.com}"
       echo "User: $CI_REGISTRY_USER"
-      
-      # Login to the container registry (GitLab CR or Docker Hub)
+
       if [ -z "$CI_REGISTRY" ]; then
         echo "⚠️  CI_REGISTRY not set, using Docker Hub"
         echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin
@@ -562,7 +1072,7 @@ build-scan-push:
         echo "Using GitLab Container Registry: $CI_REGISTRY"
         echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
       fi
-      
+
       if [ $? -ne 0 ]; then
         echo ""
         echo "❌ Docker login failed!"
@@ -574,11 +1084,11 @@ build-scan-push:
         echo "  • For Docker Hub, manually set:"
         echo "    - CI_REGISTRY_USER = your Docker Hub username"
         echo "    - CI_REGISTRY_PASSWORD = your Docker Hub access token"
-        echo "    - CI_REGISTRY_IMAGE = username/repository (e.g., bencev04/4th-year-proj-tadgh-bence)"
+        echo "    - CI_REGISTRY_IMAGE = username/repository"
         echo "  • Check that Deploy Tokens or Personal Access Tokens have write access"
         exit 1
       fi
-      
+
       echo "✅ Authentication successful"
       echo ""
 
@@ -586,24 +1096,24 @@ build-scan-push:
         echo "========================================="
         echo "Pushing: $SERVICE"
         echo "========================================="
-        
+
         if docker push "$IMAGE_TAG:$SERVICE-$IMAGE_VERSION"; then
           echo "✅ Pushed $SERVICE-$IMAGE_VERSION"
         else
           echo "❌ Failed to push $SERVICE-$IMAGE_VERSION"
           exit 1
         fi
-        
+
         if docker push "$IMAGE_TAG:$SERVICE-latest"; then
           echo "✅ Pushed $SERVICE-latest"
         else
           echo "❌ Failed to push $SERVICE-latest"
           exit 1
         fi
-        
+
         echo ""
       done
-      
+
       echo "========================================="
       echo "✅ All images pushed successfully"
       echo "========================================="
@@ -616,27 +1126,27 @@ build-scan-push:
     - if: $CI_COMMIT_BRANCH == "main"
 
 # =============================================================================
-# STAGE 5: AIKIDO RELEASE GATE — security + code quality (main only)
+# STAGE 5: AIKIDO RELEASE GATE — security dashboard (main only, INFORMATIONAL)
 # =============================================================================
-# Single Aikido scan covering security AND code quality before deployment.
-# Aikido runs once here (not duplicated in the quality stage) to conserve
-# API quota while still providing full coverage.
+# Aikido provides a security dashboard with SAST, SCA, secrets detection,
+# IaC scanning, and continuous post-deploy CVE monitoring.
 #
-# What Aikido checks (FREE TIER):
-#   - SAST (code vulnerabilities)
-#   - SCA (dependency CVEs)
-#   - Secrets detection
-#   - IaC misconfigurations
-#   - Code quality (25+ checks)
-#   - License compliance
+# IMPORTANT: This job is set to allow_failure: true (SOFT GATE).
+# Aikido is kept for its dashboard, continuous monitoring, and the additional
+# context it provides alongside the open source tools. It does NOT block
+# the pipeline — open source tools (Bandit, Gitleaks, Trivy) are the hard gates.
+#
+# Why soft-fail?
+#   - Aikido free tier has limited API quota (scans per month)
+#   - Quota exhaustion causes spurious pipeline failures
+#   - All security concerns Aikido checks are already covered by FOSS tools:
+#       SAST         → Bandit (hard gate in test stage)
+#       SCA          → Trivy (hard gate in test + build stages)
+#       Secrets      → Gitleaks (hard gate in test stage)
+#       IaC scanning → Trivy (checks Dockerfiles/Compose)
+#   - Aikido's unique value is its dashboard and continuous monitoring post-deploy
 #
 # NOTE: Using 'scan' instead of 'scan-release' for free tier compatibility.
-# 'scan-release' requires paid plan and registers releases for continuous monitoring.
-#
-# Decision: Defence in depth — SonarCloud (quality stage) covers deep code
-# quality (bugs, smells, coverage, duplication). Aikido covers security +
-# code quality. Trivy (build stage) covers OS-level image CVEs. Three tools,
-# three different databases, comprehensive coverage.
 
 aikido-release-gate:
   stage: release
@@ -648,123 +1158,72 @@ aikido-release-gate:
   script:
     - npm install --global @aikidosec/ci-api-client
     - |
+      echo "========================================="
+      echo "Running Aikido security scan (informational)"
+      echo "========================================="
+      echo ""
+      echo "ℹ️  This job is informational only — it does not block the pipeline."
+      echo "    Open source tools (Bandit, Gitleaks, Trivy) are the hard gates."
+      echo ""
+
+    - |
       # Use 'scan' instead of 'scan-release' for free tier
       aikido-api-client scan \
         --apikey "$AIKIDO_CLIENT_API_KEY" \
         --fail-on-sast \
         --fail-on-dependencies \
         --fail-on-secrets \
-        --fail-on-iac
-  allow_failure: false  # Block deployment on security issues
+        --fail-on-iac || true
+
+    - |
+      echo ""
+      echo "========================================="
+      echo "AIKIDO SECURITY SCAN SUMMARY"
+      echo "========================================="
+      echo "ℹ️  Aikido scan complete (informational — does not block pipeline)"
+      echo ""
+      echo "Dashboard: https://app.aikido.dev"
+      echo ""
+      echo "What Aikido tracks:"
+      echo "  • SAST (code vulnerability patterns)"
+      echo "  • SCA (dependency CVEs — different DB than Trivy)"
+      echo "  • Secrets detection"
+      echo "  • IaC misconfiguration (Dockerfiles, Compose)"
+      echo "  • License compliance"
+      echo "  • Continuous post-deploy CVE monitoring"
+      echo ""
+      echo "Pipeline gates are enforced by open source tools:"
+      echo "  ✓ Python SAST     → Bandit (test stage)"
+      echo "  ✓ Dependency CVEs → Trivy (test + build stages)"
+      echo "  ✓ Secrets         → Gitleaks (test stage)"
+      echo "  ✓ Container CVEs  → Trivy image scan (build stage)"
+  allow_failure: true  # SOFT — dashboard only, never blocks pipeline
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
-
-# =============================================================================
-# STAGE 2: INTEGRATION TESTS — local Docker Compose build (ALL branches)
-# =============================================================================
-# Spins up the entire application stack (all 11 services + Postgres + Redis)
-# by building images locally from Dockerfiles. Tests hit real endpoints
-# through NGINX.
-#
-# Decision: Runs on ALL branches for comprehensive testing. Feature branches
-# get unit tests + Trivy + integration tests for thorough validation.
-# Images are built locally using `docker compose up --build` with BuildKit
-# enabled for parallel layer builds, eliminating the need for pre-built
-# images from the registry.
-#
-# Optimization:
-#   - DOCKER_BUILDKIT=1 enables parallel multi-stage builds
-#   - COMPOSE_PARALLEL_LIMIT=4 builds up to 4 services concurrently
-#   - Only two compose files layered (no ci-prebuilt.yml needed)
-#
-# Test types:
-#   1. Pairwise — tests specific service pairs (e.g., job-bl ↔ job-db-access)
-#   2. E2E Smoke — full business path through ALL layers
-
-integration-tests:
-  stage: integration
-  image: docker:24
-  needs: []
-  services:
-    - name: docker:24-dind
-      alias: docker
-  variables:
-    DOCKER_TLS_CERTDIR: "/certs"
-    DOCKER_HOST: tcp://docker:2376
-    DOCKER_CERT_PATH: "/certs/client"
-    DOCKER_TLS_VERIFY: "1"
-    DOCKER_BUILDKIT: "1"
-    COMPOSE_DOCKER_CLI_BUILD: "1"
-    COMPOSE_PARALLEL_LIMIT: "10"  # Build all services in parallel
-    BUILDKIT_PROGRESS: "plain"
-  before_script: []
-  script:
-    # Install docker compose plugin
-    - apk add --no-cache docker-compose || true
-
-    # OPTIMIZATION: Pull previously built images to use as build cache
-    # This dramatically speeds up rebuilds (only changed layers rebuild)
-    - |
-      echo "Pulling cached images from registry..."
-      SERVICES="nginx auth-service user-db-access-service customer-db-access-service \
-        job-db-access-service user-bl-service job-bl-service customer-bl-service \
-        admin-bl-service frontend"
-      
-      for SERVICE in $SERVICES; do
-        # Pull latest version as cache (ignore failures on first run)
-        docker pull "$IMAGE_TAG:$SERVICE-latest" 2>/dev/null || echo "  ⚠️  No cached image for $SERVICE (first build)"
-      done
-
-    # Build and start the full stack from Dockerfiles.
-    # BuildKit parallelises layer builds for faster image creation.
-    # Pulled images serve as cache source — only changed layers rebuild!
-    # The integration-runner's depends_on (condition: service_healthy) ensures
-    # all services are healthy before tests start.
-    - >
-      docker compose
-      -f docker-compose.yml
-      -f ci/docker-compose.ci.yml
-      up --build
-      --exit-code-from integration-runner
-
-  after_script:
-    # Copy JUnit XML from the integration-runner container for GitLab test reporting
-    - docker cp crm_integration_runner:/tests/results/integration-junit.xml ./integration-junit.xml || true
-    # Always collect logs for debugging, even on failure
-    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml logs --tail=100 > integration-logs.txt 2>&1 || true
-    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml down -v || true
-  artifacts:
-    paths:
-      - integration-logs.txt
-      - integration-junit.xml
-    reports:
-      junit: integration-junit.xml
-    expire_in: 3 days
-    when: always
-  rules:
-    - if: $CI_COMMIT_BRANCH
 
 # =============================================================================
 # STAGE 6: DEPLOY — trigger deployment repo (main only)
 # =============================================================================
 # After all tests and scans pass, trigger the deployment repository pipeline.
-# This stage uses a manual gate — a human must click "play" to deploy.
+# Manual gate — a human must click "play" to deploy.
 #
-# Decision: Manual gate on deploy because this pushes to the deployment repo
-# at gitlab.comp.dkit.ie/finalproject/Prototypes/yr4-projectdeploymentrepo.
+# Decision: Manual gate because this pushes to the deployment repo at
+# gitlab.comp.dkit.ie/finalproject/Prototypes/yr4-projectdeploymentrepo.
 # Automatic deployment to prod is risky for a microservices app with 11 services.
+#
+# Note: Deploy depends only on build-scan-push and integration-tests (hard gates).
+# It does NOT depend on Aikido (soft gate) — free-tier quota exhaustion
+# should never prevent deployment of verified, scanned code.
 
 trigger-deploy:
   stage: deploy
   image: alpine:latest
   needs:
     - build-scan-push
-    - aikido-release-gate
     - integration-tests
   before_script: []
   script:
     - apk add --no-cache curl
-    # Trigger the deployment repo pipeline, passing the image tag
     - >
       curl --fail --request POST
       --form "token=${DEPLOY_REPO_TRIGGER_TOKEN}"

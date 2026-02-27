@@ -19,17 +19,24 @@ PUT    /api/v1/employees/{id}       – Update employee details.
 GET    /api/v1/health               – Health check.
 """
 
+import sys
 from datetime import datetime
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-import sys
 sys.path.append("../../../shared")
 from common.schemas import HealthResponse
 
-from ..dependencies import CurrentUser, get_current_user, require_role, verify_tenant_access
+from .. import service_client
+from ..dependencies import (
+    CurrentUser,
+    get_current_user,
+    require_role,
+    verify_tenant_access,
+)
 from ..schemas import (
+    CompanyResponse,
+    CompanyUpdateRequest,
     EmployeeCreateRequest,
     EmployeeResponse,
     EmployeeUpdateRequest,
@@ -39,11 +46,7 @@ from ..schemas import (
     UserResponse,
     UserUpdateRequest,
     UserWithEmployeeResponse,
-    CompanyCreateRequest,
-    CompanyUpdateRequest,
-    CompanyResponse,
 )
-from .. import service_client
 
 router = APIRouter(prefix="/api/v1", tags=["users"])
 
@@ -51,6 +54,7 @@ router = APIRouter(prefix="/api/v1", tags=["users"])
 # ==============================================================================
 # Health Check
 # ==============================================================================
+
 
 @router.get("/health", response_model=HealthResponse)
 async def health_check() -> HealthResponse:
@@ -67,12 +71,13 @@ async def health_check() -> HealthResponse:
 # User Endpoints (Tenant-Scoped)
 # ==============================================================================
 
+
 @router.get("/users", response_model=UserListResponse)
 async def list_users(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
-    is_active: Optional[bool] = Query(None),
-    role: Optional[str] = Query(None),
+    is_active: bool | None = Query(None),
+    role: str | None = Query(None),
     current_user: CurrentUser = Depends(get_current_user),
 ) -> dict:
     """
@@ -199,6 +204,7 @@ async def delete_user(
 # Company Endpoints
 # ==============================================================================
 
+
 @router.get("/company", response_model=CompanyResponse)
 async def get_company(
     current_user: CurrentUser = Depends(get_current_user),
@@ -238,6 +244,7 @@ async def update_company(
 # ==============================================================================
 # Employee Invite (Convenience)
 # ==============================================================================
+
 
 @router.post(
     "/users/invite",
@@ -289,6 +296,7 @@ async def invite_employee(
 # ==============================================================================
 # Employee Endpoints
 # ==============================================================================
+
 
 @router.get("/employees", response_model=list[EmployeeResponse])
 async def list_employees(

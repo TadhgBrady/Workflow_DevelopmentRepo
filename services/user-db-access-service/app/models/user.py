@@ -6,28 +6,38 @@ and the platform audit trail.  These models map directly to
 PostgreSQL tables defined in ``scripts/init-db.sql``.
 """
 
-from datetime import datetime
-from typing import Optional, List
-from sqlalchemy import (
-    Column, Integer, String, Boolean, DateTime, Date,
-    ForeignKey, Enum as SQLEnum, Text, Numeric, BigInteger,
-    UniqueConstraint, JSON,
-)
-from sqlalchemy.orm import relationship, Mapped, mapped_column
 import enum
-
 import sys
+from datetime import datetime
+from typing import Optional
+
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 sys.path.append("../../shared")
 from common.database import Base
 
 
-class UserRole(str, enum.Enum):
+class UserRole(enum.StrEnum):
     """
     User role enumeration.
 
     Defines permission levels within the system.  The numeric
     ranking used for hierarchy checks lives in ``common.auth.ROLE_HIERARCHY``.
     """
+
     SUPERADMIN = "superadmin"
     OWNER = "owner"
     ADMIN = "admin"
@@ -59,18 +69,23 @@ class Organization(Base):
         created_at:        Record creation timestamp.
         updated_at:        Last update timestamp.
     """
+
     __tablename__ = "organizations"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
-    slug: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
-    billing_email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    billing_plan: Mapped[str] = mapped_column(String(50), default="free", nullable=False)
+    slug: Mapped[str] = mapped_column(
+        String(100), unique=True, nullable=False, index=True
+    )
+    billing_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    billing_plan: Mapped[str] = mapped_column(
+        String(50), default="free", nullable=False
+    )
     max_users: Mapped[int] = mapped_column(Integer, default=50, nullable=False)
     max_customers: Mapped[int] = mapped_column(Integer, default=500, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    suspended_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
-    suspended_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    suspended_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    suspended_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # Timestamps
     created_at: Mapped[datetime] = mapped_column(
@@ -81,12 +96,10 @@ class Organization(Base):
     )
 
     # Relationships
-    companies: Mapped[List["Company"]] = relationship(
+    companies: Mapped[list["Company"]] = relationship(
         "Company", back_populates="organization"
     )
-    users: Mapped[List["User"]] = relationship(
-        "User", back_populates="organization"
-    )
+    users: Mapped[list["User"]] = relationship("User", back_populates="organization")
 
     def __repr__(self) -> str:
         return f"<Organization(id={self.id}, name='{self.name}', slug='{self.slug}')>"
@@ -95,7 +108,7 @@ class Organization(Base):
 class Company(Base):
     """
     Company model representing a business tenant.
-    
+
     Each company is a distinct tenant in the multi-tenancy model.
     Users belong to a company, and all resources (customers, jobs)
     are scoped by the owner_id of the company's owner user.
@@ -113,39 +126,35 @@ class Company(Base):
         created_at: Record creation timestamp
         updated_at: Last update timestamp
     """
+
     __tablename__ = "companies"
-    
+
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    organization_id: Mapped[Optional[int]] = mapped_column(
+    organization_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("organizations.id"), nullable=True, index=True
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
-    address: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    phone: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
-    email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    eircode: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
-    logo_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    phone: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    eircode: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    logo_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    
+
     # Timestamps
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, 
-        default=datetime.utcnow, 
-        nullable=False
+        DateTime, default=datetime.utcnow, nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime, 
-        default=datetime.utcnow, 
-        onupdate=datetime.utcnow,
-        nullable=False
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
     )
-    
+
     # Relationships
     organization: Mapped[Optional["Organization"]] = relationship(
         "Organization", back_populates="companies", foreign_keys=[organization_id]
     )
-    users: Mapped[List["User"]] = relationship("User", back_populates="company")
-    
+    users: Mapped[list["User"]] = relationship("User", back_populates="company")
+
     def __repr__(self) -> str:
         return f"<Company(id={self.id}, name='{self.name}')>"
 
@@ -153,7 +162,7 @@ class Company(Base):
 class User(Base):
     """
     User model representing business owners and their team members.
-    
+
     Attributes:
         id: Primary key
         email: Unique email address
@@ -169,64 +178,46 @@ class User(Base):
         created_at: Account creation timestamp
         updated_at: Last update timestamp
     """
+
     __tablename__ = "users"
-    
+
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
+    email: Mapped[str] = mapped_column(
+        String(255), unique=True, index=True, nullable=False
+    )
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
     first_name: Mapped[str] = mapped_column(String(255), nullable=False)
     last_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    phone: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
-    role: Mapped[str] = mapped_column(
-        String(50), 
-        default="employee", 
-        nullable=False
-    )
+    phone: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    role: Mapped[str] = mapped_column(String(50), default="employee", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    
+
     # Self-referential relationship for owner -> employees
-    owner_id: Mapped[Optional[int]] = mapped_column(
-        Integer, 
-        ForeignKey("users.id"), 
-        nullable=True,
-        index=True
+    owner_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id"), nullable=True, index=True
     )
-    
+
     # Company relationship for tenant metadata
-    company_id: Mapped[Optional[int]] = mapped_column(
-        Integer,
-        ForeignKey("companies.id"),
-        nullable=True,
-        index=True
+    company_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("companies.id"), nullable=True, index=True
     )
 
     # Organization relationship for platform-level grouping
-    organization_id: Mapped[Optional[int]] = mapped_column(
-        Integer,
-        ForeignKey("organizations.id"),
-        nullable=True,
-        index=True
+    organization_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("organizations.id"), nullable=True, index=True
     )
-    
+
     # Timestamps
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, 
-        default=datetime.utcnow, 
-        nullable=False
+        DateTime, default=datetime.utcnow, nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime, 
-        default=datetime.utcnow, 
-        onupdate=datetime.utcnow,
-        nullable=False
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
     )
-    
+
     # Relationships
-    employees: Mapped[List["User"]] = relationship(
-        "User",
-        backref="owner",
-        remote_side=[id],
-        foreign_keys=[owner_id]
+    employees: Mapped[list["User"]] = relationship(
+        "User", backref="owner", remote_side=[id], foreign_keys=[owner_id]
     )
     company: Mapped[Optional["Company"]] = relationship(
         "Company", back_populates="users", foreign_keys=[company_id]
@@ -234,7 +225,7 @@ class User(Base):
     organization: Mapped[Optional["Organization"]] = relationship(
         "Organization", back_populates="users", foreign_keys=[organization_id]
     )
-    
+
     def __repr__(self) -> str:
         return f"<User(id={self.id}, email='{self.email}', role={self.role})>"
 
@@ -242,10 +233,10 @@ class User(Base):
 class Employee(Base):
     """
     Employee model for detailed employee information.
-    
+
     Extends basic user info with employee-specific fields like
     position, department, and phone.
-    
+
     Attributes:
         id: Primary key
         user_id: Reference to User model
@@ -259,28 +250,23 @@ class Employee(Base):
         notes: Additional notes about employee
         is_active: Whether the employee is active
     """
+
     __tablename__ = "employees"
-    
+
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     user_id: Mapped[int] = mapped_column(
-        Integer, 
-        ForeignKey("users.id"), 
-        nullable=False,
-        index=True
+        Integer, ForeignKey("users.id"), nullable=False, index=True
     )
     owner_id: Mapped[int] = mapped_column(
-        Integer,
-        ForeignKey("users.id"),
-        nullable=False,
-        index=True
+        Integer, ForeignKey("users.id"), nullable=False, index=True
     )
-    department: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
-    position: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
-    phone: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
-    hire_date: Mapped[Optional[datetime]] = mapped_column(Date, nullable=True)
-    hourly_rate: Mapped[Optional[float]] = mapped_column(Numeric(10, 2), nullable=True)
-    skills: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    department: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    position: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    phone: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    hire_date: Mapped[datetime | None] = mapped_column(Date, nullable=True)
+    hourly_rate: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    skills: Mapped[str | None] = mapped_column(Text, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=True)
 
     # Unique constraint matching DB schema
@@ -290,20 +276,17 @@ class Employee(Base):
 
     # Timestamps
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, 
-        default=datetime.utcnow, 
-        nullable=False
+        DateTime, default=datetime.utcnow, nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime, 
-        default=datetime.utcnow, 
-        onupdate=datetime.utcnow,
-        nullable=False
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
     )
-    
+
     # Relationship to User
-    user: Mapped["User"] = relationship("User", backref="employee_details", foreign_keys=[user_id])
-    
+    user: Mapped["User"] = relationship(
+        "User", backref="employee_details", foreign_keys=[user_id]
+    )
+
     def __repr__(self) -> str:
         return f"<Employee(id={self.id}, user_id={self.user_id}, position='{self.position}')>"
 
@@ -331,28 +314,29 @@ class AuditLog(Base):
         details:          JSONB payload with action-specific data.
         ip_address:       Client IP address.
     """
+
     __tablename__ = "audit_logs"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, index=True)
     timestamp: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, nullable=False
     )
-    actor_id: Mapped[Optional[int]] = mapped_column(
+    actor_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id"), nullable=True
     )
-    actor_email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    actor_role: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
-    impersonator_id: Mapped[Optional[int]] = mapped_column(
+    actor_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    actor_role: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    impersonator_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id"), nullable=True
     )
-    organization_id: Mapped[Optional[int]] = mapped_column(
+    organization_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("organizations.id"), nullable=True
     )
     action: Mapped[str] = mapped_column(String(100), nullable=False)
-    resource_type: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
-    resource_id: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
-    details: Mapped[Optional[dict]] = mapped_column(JSON, default=dict, nullable=True)
-    ip_address: Mapped[Optional[str]] = mapped_column(String(45), nullable=True)
+    resource_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    resource_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    details: Mapped[dict | None] = mapped_column(JSON, default=dict, nullable=True)
+    ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
 
     def __repr__(self) -> str:
         return (
@@ -376,17 +360,16 @@ class PlatformSetting(Base):
         updated_by:  FK to the user who last modified this setting.
         updated_at:  Timestamp of the most recent update.
     """
+
     __tablename__ = "platform_settings"
 
-    key: Mapped[str] = mapped_column(
-        String(100), primary_key=True, nullable=False
-    )
-    value: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
-    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    updated_by: Mapped[Optional[int]] = mapped_column(
+    key: Mapped[str] = mapped_column(String(100), primary_key=True, nullable=False)
+    value: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_by: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id"), nullable=True
     )
-    updated_at: Mapped[Optional[datetime]] = mapped_column(
+    updated_at: Mapped[datetime | None] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=True
     )
 

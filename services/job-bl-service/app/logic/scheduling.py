@@ -6,10 +6,9 @@ and other orchestration logic that doesn't belong in routes.
 """
 
 from datetime import datetime
-from typing import Optional
 
-from ..schemas import ScheduleConflict
 from .. import service_client
+from ..schemas import ScheduleConflict
 
 
 async def check_schedule_conflicts(
@@ -18,7 +17,7 @@ async def check_schedule_conflicts(
     start_time: datetime,
     end_time: datetime,
     owner_id: int,
-    exclude_job_id: Optional[int] = None,
+    exclude_job_id: int | None = None,
 ) -> list[ScheduleConflict]:
     """
     Detect scheduling conflicts for an employee on a given time range.

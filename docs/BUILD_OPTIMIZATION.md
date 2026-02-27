@@ -228,6 +228,43 @@ services:
 
 **Expected Impact**: 5-10s faster DinD startup
 
+### 16. **Lint Stage with Ruff** ✅ (Implemented)
+Added a dedicated `lint` stage BEFORE unit tests using **Ruff** — a Rust-based
+linter + formatter that replaces black, isort, and flake8.
+
+**Why a separate stage?**
+- Lint failures (~15 seconds to detect) prevent 3+ minutes of wasted unit test time
+- Clear signal: "fix formatting first, then worry about test failures"
+- Parallel Ruff + mypy jobs in the lint stage
+
+**Impact**: Saves CI minutes on every push with formatting issues
+
+### 17. **FOSS Security Pipeline** ✅ (Implemented)
+Added open source security scanners as **hard pipeline gates** on all branches:
+
+| Tool     | Stage | What it scans               | Gate type |
+|----------|-------|-----------------------------|-----------|
+| Ruff     | lint  | Code quality + formatting   | HARD      |
+| Bandit   | test  | Python security patterns    | HARD      |
+| Gitleaks | test  | Secrets in git history      | HARD      |
+| Trivy    | test  | Dependency CVEs             | HARD      |
+| Trivy    | build | Container image CVEs        | HARD      |
+
+SonarCloud and Aikido demoted to `allow_failure: true` (soft/informational).
+
+**Why?**
+- Free-tier quota exhaustion on SonarCloud/Aikido caused spurious failures
+- FOSS tools have no API limits, run offline, and are equally capable
+- Feature branches now get secret scanning (Gitleaks) — previously none
+
+**Impact**: More reliable pipeline + better security coverage on all branches
+
+### 18. **Dev Tool Centralisation** ✅ (Implemented)
+Moved black/isort/mypy out of 7 service `requirements.txt` files into a single
+`requirements-dev.txt` at the project root. All config centralised in `pyproject.toml`.
+
+**Impact**: ~50MB+ smaller production Docker images per service
+
 ## Monitoring Build Times
 
 Check pipeline job duration in GitLab:

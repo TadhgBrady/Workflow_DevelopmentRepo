@@ -18,13 +18,12 @@ Every function raises ``HTTPException`` on failure so that callers
 """
 
 import logging
-from typing import Any, Dict, List, Optional
+import sys
+from pathlib import Path
+from typing import Any
 
 import httpx
 from fastapi import HTTPException, status
-
-import sys
-from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "shared"))
 from common.config import settings
@@ -47,11 +46,12 @@ def _safe_detail(resp: httpx.Response, fallback: str) -> str:
 # Organization Operations
 # ==============================================================================
 
+
 async def list_organizations(
     page: int = 1,
     per_page: int = 50,
-    is_active: Optional[bool] = None,
-) -> Dict[str, Any]:
+    is_active: bool | None = None,
+) -> dict[str, Any]:
     """
     List all organizations with optional filtering.
 
@@ -66,7 +66,7 @@ async def list_organizations(
     Raises:
         HTTPException 503: If user-db-access-service is unreachable.
     """
-    params: Dict[str, Any] = {"page": page, "per_page": per_page}
+    params: dict[str, Any] = {"page": page, "per_page": per_page}
     if is_active is not None:
         params["is_active"] = is_active
 
@@ -92,7 +92,7 @@ async def list_organizations(
     return resp.json()
 
 
-async def get_organization(org_id: int) -> Dict[str, Any]:
+async def get_organization(org_id: int) -> dict[str, Any]:
     """
     Fetch a single organization by ID.
 
@@ -131,7 +131,7 @@ async def get_organization(org_id: int) -> Dict[str, Any]:
     return resp.json()
 
 
-async def create_organization(payload: Dict[str, Any]) -> Dict[str, Any]:
+async def create_organization(payload: dict[str, Any]) -> dict[str, Any]:
     """
     Create a new organization.
 
@@ -171,9 +171,7 @@ async def create_organization(payload: Dict[str, Any]) -> Dict[str, Any]:
     return resp.json()
 
 
-async def update_organization(
-    org_id: int, payload: Dict[str, Any]
-) -> Dict[str, Any]:
+async def update_organization(org_id: int, payload: dict[str, Any]) -> dict[str, Any]:
     """
     Update an existing organization.
 
@@ -218,14 +216,15 @@ async def update_organization(
 # Audit Log Operations
 # ==============================================================================
 
+
 async def list_audit_logs(
     page: int = 1,
     per_page: int = 50,
-    organization_id: Optional[int] = None,
-    actor_id: Optional[int] = None,
-    action: Optional[str] = None,
-    resource_type: Optional[str] = None,
-) -> Dict[str, Any]:
+    organization_id: int | None = None,
+    actor_id: int | None = None,
+    action: str | None = None,
+    resource_type: str | None = None,
+) -> dict[str, Any]:
     """
     Query the audit log with optional filters.
 
@@ -243,7 +242,7 @@ async def list_audit_logs(
     Raises:
         HTTPException 503: If service is unreachable.
     """
-    params: Dict[str, Any] = {"page": page, "per_page": per_page}
+    params: dict[str, Any] = {"page": page, "per_page": per_page}
     if organization_id is not None:
         params["organization_id"] = organization_id
     if actor_id is not None:
@@ -273,7 +272,7 @@ async def list_audit_logs(
     return resp.json()
 
 
-async def create_audit_log(entry: Dict[str, Any]) -> Dict[str, Any]:
+async def create_audit_log(entry: dict[str, Any]) -> dict[str, Any]:
     """
     Write an audit log entry.
 
@@ -308,7 +307,8 @@ async def create_audit_log(entry: Dict[str, Any]) -> Dict[str, Any]:
 # Platform Settings Operations
 # ==============================================================================
 
-async def list_platform_settings() -> List[Dict[str, Any]]:
+
+async def list_platform_settings() -> list[dict[str, Any]]:
     """
     Retrieve all platform settings.
 
@@ -338,7 +338,7 @@ async def list_platform_settings() -> List[Dict[str, Any]]:
     return data.get("items", [])
 
 
-async def get_platform_setting(key: str) -> Dict[str, Any]:
+async def get_platform_setting(key: str) -> dict[str, Any]:
     """
     Retrieve a single platform setting by key.
 
@@ -376,9 +376,7 @@ async def get_platform_setting(key: str) -> Dict[str, Any]:
     return resp.json()
 
 
-async def update_platform_setting(
-    key: str, payload: Dict[str, Any]
-) -> Dict[str, Any]:
+async def update_platform_setting(key: str, payload: dict[str, Any]) -> dict[str, Any]:
     """
     Update a platform setting value.
 
@@ -422,13 +420,14 @@ async def update_platform_setting(
 # Cross-Tenant User Operations
 # ==============================================================================
 
+
 async def list_all_users(
     page: int = 1,
     per_page: int = 50,
-    organization_id: Optional[int] = None,
-    role: Optional[str] = None,
-    is_active: Optional[bool] = None,
-) -> Dict[str, Any]:
+    organization_id: int | None = None,
+    role: str | None = None,
+    is_active: bool | None = None,
+) -> dict[str, Any]:
     """
     List users across all tenants (superadmin only).
 
@@ -445,7 +444,7 @@ async def list_all_users(
     Raises:
         HTTPException 503: If service is unreachable.
     """
-    params: Dict[str, Any] = {"page": page, "per_page": per_page}
+    params: dict[str, Any] = {"page": page, "per_page": per_page}
     if organization_id is not None:
         params["organization_id"] = organization_id
     if role is not None:
@@ -473,7 +472,7 @@ async def list_all_users(
     return resp.json()
 
 
-async def get_user(user_id: int) -> Dict[str, Any]:
+async def get_user(user_id: int) -> dict[str, Any]:
     """
     Fetch a single user by ID (cross-tenant).
 

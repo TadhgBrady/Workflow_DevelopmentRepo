@@ -20,16 +20,22 @@ POST   /api/v1/jobs/{id}/check-conflicts – Check scheduling conflicts.
 GET    /api/v1/health                   – Health check.
 """
 
+import sys
 from datetime import date, datetime
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-import sys
 sys.path.append("../../../shared")
 from common.schemas import HealthResponse
 
-from ..dependencies import CurrentUser, get_current_user, require_role, verify_tenant_access
+from .. import service_client
+from ..dependencies import (
+    CurrentUser,
+    get_current_user,
+    require_role,
+    verify_tenant_access,
+)
+from ..logic.scheduling import check_schedule_conflicts, enrich_job_with_details
 from ..schemas import (
     CalendarDayResponse,
     JobAssignRequest,
@@ -43,8 +49,6 @@ from ..schemas import (
     JobWithDetailsResponse,
     ScheduleConflictResponse,
 )
-from .. import service_client
-from ..logic.scheduling import check_schedule_conflicts, enrich_job_with_details
 
 router = APIRouter(prefix="/api/v1", tags=["jobs"])
 
@@ -52,6 +56,7 @@ router = APIRouter(prefix="/api/v1", tags=["jobs"])
 # ==============================================================================
 # Health Check
 # ==============================================================================
+
 
 @router.get("/health", response_model=HealthResponse)
 async def health_check() -> HealthResponse:
@@ -68,13 +73,14 @@ async def health_check() -> HealthResponse:
 # CRUD Endpoints
 # ==============================================================================
 
+
 @router.get("/jobs", response_model=JobListResponse)
 async def list_jobs(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
-    status_filter: Optional[str] = Query(None, alias="status"),
-    assigned_to: Optional[int] = Query(None),
-    customer_id: Optional[int] = Query(None),
+    status_filter: str | None = Query(None, alias="status"),
+    assigned_to: int | None = Query(None),
+    customer_id: int | None = Query(None),
     current_user: CurrentUser = Depends(get_current_user),
 ) -> dict:
     """List all jobs belonging to the current tenant."""
@@ -91,7 +97,9 @@ async def list_jobs(
 @router.post("/jobs", response_model=JobResponse, status_code=status.HTTP_201_CREATED)
 async def create_job(
     body: JobCreateRequest,
-    current_user: CurrentUser = Depends(require_role("owner", "admin", "manager", "employee")),
+    current_user: CurrentUser = Depends(
+        require_role("owner", "admin", "manager", "employee")
+    ),
 ) -> dict:
     """
     Create a new job under the current tenant.
@@ -167,13 +175,16 @@ async def get_calendar_view(
     result = []
     current = start_date
     from datetime import timedelta
+
     while current <= end_date:
         day_jobs = days_map.get(current, [])
-        result.append({
-            "date": current,
-            "jobs": day_jobs,
-            "total_jobs": len(day_jobs),
-        })
+        result.append(
+            {
+                "date": current,
+                "jobs": day_jobs,
+                "total_jobs": len(day_jobs),
+            }
+        )
         current += timedelta(days=1)
 
     return result
@@ -203,7 +214,9 @@ async def get_job(
     job_data = await service_client.get_job(job_id)
 
     if not verify_tenant_access(current_user, job_data.get("owner_id")):
-        raise HTTPException(status_code=403, detail="Access denied: job belongs to a different tenant")
+        raise HTTPException(
+            status_code=403, detail="Access denied: job belongs to a different tenant"
+        )
 
     return await enrich_job_with_details(job_data)
 
@@ -242,6 +255,7 @@ async def delete_job(
 # ==============================================================================
 # Scheduling Endpoints
 # ==============================================================================
+
 
 @router.post("/jobs/{job_id}/assign", response_model=JobResponse)
 async def assign_job(
@@ -303,7 +317,9 @@ async def schedule_job(
         raise HTTPException(status_code=403, detail="Access denied")
 
     if body.start_time >= body.end_time:
-        raise HTTPException(status_code=400, detail="start_time must be before end_time")
+        raise HTTPException(
+            status_code=400, detail="start_time must be before end_time"
+        )
 
     assignee = body.assigned_to or existing.get("assigned_to")
 

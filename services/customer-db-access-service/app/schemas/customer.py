@@ -5,28 +5,30 @@ Defines request/response models for customer operations.
 """
 
 from datetime import datetime
-from typing import Optional, List
-from pydantic import BaseModel, EmailStr, Field, ConfigDict
 
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 # ==============================================================================
 # Base Schemas
 # ==============================================================================
 
+
 class CustomerBase(BaseModel):
     """
     Base customer schema with common fields.
     """
+
     name: str = Field(..., min_length=1, max_length=255)
-    email: Optional[EmailStr] = None
-    phone: Optional[str] = Field(None, max_length=50)
-    address: Optional[str] = None
-    eircode: Optional[str] = Field(None, max_length=10)
-    company_name: Optional[str] = Field(None, max_length=255)
+    email: EmailStr | None = None
+    phone: str | None = Field(None, max_length=50)
+    address: str | None = None
+    eircode: str | None = Field(None, max_length=10)
+    company_name: str | None = Field(None, max_length=255)
 
 
 class CustomerNoteBase(BaseModel):
     """Base customer note schema."""
+
     content: str = Field(..., min_length=1)
 
 
@@ -34,15 +36,18 @@ class CustomerNoteBase(BaseModel):
 # Create Schemas (Input)
 # ==============================================================================
 
+
 class CustomerCreate(CustomerBase):
     """
     Schema for creating a new customer.
     """
+
     owner_id: int
 
 
 class CustomerNoteCreate(CustomerNoteBase):
     """Schema for creating a customer note."""
+
     customer_id: int
     created_by_id: int
 
@@ -51,35 +56,40 @@ class CustomerNoteCreate(CustomerNoteBase):
 # Update Schemas (Input)
 # ==============================================================================
 
+
 class CustomerUpdate(BaseModel):
     """
     Schema for updating customer fields.
     All fields are optional to allow partial updates.
     """
+
     model_config = ConfigDict(extra="forbid")
 
-    name: Optional[str] = Field(None, min_length=1, max_length=255)
-    email: Optional[EmailStr] = None
-    phone: Optional[str] = Field(None, max_length=50)
-    address: Optional[str] = None
-    eircode: Optional[str] = Field(None, max_length=10)
-    company_name: Optional[str] = Field(None, max_length=255)
-    is_active: Optional[bool] = None
+    name: str | None = Field(None, min_length=1, max_length=255)
+    email: EmailStr | None = None
+    phone: str | None = Field(None, max_length=50)
+    address: str | None = None
+    eircode: str | None = Field(None, max_length=10)
+    company_name: str | None = Field(None, max_length=255)
+    is_active: bool | None = None
 
 
 class CustomerNoteUpdate(BaseModel):
     """Schema for updating customer note."""
+
     model_config = ConfigDict(extra="forbid")
 
-    content: Optional[str] = Field(None, min_length=1)
+    content: str | None = Field(None, min_length=1)
 
 
 # ==============================================================================
 # Response Schemas (Output)
 # ==============================================================================
 
+
 class CustomerNoteResponse(CustomerNoteBase):
     """Schema for customer note API responses."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -93,6 +103,7 @@ class CustomerResponse(CustomerBase):
     """
     Schema for customer API responses.
     """
+
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -104,12 +115,14 @@ class CustomerResponse(CustomerBase):
 
 class CustomerWithNotesResponse(CustomerResponse):
     """Customer response including notes."""
-    notes: List[CustomerNoteResponse] = []
+
+    notes: list[CustomerNoteResponse] = []
 
 
 class CustomerListResponse(BaseModel):
     """Paginated customer list response."""
-    items: List[CustomerResponse]
+
+    items: list[CustomerResponse]
     total: int
     page: int
     per_page: int
@@ -120,7 +133,9 @@ class CustomerListResponse(BaseModel):
 # Search/Filter Schemas
 # ==============================================================================
 
+
 class CustomerSearchParams(BaseModel):
     """Parameters for searching customers."""
-    query: Optional[str] = None  # Search in name, email, phone, company_name
-    is_active: Optional[bool] = None
+
+    query: str | None = None  # Search in name, email, phone, company_name
+    is_active: bool | None = None

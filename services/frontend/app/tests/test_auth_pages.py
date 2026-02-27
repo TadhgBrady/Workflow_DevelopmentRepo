@@ -5,7 +5,6 @@ Covers login page rendering, logout redirect behavior,
 and admin portal page accessibility.
 """
 
-import pytest
 from fastapi.testclient import TestClient
 
 
@@ -27,7 +26,9 @@ class TestLoginPage:
         """Test that login page has a login/submit button."""
         response = client.get("/login")
         text_lower = response.text.lower()
-        assert "login" in text_lower or "sign in" in text_lower or "submit" in text_lower
+        assert (
+            "login" in text_lower or "sign in" in text_lower or "submit" in text_lower
+        )
 
     def test_login_page_accepts_next_param(self, client: TestClient) -> None:
         """Test that login page accepts ?next= query parameter."""

@@ -8,17 +8,15 @@ Every schema carries full type hints and field-level validation
 so that FastAPI automatically generates accurate OpenAPI docs.
 """
 
-from datetime import datetime
-from typing import Optional
-
-from pydantic import BaseModel, EmailStr, Field, field_validator
-from pydantic_core import PydanticCustomError
 import re
 
+from pydantic import BaseModel, Field, field_validator
+from pydantic_core import PydanticCustomError
 
 # ==============================================================================
 # Token Payload (Internal)
 # ==============================================================================
+
 
 class TokenPayload(BaseModel):
     """
@@ -44,11 +42,11 @@ class TokenPayload(BaseModel):
     sub: str
     email: str
     role: str
-    owner_id: Optional[int] = None
-    company_id: Optional[int] = None
-    organization_id: Optional[int] = None
-    acting_as: Optional[int] = None
-    impersonator_id: Optional[int] = None
+    owner_id: int | None = None
+    company_id: int | None = None
+    organization_id: int | None = None
+    acting_as: int | None = None
+    impersonator_id: int | None = None
     jti: str
     exp: int
     iat: int
@@ -58,6 +56,7 @@ class TokenPayload(BaseModel):
 # ==============================================================================
 # Login
 # ==============================================================================
+
 
 class LoginRequest(BaseModel):
     """
@@ -71,23 +70,23 @@ class LoginRequest(BaseModel):
 
     email: str = Field(..., max_length=255)
     password: str = Field(..., min_length=8, max_length=128)
-    device_info: Optional[str] = Field(
+    device_info: str | None = Field(
         None,
         max_length=500,
         description="User-agent or device identifier for session tracking",
     )
 
-    @field_validator('email')
+    @field_validator("email")
     @classmethod
     def validate_email(cls, v: str) -> str:
         """Validate email format, allowing .local TLD for superadmin."""
         # Basic email format check
-        if not re.match(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$', v):
+        if not re.match(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$", v):
             # Special case: allow .local TLD for superadmin
-            if not v.endswith('@system.local'):
+            if not v.endswith("@system.local"):
                 raise PydanticCustomError(
-                    'value_error',
-                    'Invalid email format',
+                    "value_error",
+                    "Invalid email format",
                 )
         return v.lower()
 
@@ -112,15 +111,16 @@ class LoginResponse(BaseModel):
     token_type: str = "bearer"
     expires_in: int
     user_id: int
-    owner_id: Optional[int] = None
-    company_id: Optional[int] = None
-    organization_id: Optional[int] = None
+    owner_id: int | None = None
+    company_id: int | None = None
+    organization_id: int | None = None
     role: str
 
 
 # ==============================================================================
 # Token Refresh
 # ==============================================================================
+
 
 class TokenRefreshRequest(BaseModel):
     """
@@ -151,6 +151,7 @@ class TokenRefreshResponse(BaseModel):
 # ==============================================================================
 # Token Verification (Service-to-Service)
 # ==============================================================================
+
 
 class TokenVerifyRequest(BaseModel):
     """
@@ -185,20 +186,21 @@ class TokenVerifyResponse(BaseModel):
     """
 
     valid: bool
-    user_id: Optional[int] = None
-    email: Optional[str] = None
-    role: Optional[str] = None
-    owner_id: Optional[int] = None
-    company_id: Optional[int] = None
-    organization_id: Optional[int] = None
-    acting_as: Optional[int] = None
-    impersonator_id: Optional[int] = None
+    user_id: int | None = None
+    email: str | None = None
+    role: str | None = None
+    owner_id: int | None = None
+    company_id: int | None = None
+    organization_id: int | None = None
+    acting_as: int | None = None
+    impersonator_id: int | None = None
     message: str = "Token is valid"
 
 
 # ==============================================================================
 # Logout / Revocation
 # ==============================================================================
+
 
 class LogoutRequest(BaseModel):
     """
@@ -210,7 +212,7 @@ class LogoutRequest(BaseModel):
     """
 
     refresh_token: str = Field(..., min_length=1)
-    access_token: Optional[str] = None
+    access_token: str | None = None
 
 
 class RevokeAllRequest(BaseModel):
@@ -227,6 +229,7 @@ class RevokeAllRequest(BaseModel):
 # ==============================================================================
 # Password Change (delegates to user-db-access-service)
 # ==============================================================================
+
 
 class PasswordChangeRequest(BaseModel):
     """
@@ -256,9 +259,11 @@ class PasswordResetRequest(BaseModel):
     user_id: int = Field(..., gt=0)
     new_password: str = Field(..., min_length=8, max_length=128)
 
+
 # ==============================================================================
 # Impersonation (Superadmin Only)
 # ==============================================================================
+
 
 class ImpersonateRequest(BaseModel):
     """
@@ -275,7 +280,7 @@ class ImpersonateRequest(BaseModel):
     """
 
     target_user_id: int = Field(..., gt=0, description="ID of the user to impersonate")
-    reason: Optional[str] = Field(
+    reason: str | None = Field(
         None,
         max_length=500,
         description="Reason for impersonation (logged for audit trail)",

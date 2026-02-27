@@ -10,12 +10,11 @@ Coverage:
 All tests use mocked HTTP calls — no real network or database.
 """
 
-import pytest
-import httpx
 from unittest.mock import AsyncMock
 
+import httpx
+import pytest
 from httpx import AsyncClient
-
 
 # ==============================================================================
 # Sample Data
@@ -48,6 +47,7 @@ SAMPLE_SETTING: dict = {
 # ==============================================================================
 # Audit Log Tests
 # ==============================================================================
+
 
 class TestAuditLogs:
     """Tests for GET /api/v1/admin/audit-logs."""
@@ -129,6 +129,7 @@ class TestAuditLogs:
 # Platform Settings Tests
 # ==============================================================================
 
+
 class TestPlatformSettings:
     """Tests for /api/v1/admin/settings endpoints."""
 
@@ -174,9 +175,7 @@ class TestPlatformSettings:
         - 200 status code
         - Correct setting data returned
         """
-        mock_http_client.get.return_value = httpx.Response(
-            200, json=SAMPLE_SETTING
-        )
+        mock_http_client.get.return_value = httpx.Response(200, json=SAMPLE_SETTING)
 
         resp = await client.get(
             "/api/v1/admin/settings/maintenance_mode",

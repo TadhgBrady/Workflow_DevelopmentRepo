@@ -25,7 +25,7 @@ app = FastAPI(
     description="Database access layer for customers and notes",
     version="1.0.0",
     docs_url="/docs",
-    redoc_url="/redoc"
+    redoc_url="/redoc",
 )
 
 # Configure CORS
@@ -42,25 +42,22 @@ app.add_middleware(
 # Exception Handlers
 # ==============================================================================
 
+
 @app.exception_handler(BaseServiceException)
 async def service_exception_handler(
-    request: Request, 
-    exc: BaseServiceException
+    request: Request, exc: BaseServiceException
 ) -> JSONResponse:
     """Handle custom service exceptions."""
     return JSONResponse(
         status_code=exc.status_code,
-        content={
-            "detail": exc.message,
-            "code": exc.code,
-            "details": exc.details
-        }
+        content={"detail": exc.message, "code": exc.code, "details": exc.details},
     )
 
 
 # ==============================================================================
 # Startup/Shutdown Events
 # ==============================================================================
+
 
 @app.on_event("startup")
 async def startup_event() -> None:
@@ -88,8 +85,4 @@ async def health() -> dict:
 @app.get("/")
 async def root() -> dict:
     """Root endpoint returning service info."""
-    return {
-        "service": "customer-service",
-        "version": "1.0.0",
-        "status": "running"
-    }
+    return {"service": "customer-service", "version": "1.0.0", "status": "running"}

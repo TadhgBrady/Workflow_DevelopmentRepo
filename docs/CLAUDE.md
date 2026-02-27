@@ -33,13 +33,23 @@ CI (GitLab) runs 7 test jobs (one per testable service) with Cobertura coverage 
 
 ## Linting & Formatting
 
-No Makefile — run per-service:
+Uses **Ruff** (replaces black + isort + flake8). Configuration in `pyproject.toml`.
 
 ```bash
-black .
-isort .
-mypy .
+# From project root (not per-service):
+ruff check services/             # Lint all service code
+ruff check --fix services/       # Auto-fix fixable violations
+ruff format services/            # Format all service code
+ruff format --check services/    # Check formatting without changing files
+
+# Type checking (informational):
+mypy services/ --ignore-missing-imports
+
+# Security scanning:
+bandit -r services/ -ll -ii --exclude "*/tests/*"
 ```
+
+Dev tools are in `requirements-dev.txt` at the project root (not in service requirements.txt).
 
 ## Architecture
 
