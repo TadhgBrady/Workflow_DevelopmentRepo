@@ -275,7 +275,16 @@ test:frontend:
 
 sonarcloud-analysis:
   stage: quality
-  needs: []  # Skip waiting for test stage
+  needs:
+    - test:auth-service
+    - test:admin-bl-service
+    - test:customer-db-access-service
+    - test:customer-bl-service
+    - test:job-db-access-service
+    - test:job-bl-service
+    - test:user-db-access-service
+    - test:user-bl-service
+    - test:frontend
   image:
     name: sonarsource/sonar-scanner-cli:11
     entrypoint: [""]
