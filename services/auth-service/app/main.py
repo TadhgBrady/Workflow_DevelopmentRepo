@@ -20,7 +20,7 @@ from common.database import async_init_db
 from common.exceptions import BaseServiceException
 from common.redis import close_redis
 
-from .api.routes import router
+from .api.routes import router, init_http_client, close_http_client
 
 # Create FastAPI application
 app = FastAPI(
@@ -80,12 +80,14 @@ async def startup_event() -> None:
     In production, use Alembic migrations instead.
     """
     await async_init_db()
+    await init_http_client()
     print("Auth Service started successfully")
 
 
 @app.on_event("shutdown")
 async def shutdown_event() -> None:
-    """Application shutdown handler — close Redis connections."""
+    """Application shutdown handler — close Redis and HTTP connections."""
+    await close_http_client()
     await close_redis()
     print("Auth Service shutting down")
 

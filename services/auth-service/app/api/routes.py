@@ -72,7 +72,41 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["auth"])
 
 # Async HTTP client for calling user-db-access-service
-_http_client = httpx.AsyncClient(timeout=10.0)
+# Initialized in startup event, closed in shutdown event
+_http_client: Optional[httpx.AsyncClient] = None
+
+
+def get_http_client() -> httpx.AsyncClient:
+    """Get the HTTP client instance, raising an error if not initialized."""
+    if _http_client is None:
+        raise RuntimeError("HTTP client not initialized. Call init_http_client() first.")
+    return _http_client
+
+
+async def init_http_client() -> None:
+    """Initialize the HTTP client with proper connection limits and timeout."""
+    global _http_client
+    if _http_client is None:
+        limits = httpx.Limits(
+            max_connections=100,
+            max_keepalive_connections=20,
+            keepalive_expiry=30.0,
+        )
+        _http_client = httpx.AsyncClient(
+            timeout=httpx.Timeout(10.0, connect=5.0),
+            limits=limits,
+            http2=False,  # HTTP/1.1 for compatibility
+        )
+        logger.info("HTTP client initialized")
+
+
+async def close_http_client() -> None:
+    """Close the HTTP client and free resources."""
+    global _http_client
+    if _http_client is not None:
+        await _http_client.aclose()
+        _http_client = None
+        logger.info("HTTP client closed")
 
 
 # ==============================================================================
@@ -116,9 +150,10 @@ async def login(
     """
     # ---- Call user-db-access-service to validate credentials ----
     user_svc_url: str = settings.user_service_url
+    http_client = get_http_client()
 
     try:
-        auth_resp = await _http_client.post(
+        auth_resp = await http_client.post(
             f"{user_svc_url}/api/v1/internal/authenticate",
             json={"email": body.email, "password": body.password},
         )
@@ -227,13 +262,14 @@ async def refresh_token(
     # Fetch the user's current email and role from user-db-access-service
     # so the new access token contains accurate claims.
     user_svc_url: str = settings.user_service_url
+    http_client = get_http_client()
     email: str = ""
     role: str = ""
     company_id: Optional[int] = None
     organization_id: Optional[int] = None
 
     try:
-        user_resp = await _http_client.get(
+        user_resp = await http_client.get(
             f"{user_svc_url}/api/v1/users/{db_token.user_id}",
         )
         if user_resp.status_code == 200:
@@ -393,8 +429,9 @@ async def revoke_all_sessions(
     # belongs to the same tenant (unless superadmin)
     if not is_superadmin and int(current_user.sub) != body.user_id:
         user_svc_url: str = settings.user_service_url
+        http_client = get_http_client()
         try:
-            user_resp = await _http_client.get(
+            user_resp = await http_client.get(
                 f"{user_svc_url}/api/v1/users/{body.user_id}",
             )
             if user_resp.status_code == 200:
@@ -474,10 +511,11 @@ async def change_password(
     """
     user_id = int(current_user.sub)
     user_svc_url: str = settings.user_service_url
+    http_client = get_http_client()
 
     # Verify current password by calling the internal authenticate endpoint
     try:
-        auth_resp = await _http_client.post(
+        auth_resp = await http_client.post(
             f"{user_svc_url}/api/v1/internal/authenticate",
             json={"email": current_user.email, "password": body.current_password},
             timeout=5.0,
@@ -504,7 +542,7 @@ async def change_password(
 
     # Update to new password
     try:
-        update_resp = await _http_client.put(
+        update_resp = await http_client.put(
             f"{user_svc_url}/api/v1/users/{user_id}/password",
             json={"new_password": body.new_password},
             timeout=5.0,
@@ -560,11 +598,12 @@ async def reset_password(
         HTTPException 503: If user service is unavailable.
     """
     user_svc_url: str = settings.user_service_url
+    http_client = get_http_client()
     is_superadmin = current_user.role == "superadmin"
 
     # Fetch target user to verify permissions
     try:
-        user_resp = await _http_client.get(
+        user_resp = await http_client.get(
             f"{user_svc_url}/api/v1/users/{body.user_id}",
             timeout=5.0,
         )
@@ -600,7 +639,7 @@ async def reset_password(
 
     # Update password
     try:
-        update_resp = await _http_client.put(
+        update_resp = await http_client.put(
             f"{user_svc_url}/api/v1/users/{body.user_id}/password",
             json={"new_password": body.new_password},
             timeout=5.0,
@@ -664,8 +703,9 @@ async def impersonate_user(
 
     # ---- Fetch the target user from user-db-access-service ----
     user_svc_url: str = settings.user_service_url
+    http_client = get_http_client()
     try:
-        resp = await _http_client.get(
+        resp = await http_client.get(
             f"{user_svc_url}/api/v1/users/{body.target_user_id}",
         )
     except httpx.RequestError:
