@@ -30,7 +30,8 @@ variables:
   DOCKER_TLS_CERTDIR: "/certs"
   PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
   # Container registry — works with GitLab CR or Docker Hub
-  # Override CI_REGISTRY_IMAGE in project settings if using Docker Hub
+  # For Docker Hub: Set CI_REGISTRY_IMAGE = username/repository (e.g., bencev04/4th-year-proj-tadgh-bence)
+  # Images will be tagged as: repository:service-version (e.g., bencev04/4th-year-proj-tadgh-bence:nginx-abc123)
   IMAGE_TAG: "$CI_REGISTRY_IMAGE"
   IMAGE_VERSION: "$CI_COMMIT_SHORT_SHA"
 
@@ -408,8 +409,8 @@ build-scan-push:
         echo "========================================="
         docker build \
           -f services/$SERVICE/Dockerfile \
-          -t "$IMAGE_TAG/$SERVICE:$IMAGE_VERSION" \
-          -t "$IMAGE_TAG/$SERVICE:latest" \
+          -t "$IMAGE_TAG:$SERVICE-$IMAGE_VERSION" \
+          -t "$IMAGE_TAG:$SERVICE-latest" \
           services/
       done
 
@@ -429,7 +430,7 @@ build-scan-push:
           --exit-code 1 \
           --ignore-unfixed \
           --format table \
-          "$IMAGE_TAG/$SERVICE:$IMAGE_VERSION"; then
+          "$IMAGE_TAG:$SERVICE-$IMAGE_VERSION"; then
           PASSED_SERVICES="$PASSED_SERVICES $SERVICE"
         else
           SCAN_FAILED=1
@@ -443,7 +444,7 @@ build-scan-push:
           --ignore-unfixed \
           --format json \
           --output "trivy-image-${SERVICE}.json" \
-          "$IMAGE_TAG/$SERVICE:$IMAGE_VERSION"
+          "$IMAGE_TAG:$SERVICE-$IMAGE_VERSION"
       done
 
       # Print summary at the bottom
@@ -531,7 +532,7 @@ build-scan-push:
         echo "  • For Docker Hub, manually set:"
         echo "    - CI_REGISTRY_USER = your Docker Hub username"
         echo "    - CI_REGISTRY_PASSWORD = your Docker Hub access token"
-        echo "    - CI_REGISTRY_IMAGE = docker.io/username/project"
+        echo "    - CI_REGISTRY_IMAGE = username/repository (e.g., bencev04/4th-year-proj-tadgh-bence)"
         echo "  • Check that Deploy Tokens or Personal Access Tokens have write access"
         exit 1
       fi
@@ -544,17 +545,17 @@ build-scan-push:
         echo "Pushing: $SERVICE"
         echo "========================================="
         
-        if docker push "$IMAGE_TAG/$SERVICE:$IMAGE_VERSION"; then
-          echo "✅ Pushed $SERVICE:$IMAGE_VERSION"
+        if docker push "$IMAGE_TAG:$SERVICE-$IMAGE_VERSION"; then
+          echo "✅ Pushed $SERVICE-$IMAGE_VERSION"
         else
-          echo "❌ Failed to push $SERVICE:$IMAGE_VERSION"
+          echo "❌ Failed to push $SERVICE-$IMAGE_VERSION"
           exit 1
         fi
         
-        if docker push "$IMAGE_TAG/$SERVICE:latest"; then
-          echo "✅ Pushed $SERVICE:latest"
+        if docker push "$IMAGE_TAG:$SERVICE-latest"; then
+          echo "✅ Pushed $SERVICE-latest"
         else
-          echo "❌ Failed to push $SERVICE:latest"
+          echo "❌ Failed to push $SERVICE-latest"
           exit 1
         fi
         
