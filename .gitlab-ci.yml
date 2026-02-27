@@ -390,6 +390,8 @@ build-scan-push:
       alias: docker
   variables:
     DOCKER_TLS_CERTDIR: "/certs"
+    DOCKER_BUILDKIT: "1"
+    BUILDKIT_PROGRESS: "plain"
   before_script: []  # Override default — Docker job, not Python
   script:
     # Install Trivy for local image scanning
@@ -402,17 +404,57 @@ build-scan-push:
         job-db-access-service user-bl-service job-bl-service customer-bl-service \
         admin-bl-service frontend"
 
-      # ── Phase 1: BUILD all images locally ──
+      # ── Phase 0: PULL cached images for faster builds ──
+      echo "========================================="
+      echo "Pulling cached images from registry..."
+      echo "========================================="
       for SERVICE in $SERVICES; do
-        echo "========================================="
-        echo "Building: $SERVICE"
-        echo "========================================="
-        docker build \
-          -f services/$SERVICE/Dockerfile \
-          -t "$IMAGE_TAG:$SERVICE-$IMAGE_VERSION" \
-          -t "$IMAGE_TAG:$SERVICE-latest" \
-          services/
+        # Pull latest version as cache (ignore failures on first run)
+        if docker pull "$IMAGE_TAG:$SERVICE-latest" 2>/dev/null; then
+          echo "✓ Cached image pulled: $SERVICE"
+        else
+          echo "⚠️  No cached image for $SERVICE (first build or new service)"
+        fi
       done
+      echo ""
+
+      # ── Phase 1: BUILD all images in parallel with BuildKit ──
+      echo "========================================="
+      echo "Building all images (parallel)..."
+      echo "========================================="
+      
+      # Launch all builds in parallel using background jobs
+      PIDS=""
+      for SERVICE in $SERVICES; do
+        (
+          echo "Building: $SERVICE"
+          docker build \
+            --cache-from "$IMAGE_TAG:$SERVICE-latest" \
+            --build-arg BUILDKIT_INLINE_CACHE=1 \
+            -f services/$SERVICE/Dockerfile \
+            -t "$IMAGE_TAG:$SERVICE-$IMAGE_VERSION" \
+            -t "$IMAGE_TAG:$SERVICE-latest" \
+            services/ 2>&1 | sed "s/^/[$SERVICE] /"
+        ) &
+        PIDS="$PIDS $!"
+      done
+      
+      # Wait for all builds to complete
+      BUILD_FAILED=0
+      for PID in $PIDS; do
+        if ! wait $PID; then
+          BUILD_FAILED=1
+        fi
+      done
+      
+      if [ $BUILD_FAILED -eq 1 ]; then
+        echo "❌ One or more builds failed"
+        exit 1
+      fi
+      
+      echo ""
+      echo "✅ All images built successfully"
+      echo ""
 
       # ── Phase 2: SCAN all images with Trivy ──
       SCAN_FAILED=0
@@ -574,13 +616,13 @@ build-scan-push:
     - if: $CI_COMMIT_BRANCH == "main"
 
 # =============================================================================
-# STAGE 5: AIKIDO RELEASE GATE — security + code quality + monitoring (main only)
+# STAGE 5: AIKIDO RELEASE GATE — security + code quality (main only)
 # =============================================================================
 # Single Aikido scan covering security AND code quality before deployment.
 # Aikido runs once here (not duplicated in the quality stage) to conserve
 # API quota while still providing full coverage.
 #
-# What Aikido checks:
+# What Aikido checks (FREE TIER):
 #   - SAST (code vulnerabilities)
 #   - SCA (dependency CVEs)
 #   - Secrets detection
@@ -588,16 +630,13 @@ build-scan-push:
 #   - Code quality (25+ checks)
 #   - License compliance
 #
-# The scan-release command also:
-#   - Scans built container images (if Aikido has registry access)
-#   - Registers this commit SHA as a "release" in Aikido's platform for
-#     CONTINUOUS MONITORING — if a new CVE is published next week that
-#     affects this deployed version, Aikido alerts via dashboard/email
+# NOTE: Using 'scan' instead of 'scan-release' for free tier compatibility.
+# 'scan-release' requires paid plan and registers releases for continuous monitoring.
 #
 # Decision: Defence in depth — SonarCloud (quality stage) covers deep code
 # quality (bugs, smells, coverage, duplication). Aikido covers security +
-# code quality + release registration. Trivy (build stage) covers OS-level
-# image CVEs. Three tools, three different databases, comprehensive coverage.
+# code quality. Trivy (build stage) covers OS-level image CVEs. Three tools,
+# three different databases, comprehensive coverage.
 
 aikido-release-gate:
   stage: release
@@ -609,14 +648,14 @@ aikido-release-gate:
   script:
     - npm install --global @aikidosec/ci-api-client
     - |
-      aikido-api-client scan-release \
-        "$CI_PROJECT_ID" \
-        "$CI_COMMIT_SHA" \
+      # Use 'scan' instead of 'scan-release' for free tier
+      aikido-api-client scan \
         --apikey "$AIKIDO_CLIENT_API_KEY" \
-        --fail-on-sast-scan \
-        --fail-on-iac-scan \
-        --fail-on-secrets-scan
-  allow_failure: false
+        --fail-on-sast \
+        --fail-on-dependencies \
+        --fail-on-secrets \
+        --fail-on-iac
+  allow_failure: false  # Block deployment on security issues
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
 
