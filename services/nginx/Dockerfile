@@ -5,7 +5,7 @@
 # Copies in our custom configuration at build time.
 # ==============================================================================
 
-FROM nginx:1.25-alpine
+FROM nginx:1.27-alpine
 
 # Remove default NGINX config
 RUN rm /etc/nginx/conf.d/default.conf \
