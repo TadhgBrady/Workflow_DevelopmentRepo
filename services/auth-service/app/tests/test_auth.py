@@ -1165,3 +1165,113 @@ class TestPasswordResetEndpoint:
             },
         )
         assert response.status_code == 422
+
+
+# ==============================================================================
+# HTTP Client Lifecycle Tests
+# ==============================================================================
+
+
+class TestHTTPClientLifecycle:
+    """Test HTTP client initialization, retrieval, and cleanup."""
+
+    @pytest.mark.asyncio
+    async def test_init_http_client_creates_client(self) -> None:
+        """Test that init_http_client creates a client instance."""
+        from app.api import routes
+
+        # Ensure client is None initially (or close existing)
+        if routes._http_client is not None:
+            await routes.close_http_client()
+
+        await routes.init_http_client()
+        assert routes._http_client is not None
+        assert hasattr(routes._http_client, "get")
+        assert hasattr(routes._http_client, "post")
+
+        # Cleanup
+        await routes.close_http_client()
+
+    @pytest.mark.asyncio
+    async def test_init_http_client_is_idempotent(self) -> None:
+        """Test that calling init_http_client multiple times doesn't error."""
+        from app.api import routes
+
+        # Ensure clean state
+        if routes._http_client is not None:
+            await routes.close_http_client()
+
+        await routes.init_http_client()
+        first_client = routes._http_client
+
+        # Second call should not create a new client
+        await routes.init_http_client()
+        assert routes._http_client is first_client
+
+        # Cleanup
+        await routes.close_http_client()
+
+    @pytest.mark.asyncio
+    async def test_get_http_client_returns_client_when_initialized(self) -> None:
+        """Test that get_http_client returns the client after initialization."""
+        from app.api import routes
+
+        await routes.init_http_client()
+        client = routes.get_http_client()
+        assert client is not None
+        assert client is routes._http_client
+
+        # Cleanup
+        await routes.close_http_client()
+
+    def test_get_http_client_raises_when_not_initialized(self) -> None:
+        """Test that get_http_client raises RuntimeError when client not initialized."""
+        from app.api import routes
+
+        # Ensure client is None
+        routes._http_client = None
+
+        with pytest.raises(RuntimeError, match="HTTP client not initialized"):
+            routes.get_http_client()
+
+    @pytest.mark.asyncio
+    async def test_close_http_client_closes_and_clears(self) -> None:
+        """Test that close_http_client properly closes and clears the client."""
+        from app.api import routes
+
+        await routes.init_http_client()
+        assert routes._http_client is not None
+
+        await routes.close_http_client()
+        assert routes._http_client is None
+
+    @pytest.mark.asyncio
+    async def test_close_http_client_is_idempotent(self) -> None:
+        """Test that calling close_http_client multiple times is safe."""
+        from app.api import routes
+
+        await routes.init_http_client()
+        await routes.close_http_client()
+        assert routes._http_client is None
+
+        # Second close should not error
+        await routes.close_http_client()
+        assert routes._http_client is None
+
+    @pytest.mark.asyncio
+    async def test_http_client_has_proper_configuration(self) -> None:
+        """Test that the HTTP client is initialized and functional."""
+        from app.api import routes
+
+        await routes.init_http_client()
+        client = routes._http_client
+
+        assert client is not None
+        # Verify the client has the expected HTTP methods
+        assert callable(getattr(client, "get", None))
+        assert callable(getattr(client, "post", None))
+        assert callable(getattr(client, "put", None))
+        assert callable(getattr(client, "delete", None))
+
+        # Cleanup
+        await routes.close_http_client()
