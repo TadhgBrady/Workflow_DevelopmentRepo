@@ -656,14 +656,29 @@ integration-tests:
     DOCKER_TLS_VERIFY: "1"
     DOCKER_BUILDKIT: "1"
     COMPOSE_DOCKER_CLI_BUILD: "1"
-    COMPOSE_PARALLEL_LIMIT: "4"
+    COMPOSE_PARALLEL_LIMIT: "10"  # Build all services in parallel
+    BUILDKIT_PROGRESS: "plain"
   before_script: []
   script:
     # Install docker compose plugin
     - apk add --no-cache docker-compose || true
 
+    # OPTIMIZATION: Pull previously built images to use as build cache
+    # This dramatically speeds up rebuilds (only changed layers rebuild)
+    - |
+      echo "Pulling cached images from registry..."
+      SERVICES="nginx auth-service user-db-access-service customer-db-access-service \
+        job-db-access-service user-bl-service job-bl-service customer-bl-service \
+        admin-bl-service frontend"
+      
+      for SERVICE in $SERVICES; do
+        # Pull latest version as cache (ignore failures on first run)
+        docker pull "$IMAGE_TAG:$SERVICE-latest" 2>/dev/null || echo "  ⚠️  No cached image for $SERVICE (first build)"
+      done
+
     # Build and start the full stack from Dockerfiles.
     # BuildKit parallelises layer builds for faster image creation.
+    # Pulled images serve as cache source — only changed layers rebuild!
     # The integration-runner's depends_on (condition: service_healthy) ensures
     # all services are healthy before tests start.
     - >

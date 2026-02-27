@@ -9,10 +9,11 @@
 #   - Sets restart: "no" (fail fast rather than retry)
 #   - Pins deterministic environment variables (no .env file in CI)
 #   - Adds an integration-runner container that runs tests inside the network
+#   - Enables BuildKit cache_from for faster rebuilds using registry images
 
 services:
   # ---------------------------------------------------------------------------
-  # Override: NGINX — remove host port, use expose only
+  # Override: NGINX — remove host port, use expose only, enable cache
   # ---------------------------------------------------------------------------
   nginx-gateway:
     restart: "no"
@@ -21,6 +22,8 @@ services:
       dockerfile: nginx/Dockerfile
       args:
         NGINX_CONF: nginx/nginx-ci.conf
+      cache_from:
+        - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:nginx-latest
     healthcheck:
       interval: 2s
       start_period: 3s
@@ -52,6 +55,9 @@ services:
   # ---------------------------------------------------------------------------
   user-db-access-service:
     restart: "no"
+    build:
+      cache_from:
+        - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:user-db-access-service-latest
     environment:
       DATABASE_URL: postgresql+asyncpg://crm_user:crm_password@db:5432/crm_calendar
       SECRET_KEY: ci-test-secret-key-not-for-production
@@ -62,6 +68,9 @@ services:
 
   customer-db-access-service:
     restart: "no"
+    build:
+      cache_from:
+        - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:customer-db-access-service-latest
     environment:
       DATABASE_URL: postgresql+asyncpg://crm_user:crm_password@db:5432/crm_calendar
       SECRET_KEY: ci-test-secret-key-not-for-production
@@ -72,6 +81,9 @@ services:
 
   job-db-access-service:
     restart: "no"
+    build:
+      cache_from:
+        - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:job-db-access-service-latest
     environment:
       DATABASE_URL: postgresql+asyncpg://crm_user:crm_password@db:5432/crm_calendar
       SECRET_KEY: ci-test-secret-key-not-for-production
@@ -82,6 +94,9 @@ services:
 
   auth-service:
     restart: "no"
+    build:
+      cache_from:
+        - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:auth-service-latest
     environment:
       DATABASE_URL: postgresql+asyncpg://crm_user:crm_password@db:5432/crm_calendar
       SECRET_KEY: ci-test-secret-key-not-for-production
@@ -94,6 +109,9 @@ services:
 
   user-bl-service:
     restart: "no"
+    build:
+      cache_from:
+        - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:user-bl-service-latest
     environment:
       USER_SERVICE_URL: http://user-db-access-service:8001
       AUTH_SERVICE_URL: http://auth-service:8005
@@ -106,6 +124,9 @@ services:
 
   job-bl-service:
     restart: "no"
+    build:
+      cache_from:
+        - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:job-bl-service-latest
     environment:
       JOB_SERVICE_URL: http://job-db-access-service:8003
       CUSTOMER_SERVICE_URL: http://customer-db-access-service:8002
@@ -120,6 +141,9 @@ services:
 
   customer-bl-service:
     restart: "no"
+    build:
+      cache_from:
+        - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:customer-bl-service-latest
     environment:
       CUSTOMER_SERVICE_URL: http://customer-db-access-service:8002
       JOB_SERVICE_URL: http://job-db-access-service:8003
@@ -133,6 +157,9 @@ services:
 
   admin-bl-service:
     restart: "no"
+    build:
+      cache_from:
+        - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:admin-bl-service-latest
     environment:
       USER_SERVICE_URL: http://user-db-access-service:8001
       AUTH_SERVICE_URL: http://auth-service:8005
@@ -145,6 +172,9 @@ services:
 
   frontend:
     restart: "no"
+    build:
+      cache_from:
+        - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:frontend-latest
     environment:
       USER_SERVICE_URL: http://user-bl-service:8004
       CUSTOMER_SERVICE_URL: http://customer-bl-service:8007
