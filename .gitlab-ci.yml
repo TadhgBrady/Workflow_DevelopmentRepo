@@ -323,7 +323,38 @@ trivy-code-scan:
   before_script: []  # Override default — Trivy doesn't need pip
   script:
     # Scan for CRITICAL vulns (exit 1 if found)
-    - trivy fs --config ci/.trivy.yaml --severity CRITICAL --exit-code 1 --format table ./services/
+    - |
+      echo "========================================="
+      echo "Scanning filesystem for CRITICAL vulnerabilities"
+      echo "========================================="
+      
+      if trivy fs \
+        --config ci/.trivy.yaml \
+        --severity CRITICAL \
+        --exit-code 1 \
+        --format table \
+        ./services/; then
+        
+        echo ""
+        echo "========================================="
+        echo "TRIVY CODE SCAN SUMMARY"
+        echo "========================================="
+        echo "✅ No CRITICAL vulnerabilities found in dependencies or source code"
+      else
+        echo ""
+        echo "========================================="
+        echo "TRIVY CODE SCAN SUMMARY"
+        echo "========================================="
+        echo "❌ CRITICAL vulnerabilities found in dependencies or source code"
+        echo ""
+        echo "ACTION REQUIRED:"
+        echo "  1. Review the scan output above for vulnerable packages"
+        echo "  2. Update requirements.txt files to use patched versions"
+        echo "  3. Download trivy-code-report.json artifact for full details"
+        echo ""
+        exit 1
+      fi
+    
     # Also produce a full report (HIGH + CRITICAL) as an artifact for review
     - trivy fs --config ci/.trivy.yaml --severity HIGH,CRITICAL --exit-code 0 --format json --output trivy-code-report.json ./services/
   artifacts:
@@ -384,18 +415,26 @@ build-scan-push:
 
       # ── Phase 2: SCAN all images with Trivy ──
       SCAN_FAILED=0
+      FAILED_SERVICES=""
+      PASSED_SERVICES=""
+      
       for SERVICE in $SERVICES; do
         echo "========================================="
         echo "Scanning image: $SERVICE"
         echo "========================================="
 
         # CRITICAL = fail pipeline (no push); HIGH = report only
-        trivy image \
+        if trivy image \
           --severity CRITICAL \
           --exit-code 1 \
           --ignore-unfixed \
           --format table \
-          "$IMAGE_TAG/$SERVICE:$IMAGE_VERSION" || SCAN_FAILED=1
+          "$IMAGE_TAG/$SERVICE:$IMAGE_VERSION"; then
+          PASSED_SERVICES="$PASSED_SERVICES $SERVICE"
+        else
+          SCAN_FAILED=1
+          FAILED_SERVICES="$FAILED_SERVICES $SERVICE"
+        fi
 
         # Full report (HIGH + CRITICAL) as artifact for review
         trivy image \
@@ -407,8 +446,60 @@ build-scan-push:
           "$IMAGE_TAG/$SERVICE:$IMAGE_VERSION"
       done
 
-      if [ "$SCAN_FAILED" -eq 1 ]; then
-        echo "CRITICAL vulnerabilities found — images will NOT be pushed!"
+      # Print summary at the bottom
+      echo ""
+      echo "========================================="
+      echo "TRIVY SCAN SUMMARY"
+      echo "========================================="
+      
+      if [ "$SCAN_FAILED" -eq 0 ]; then
+        echo "✅ All images passed security scan (no CRITICAL vulnerabilities)"
+        echo ""
+        echo "Clean images (10):"
+        for SERVICE in $SERVICES; do
+          echo "  ✓ $SERVICE"
+        done
+      else
+        echo "❌ CRITICAL vulnerabilities found in one or more images"
+        echo ""
+        
+        if [ -n "$PASSED_SERVICES" ]; then
+          PASS_COUNT=$(echo $PASSED_SERVICES | wc -w)
+          echo "✅ Clean images ($PASS_COUNT):"
+          for SERVICE in $PASSED_SERVICES; do
+            echo "  ✓ $SERVICE"
+          done
+          echo ""
+        fi
+        
+        FAIL_COUNT=$(echo $FAILED_SERVICES | wc -w)
+        echo "❌ Images with CRITICAL vulnerabilities ($FAIL_COUNT):"
+        for SERVICE in $FAILED_SERVICES; do
+          echo "  ✗ $SERVICE"
+          
+          # Extract vulnerability count from JSON report
+          VULN_COUNT=$(cat "trivy-image-${SERVICE}.json" | \
+            grep -o '"Severity":"CRITICAL"' | wc -l)
+          
+          if [ "$VULN_COUNT" -gt 0 ]; then
+            echo "    └─ $VULN_COUNT CRITICAL vulnerabilities found"
+            
+            # Show top 3 CVEs
+            cat "trivy-image-${SERVICE}.json" | \
+              grep -A 5 '"Severity":"CRITICAL"' | \
+              grep '"VulnerabilityID"' | \
+              head -3 | \
+              sed 's/.*"VulnerabilityID":"\([^"]*\)".*/       • \1/'
+          fi
+        done
+        
+        echo ""
+        echo "ACTION REQUIRED:"
+        echo "  1. Review the scan output above for details"
+        echo "  2. Update Dockerfiles to fix vulnerable packages"
+        echo "  3. Download trivy-image-*.json artifacts for full reports"
+        echo ""
+        echo "Images will NOT be pushed to the registry until vulnerabilities are resolved."
         exit 1
       fi
 
