@@ -32,10 +32,18 @@ from fastapi.templating import Jinja2Templates
 # -- Shared package path ------------------------------------------------------
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
 
-from .routes import auth, calendar, api_proxy, customers, employees, admin, profile  # noqa: E402
-
+from .routes import (  # noqa: E402
+    admin,
+    api_proxy,
+    auth,
+    calendar,
+    customers,
+    employees,
+    profile,
+)
 
 # -- Lifespan (replaces deprecated on_event) ----------------------------------
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
@@ -79,6 +87,7 @@ templates = Jinja2Templates(directory=_templates_path)
 
 
 # -- Root routes ---------------------------------------------------------------
+
 
 @app.get("/")
 async def index() -> RedirectResponse:

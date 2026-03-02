@@ -13,14 +13,14 @@ and the internal DB-access service payloads.
 """
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any
 
-from pydantic import BaseModel, Field, ConfigDict
-
+from pydantic import BaseModel, ConfigDict, Field
 
 # ==============================================================================
 # Organization Schemas
 # ==============================================================================
+
 
 class OrganizationCreateRequest(BaseModel):
     """
@@ -42,7 +42,7 @@ class OrganizationCreateRequest(BaseModel):
         max_length=100,
         pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$",
     )
-    billing_email: Optional[str] = Field(None, max_length=255)
+    billing_email: str | None = Field(None, max_length=255)
     billing_plan: str = Field(
         "free", pattern=r"^(free|starter|professional|enterprise)$"
     )
@@ -59,21 +59,21 @@ class OrganizationUpdateRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: Optional[str] = Field(None, min_length=1, max_length=255)
-    slug: Optional[str] = Field(
+    name: str | None = Field(None, min_length=1, max_length=255)
+    slug: str | None = Field(
         None,
         min_length=1,
         max_length=100,
         pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$",
     )
-    billing_email: Optional[str] = Field(None, max_length=255)
-    billing_plan: Optional[str] = Field(
+    billing_email: str | None = Field(None, max_length=255)
+    billing_plan: str | None = Field(
         None, pattern=r"^(free|starter|professional|enterprise)$"
     )
-    max_users: Optional[int] = Field(None, ge=1)
-    max_customers: Optional[int] = Field(None, ge=1)
-    is_active: Optional[bool] = None
-    suspended_reason: Optional[str] = Field(None, max_length=500)
+    max_users: int | None = Field(None, ge=1)
+    max_customers: int | None = Field(None, ge=1)
+    is_active: bool | None = None
+    suspended_reason: str | None = Field(None, max_length=500)
 
 
 class OrganizationResponse(BaseModel):
@@ -84,13 +84,13 @@ class OrganizationResponse(BaseModel):
     id: int
     name: str
     slug: str
-    billing_email: Optional[str] = None
+    billing_email: str | None = None
     billing_plan: str
     max_users: int
     max_customers: int
     is_active: bool
-    suspended_at: Optional[datetime] = None
-    suspended_reason: Optional[str] = None
+    suspended_at: datetime | None = None
+    suspended_reason: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -98,7 +98,7 @@ class OrganizationResponse(BaseModel):
 class OrganizationListResponse(BaseModel):
     """Paginated list of organizations."""
 
-    items: List[OrganizationResponse]
+    items: list[OrganizationResponse]
     total: int
     page: int
     per_page: int
@@ -108,6 +108,7 @@ class OrganizationListResponse(BaseModel):
 # ==============================================================================
 # Audit Log Schemas
 # ==============================================================================
+
 
 class AuditLogResponse(BaseModel):
     """
@@ -123,21 +124,21 @@ class AuditLogResponse(BaseModel):
     id: int
     timestamp: datetime
     actor_id: int
-    actor_email: Optional[str] = None
-    actor_role: Optional[str] = None
-    impersonator_id: Optional[int] = None
-    organization_id: Optional[int] = None
+    actor_email: str | None = None
+    actor_role: str | None = None
+    impersonator_id: int | None = None
+    organization_id: int | None = None
     action: str
-    resource_type: Optional[str] = None
-    resource_id: Optional[str] = None
-    details: Optional[Dict[str, Any]] = None
-    ip_address: Optional[str] = None
+    resource_type: str | None = None
+    resource_id: str | None = None
+    details: dict[str, Any] | None = None
+    ip_address: str | None = None
 
 
 class AuditLogListResponse(BaseModel):
     """Paginated list of audit log entries."""
 
-    items: List[AuditLogResponse]
+    items: list[AuditLogResponse]
     total: int
     page: int
     per_page: int
@@ -148,33 +149,35 @@ class AuditLogListResponse(BaseModel):
 # Platform Settings Schemas
 # ==============================================================================
 
+
 class PlatformSettingResponse(BaseModel):
     """API response for a single platform setting."""
 
     key: str
     value: Any
-    description: Optional[str] = None
-    updated_by: Optional[int] = None
-    updated_at: Optional[datetime] = None
+    description: str | None = None
+    updated_by: int | None = None
+    updated_at: datetime | None = None
 
 
 class PlatformSettingUpdateRequest(BaseModel):
     """Request to update a platform setting value."""
 
     value: Any = Field(..., description="New value for the setting (JSON-compatible)")
-    description: Optional[str] = Field(None, max_length=500)
+    description: str | None = Field(None, max_length=500)
 
 
 class PlatformSettingsListResponse(BaseModel):
     """List of all platform settings."""
 
-    items: List[PlatformSettingResponse]
+    items: list[PlatformSettingResponse]
     total: int
 
 
 # ==============================================================================
 # Admin User Lookup Schemas
 # ==============================================================================
+
 
 class AdminUserResponse(BaseModel):
     """
@@ -189,9 +192,9 @@ class AdminUserResponse(BaseModel):
     first_name: str
     last_name: str
     role: str
-    owner_id: Optional[int] = None
-    company_id: Optional[int] = None
-    organization_id: Optional[int] = None
+    owner_id: int | None = None
+    company_id: int | None = None
+    organization_id: int | None = None
     is_active: bool
     created_at: datetime
     updated_at: datetime
@@ -200,7 +203,7 @@ class AdminUserResponse(BaseModel):
 class AdminUserListResponse(BaseModel):
     """Paginated cross-tenant user list for superadmins."""
 
-    items: List[AdminUserResponse]
+    items: list[AdminUserResponse]
     total: int
     page: int
     per_page: int
@@ -210,6 +213,7 @@ class AdminUserListResponse(BaseModel):
 # ==============================================================================
 # Suspend / Unsuspend
 # ==============================================================================
+
 
 class SuspendRequest(BaseModel):
     """Request to suspend an organization."""
@@ -221,4 +225,4 @@ class MessageResponse(BaseModel):
     """Generic success message response."""
 
     message: str
-    detail: Optional[str] = None
+    detail: str | None = None

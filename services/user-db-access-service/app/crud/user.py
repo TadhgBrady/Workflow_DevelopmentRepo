@@ -5,18 +5,31 @@ Provides **async** database access functions for users and employees.
 All database operations should go through these functions.
 """
 
-from typing import Optional, List, Tuple
-
+from passlib.context import CryptContext
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from passlib.context import CryptContext
 
-from ..models.user import User, Employee, Company, UserRole, Organization, AuditLog, PlatformSetting
+from ..models.user import (
+    AuditLog,
+    Company,
+    Employee,
+    Organization,
+    PlatformSetting,
+    User,
+    UserRole,
+)
 from ..schemas.user import (
-    UserCreate, UserUpdate, EmployeeCreate, EmployeeUpdate, 
-    CompanyCreate, CompanyUpdate, OrganizationCreate, OrganizationUpdate,
-    AuditLogCreate, PlatformSettingCreate, PlatformSettingUpdate,
+    AuditLogCreate,
+    CompanyCreate,
+    CompanyUpdate,
+    EmployeeCreate,
+    EmployeeUpdate,
+    OrganizationCreate,
+    OrganizationUpdate,
+    PlatformSettingUpdate,
+    UserCreate,
+    UserUpdate,
 )
 
 # Password hashing context
@@ -54,7 +67,8 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 # User CRUD Operations
 # ==============================================================================
 
-async def get_user(db: AsyncSession, user_id: int) -> Optional[User]:
+
+async def get_user(db: AsyncSession, user_id: int) -> User | None:
     """
     Retrieve a user by ID.
 
@@ -69,7 +83,7 @@ async def get_user(db: AsyncSession, user_id: int) -> Optional[User]:
     return result.scalar_one_or_none()
 
 
-async def get_user_by_email(db: AsyncSession, email: str) -> Optional[User]:
+async def get_user_by_email(db: AsyncSession, email: str) -> User | None:
     """
     Retrieve a user by email address.
 
@@ -88,10 +102,10 @@ async def get_users(
     db: AsyncSession,
     skip: int = 0,
     limit: int = 100,
-    owner_id: Optional[int] = None,
-    is_active: Optional[bool] = None,
-    role: Optional[UserRole] = None,
-) -> Tuple[List[User], int]:
+    owner_id: int | None = None,
+    is_active: bool | None = None,
+    role: UserRole | None = None,
+) -> tuple[list[User], int]:
     """
     Retrieve users with optional filtering and pagination.
 
@@ -163,7 +177,7 @@ async def update_user(
     db: AsyncSession,
     user_id: int,
     user_data: UserUpdate,
-) -> Optional[User]:
+) -> User | None:
     """
     Update an existing user.
 
@@ -214,7 +228,7 @@ async def authenticate_user(
     db: AsyncSession,
     email: str,
     password: str,
-) -> Optional[User]:
+) -> User | None:
     """
     Authenticate a user with email and password.
 
@@ -240,7 +254,8 @@ async def authenticate_user(
 # Employee CRUD Operations
 # ==============================================================================
 
-async def get_employee(db: AsyncSession, employee_id: int) -> Optional[Employee]:
+
+async def get_employee(db: AsyncSession, employee_id: int) -> Employee | None:
     """
     Retrieve an employee by ID with user data eagerly loaded.
 
@@ -259,7 +274,7 @@ async def get_employee(db: AsyncSession, employee_id: int) -> Optional[Employee]
     return result.scalar_one_or_none()
 
 
-async def get_employee_by_user_id(db: AsyncSession, user_id: int) -> Optional[Employee]:
+async def get_employee_by_user_id(db: AsyncSession, user_id: int) -> Employee | None:
     """
     Retrieve employee details by user ID.
 
@@ -279,7 +294,7 @@ async def get_employees_by_owner(
     owner_id: int,
     skip: int = 0,
     limit: int = 100,
-) -> Tuple[List[Employee], int]:
+) -> tuple[list[Employee], int]:
     """
     Retrieve all employees under a specific owner with user data.
 
@@ -344,7 +359,7 @@ async def update_employee(
     db: AsyncSession,
     employee_id: int,
     employee_data: EmployeeUpdate,
-) -> Optional[Employee]:
+) -> Employee | None:
     """
     Update employee details.
 
@@ -374,7 +389,8 @@ async def update_employee(
 # Company CRUD Operations
 # ==============================================================================
 
-async def get_company(db: AsyncSession, company_id: int) -> Optional[Company]:
+
+async def get_company(db: AsyncSession, company_id: int) -> Company | None:
     """
     Retrieve a company by ID.
 
@@ -420,7 +436,7 @@ async def update_company(
     db: AsyncSession,
     company_id: int,
     company_data: CompanyUpdate,
-) -> Optional[Company]:
+) -> Company | None:
     """
     Update an existing company.
 
@@ -450,12 +466,13 @@ async def update_company(
 # Organization CRUD Operations
 # ==============================================================================
 
+
 async def get_organizations(
     db: AsyncSession,
     skip: int = 0,
     limit: int = 50,
-    is_active: Optional[bool] = None,
-) -> Tuple[List[Organization], int]:
+    is_active: bool | None = None,
+) -> tuple[list[Organization], int]:
     """
     Fetch all organizations with pagination and optional filtering.
 
@@ -469,26 +486,26 @@ async def get_organizations(
         Tuple of (organizations list, total count)
     """
     stmt = select(Organization)
-    
+
     if is_active is not None:
         stmt = stmt.filter(Organization.is_active == is_active)
-    
+
     # Get total count
     count_stmt = select(func.count()).select_from(Organization)
     if is_active is not None:
         count_stmt = count_stmt.filter(Organization.is_active == is_active)
     total_result = await db.execute(count_stmt)
     total = total_result.scalar()
-    
+
     # Get paginated results
     stmt = stmt.offset(skip).limit(limit).order_by(Organization.created_at.desc())
     result = await db.execute(stmt)
     organizations = result.scalars().all()
-    
+
     return list(organizations), total
 
 
-async def get_organization(db: AsyncSession, org_id: int) -> Optional[Organization]:
+async def get_organization(db: AsyncSession, org_id: int) -> Organization | None:
     """
     Retrieve a single organization by ID.
 
@@ -503,7 +520,7 @@ async def get_organization(db: AsyncSession, org_id: int) -> Optional[Organizati
     return result.scalar_one_or_none()
 
 
-async def get_organization_by_slug(db: AsyncSession, slug: str) -> Optional[Organization]:
+async def get_organization_by_slug(db: AsyncSession, slug: str) -> Organization | None:
     """
     Retrieve an organization by its unique slug.
 
@@ -543,7 +560,7 @@ async def update_organization(
     db: AsyncSession,
     org_id: int,
     organization_data: OrganizationUpdate,
-) -> Optional[Organization]:
+) -> Organization | None:
     """
     Update an existing organization.
 
@@ -572,8 +589,8 @@ async def update_organization(
 async def suspend_organization(
     db: AsyncSession,
     org_id: int,
-    reason: Optional[str] = None,
-) -> Optional[Organization]:
+    reason: str | None = None,
+) -> Organization | None:
     """
     Suspend an organization.
 
@@ -586,7 +603,7 @@ async def suspend_organization(
         Optional[Organization]: Suspended organization if found, None otherwise
     """
     from datetime import datetime
-    
+
     db_org = await get_organization(db, org_id)
     if not db_org:
         return None
@@ -604,7 +621,7 @@ async def suspend_organization(
 async def unsuspend_organization(
     db: AsyncSession,
     org_id: int,
-) -> Optional[Organization]:
+) -> Organization | None:
     """
     Reactivate a suspended organization.
 
@@ -633,15 +650,16 @@ async def unsuspend_organization(
 # Audit Log CRUD Operations
 # ==============================================================================
 
+
 async def get_audit_logs(
     db: AsyncSession,
     skip: int = 0,
     limit: int = 50,
-    organization_id: Optional[int] = None,
-    actor_id: Optional[int] = None,
-    action: Optional[str] = None,
-    resource_type: Optional[str] = None,
-) -> Tuple[List[AuditLog], int]:
+    organization_id: int | None = None,
+    actor_id: int | None = None,
+    action: str | None = None,
+    resource_type: str | None = None,
+) -> tuple[list[AuditLog], int]:
     """
     Retrieve audit log entries with optional filtering and pagination.
 
@@ -711,9 +729,10 @@ async def create_audit_log(
 # Platform Settings CRUD Operations
 # ==============================================================================
 
+
 async def get_platform_settings(
     db: AsyncSession,
-) -> List[PlatformSetting]:
+) -> list[PlatformSetting]:
     """
     Retrieve all platform settings.
 
@@ -723,16 +742,14 @@ async def get_platform_settings(
     Returns:
         List of all platform setting records.
     """
-    result = await db.execute(
-        select(PlatformSetting).order_by(PlatformSetting.key)
-    )
+    result = await db.execute(select(PlatformSetting).order_by(PlatformSetting.key))
     return list(result.scalars().all())
 
 
 async def get_platform_setting(
     db: AsyncSession,
     key: str,
-) -> Optional[PlatformSetting]:
+) -> PlatformSetting | None:
     """
     Retrieve a single platform setting by key.
 
@@ -753,7 +770,7 @@ async def upsert_platform_setting(
     db: AsyncSession,
     key: str,
     setting_data: PlatformSettingUpdate,
-    updated_by: Optional[int] = None,
+    updated_by: int | None = None,
 ) -> PlatformSetting:
     """
     Create or update a platform setting.
@@ -793,4 +810,3 @@ async def upsert_platform_setting(
     await db.commit()
     await db.refresh(new_setting)
     return new_setting
-

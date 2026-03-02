@@ -21,7 +21,7 @@ app = FastAPI(
     description="Database access layer for jobs/calendar events",
     version="1.0.0",
     docs_url="/docs",
-    redoc_url="/redoc"
+    redoc_url="/redoc",
 )
 
 app.add_middleware(
@@ -35,17 +35,12 @@ app.add_middleware(
 
 @app.exception_handler(BaseServiceException)
 async def service_exception_handler(
-    request: Request, 
-    exc: BaseServiceException
+    request: Request, exc: BaseServiceException
 ) -> JSONResponse:
     """Handle custom service exceptions."""
     return JSONResponse(
         status_code=exc.status_code,
-        content={
-            "detail": exc.message,
-            "code": exc.code,
-            "details": exc.details
-        }
+        content={"detail": exc.message, "code": exc.code, "details": exc.details},
     )
 
 
@@ -74,8 +69,4 @@ async def health() -> dict:
 @app.get("/")
 async def root() -> dict:
     """Root endpoint returning service info."""
-    return {
-        "service": "job-service",
-        "version": "1.0.0",
-        "status": "running"
-    }
+    return {"service": "job-service", "version": "1.0.0", "status": "running"}

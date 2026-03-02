@@ -16,22 +16,19 @@ Test classes
 - ``TestCustomerSoftDeleteAndReactivation`` – deactivation / reactivation
 """
 
-import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud import (
     create_customer,
+    create_note,
+    delete_customer,
     get_customer,
+    get_customer_notes,
     get_customers,
     update_customer,
-    delete_customer,
-    create_note,
-    get_customer_notes,
 )
-from app.schemas import CustomerCreate, CustomerUpdate, CustomerNoteCreate
-from app.models import Customer
-
+from app.schemas import CustomerCreate, CustomerNoteCreate, CustomerUpdate
 
 # ==============================================================================
 # Customer CRUD Tests
@@ -74,9 +71,7 @@ class TestCustomerCRUD:
         customer_data = CustomerCreate(**sample_customer_data)
         await create_customer(db_session, customer_data)
 
-        customers, total = await get_customers(
-            db_session, owner_id=1, search="John"
-        )
+        customers, total = await get_customers(db_session, owner_id=1, search="John")
 
         assert total == 1
         assert len(customers) == 1
@@ -197,9 +192,7 @@ class TestCustomerAPI:
         self, client: AsyncClient, sample_customer_data: dict
     ) -> None:
         """GET /customers/{id} should return customer data."""
-        create_resp = await client.post(
-            "/api/v1/customers", json=sample_customer_data
-        )
+        create_resp = await client.post("/api/v1/customers", json=sample_customer_data)
         customer_id: int = create_resp.json()["id"]
 
         response = await client.get(f"/api/v1/customers/{customer_id}")
@@ -209,9 +202,7 @@ class TestCustomerAPI:
         assert data["id"] == customer_id
         assert data["name"] == sample_customer_data["name"]
 
-    async def test_list_customers_requires_owner_id(
-        self, client: AsyncClient
-    ) -> None:
+    async def test_list_customers_requires_owner_id(self, client: AsyncClient) -> None:
         """GET /customers without owner_id should return 422."""
         response = await client.get("/api/v1/customers")
         assert response.status_code == 422
@@ -233,9 +224,7 @@ class TestCustomerAPI:
         self, client: AsyncClient, sample_customer_data: dict
     ) -> None:
         """PUT /customers/{id} should update customer data."""
-        create_resp = await client.post(
-            "/api/v1/customers", json=sample_customer_data
-        )
+        create_resp = await client.post("/api/v1/customers", json=sample_customer_data)
         customer_id: int = create_resp.json()["id"]
 
         response = await client.put(
@@ -249,9 +238,7 @@ class TestCustomerAPI:
         self, client: AsyncClient, sample_customer_data: dict
     ) -> None:
         """DELETE /customers/{id} should deactivate the customer."""
-        create_resp = await client.post(
-            "/api/v1/customers", json=sample_customer_data
-        )
+        create_resp = await client.post("/api/v1/customers", json=sample_customer_data)
         customer_id: int = create_resp.json()["id"]
 
         response = await client.delete(f"/api/v1/customers/{customer_id}")
@@ -361,9 +348,7 @@ class TestCustomerSearchAndFiltering:
         }
         await create_customer(db_session, CustomerCreate(**customer_data))
 
-        results, _ = await get_customers(
-            db_session, owner_id=1, search="unique.email"
-        )
+        results, _ = await get_customers(db_session, owner_id=1, search="unique.email")
         assert len(results) == 1
         assert "unique.email" in results[0].email
 
@@ -372,7 +357,8 @@ class TestCustomerSearchAndFiltering:
     ) -> None:
         """Search must match phone numbers (partial)."""
         await create_customer(
-            db_session, CustomerCreate(**{**sample_customer_data, "phone": "0871234567"})
+            db_session,
+            CustomerCreate(**{**sample_customer_data, "phone": "0871234567"}),
         )
 
         results, _ = await get_customers(db_session, owner_id=1, search="0871234")
@@ -542,9 +528,7 @@ class TestCustomerDataIntegrity:
 
         # Same email in a different tenant should be allowed
         data_tenant2 = {**sample_customer_data, "owner_id": 2}
-        customer2 = await create_customer(
-            db_session, CustomerCreate(**data_tenant2)
-        )
+        customer2 = await create_customer(db_session, CustomerCreate(**data_tenant2))
 
         assert customer1.email == customer2.email
         assert customer1.owner_id != customer2.owner_id
@@ -559,9 +543,7 @@ class TestCustomerDataIntegrity:
             "owner_id": 1,
         }
 
-        customer = await create_customer(
-            db_session, CustomerCreate(**minimal_data)
-        )
+        customer = await create_customer(db_session, CustomerCreate(**minimal_data))
 
         assert customer.id is not None
         assert customer.name == "New Customer"
@@ -594,9 +576,7 @@ class TestCustomerSoftDeleteAndReactivation:
         await delete_customer(db_session, customer.id)
 
         # Filtering by is_active=True should exclude deactivated customers
-        results, _ = await get_customers(
-            db_session, owner_id=1, is_active=True
-        )
+        results, _ = await get_customers(db_session, owner_id=1, is_active=True)
 
         customer_ids = [c.id for c in results]
         assert customer.id not in customer_ids
@@ -640,9 +620,7 @@ class TestCustomerSoftDeleteAndReactivation:
         assert reactivated.is_active is True
 
         # Should now appear in active listings
-        results, _ = await get_customers(
-            db_session, owner_id=1, is_active=True
-        )
+        results, _ = await get_customers(db_session, owner_id=1, is_active=True)
         customer_ids = [c.id for c in results]
         assert customer.id in customer_ids
 
@@ -768,9 +746,7 @@ class TestGetSingleNoteAPI:
         assert data["customer_id"] == customer_id
         assert data["content"] == sample_note_data["content"]
 
-    async def test_get_nonexistent_note_returns_404(
-        self, client: AsyncClient
-    ) -> None:
+    async def test_get_nonexistent_note_returns_404(self, client: AsyncClient) -> None:
         """GET /customer-notes/note/99999 should return 404."""
         response = await client.get("/api/v1/customer-notes/note/99999")
 
@@ -839,9 +815,7 @@ class TestCustomer404Paths:
         self, client: AsyncClient
     ) -> None:
         """PUT /customers/99999 should return 404."""
-        response = await client.put(
-            "/api/v1/customers/99999", json={"name": "Ghost"}
-        )
+        response = await client.put("/api/v1/customers/99999", json={"name": "Ghost"})
 
         assert response.status_code == 404
         assert response.json()["detail"] == "Customer not found"

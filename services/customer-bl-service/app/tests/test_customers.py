@@ -11,10 +11,10 @@ from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
-
 # ==============================================================================
 # Health Check
 # ==============================================================================
+
 
 class TestHealthEndpoint:
     def test_health_returns_200(self, owner_client: TestClient) -> None:
@@ -27,13 +27,20 @@ class TestHealthEndpoint:
 # List Customers
 # ==============================================================================
 
+
 class TestListCustomers:
     @patch("app.service_client.get_customers", new_callable=AsyncMock)
     def test_list_scoped_to_tenant(
-        self, mock_get: AsyncMock, owner_client: TestClient,
+        self,
+        mock_get: AsyncMock,
+        owner_client: TestClient,
     ) -> None:
         mock_get.return_value = {
-            "items": [], "total": 0, "page": 1, "per_page": 100, "pages": 0,
+            "items": [],
+            "total": 0,
+            "page": 1,
+            "per_page": 100,
+            "pages": 0,
         }
         response = owner_client.get("/api/v1/customers")
         assert response.status_code == 200
@@ -43,6 +50,7 @@ class TestListCustomers:
 # ==============================================================================
 # Create Customer
 # ==============================================================================
+
 
 class TestCreateCustomer:
     @patch("app.service_client.create_customer", new_callable=AsyncMock)
@@ -80,6 +88,7 @@ class TestCreateCustomer:
 # Get Customer (with enrichment)
 # ==============================================================================
 
+
 class TestGetCustomer:
     @patch("app.service_client.get_customer_notes", new_callable=AsyncMock)
     @patch("app.service_client.get_jobs_for_customer", new_callable=AsyncMock)
@@ -107,11 +116,16 @@ class TestGetCustomer:
 
     @patch("app.service_client.get_customer", new_callable=AsyncMock)
     def test_get_customer_wrong_tenant(
-        self, mock_cust: AsyncMock, owner_client: TestClient,
+        self,
+        mock_cust: AsyncMock,
+        owner_client: TestClient,
     ) -> None:
         mock_cust.return_value = {
-            "id": 99, "first_name": "X", "last_name": "Y",
-            "owner_id": 999, "is_active": True,
+            "id": 99,
+            "first_name": "X",
+            "last_name": "Y",
+            "owner_id": 999,
+            "is_active": True,
             "created_at": datetime.utcnow().isoformat(),
             "updated_at": datetime.utcnow().isoformat(),
         }
@@ -122,6 +136,7 @@ class TestGetCustomer:
 # ==============================================================================
 # Update Customer
 # ==============================================================================
+
 
 class TestUpdateCustomer:
     @patch("app.service_client.update_customer", new_callable=AsyncMock)
@@ -146,6 +161,7 @@ class TestUpdateCustomer:
 # Delete Customer
 # ==============================================================================
 
+
 class TestDeleteCustomer:
     @patch("app.service_client.delete_customer", new_callable=AsyncMock)
     @patch("app.service_client.get_customer", new_callable=AsyncMock)
@@ -163,7 +179,10 @@ class TestDeleteCustomer:
 
     @patch("app.service_client.get_customer", new_callable=AsyncMock)
     def test_employee_cannot_delete(
-        self, mock_get: AsyncMock, employee_client: TestClient, sample_customer: dict,
+        self,
+        mock_get: AsyncMock,
+        employee_client: TestClient,
+        sample_customer: dict,
     ) -> None:
         mock_get.return_value = sample_customer
         response = employee_client.delete("/api/v1/customers/10")
@@ -173,6 +192,7 @@ class TestDeleteCustomer:
 # ==============================================================================
 # Customer Notes
 # ==============================================================================
+
 
 class TestCustomerNotes:
     @patch("app.service_client.get_customer_notes", new_callable=AsyncMock)
@@ -216,13 +236,20 @@ class TestCustomerNotes:
 # Search Customers
 # ==============================================================================
 
+
 class TestSearchCustomers:
     @patch("app.service_client.get_customers", new_callable=AsyncMock)
     def test_search_passes_query(
-        self, mock_get: AsyncMock, owner_client: TestClient,
+        self,
+        mock_get: AsyncMock,
+        owner_client: TestClient,
     ) -> None:
         mock_get.return_value = {
-            "items": [], "total": 0, "page": 1, "per_page": 50, "pages": 0,
+            "items": [],
+            "total": 0,
+            "page": 1,
+            "per_page": 50,
+            "pages": 0,
         }
         response = owner_client.get("/api/v1/customers/search?q=alice")
         assert response.status_code == 200
@@ -232,6 +259,7 @@ class TestSearchCustomers:
 # ==============================================================================
 # Note Update Endpoint
 # ==============================================================================
+
 
 class TestNoteUpdateEndpoint:
     """Tests for PUT /api/v1/notes/{note_id}."""
@@ -300,6 +328,7 @@ class TestNoteUpdateEndpoint:
 # Note Delete Endpoint
 # ==============================================================================
 
+
 class TestNoteDeleteEndpoint:
     """Tests for DELETE /api/v1/notes/{note_id}."""
 
@@ -354,6 +383,7 @@ class TestNoteDeleteEndpoint:
 # ==============================================================================
 # Delete Customer Cross-Tenant
 # ==============================================================================
+
 
 class TestDeleteCustomerCrossTenant:
     """Tests for DELETE /api/v1/customers/{id} cross-tenant denial."""

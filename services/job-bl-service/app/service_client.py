@@ -11,16 +11,16 @@ Mutations automatically invalidate the relevant cache entries.
 """
 
 import logging
-from typing import Any, Optional
+import sys
 from datetime import date
+from typing import Any
 
 import httpx
 from fastapi import HTTPException, status
 
-import sys
 sys.path.append("../../shared")
 from common.config import settings
-from common.redis import cache_get, cache_set, cache_delete, cache_delete_pattern
+from common.redis import cache_delete, cache_delete_pattern, cache_get, cache_set
 
 logger = logging.getLogger(__name__)
 
@@ -55,12 +55,15 @@ _CK_USER = "job:bl:user"
 # Helpers
 # ==============================================================================
 
+
 async def _handle(response: httpx.Response) -> dict | list:
     """Parse response or raise appropriate HTTPException."""
     if response.status_code == 404:
         raise HTTPException(status_code=404, detail="Resource not found")
     if response.status_code == 409:
-        raise HTTPException(status_code=409, detail=response.json().get("detail", "Conflict"))
+        raise HTTPException(
+            status_code=409, detail=response.json().get("detail", "Conflict")
+        )
     if response.status_code >= 400:
         raise HTTPException(status_code=response.status_code, detail=response.text)
     return response.json()
@@ -126,14 +129,15 @@ def _from_db_response_list(data: list[dict]) -> list[dict]:
 # Job DB Access Service
 # ==============================================================================
 
+
 async def get_jobs(
     *,
     skip: int = 0,
     limit: int = 100,
-    owner_id: Optional[int] = None,
-    status_filter: Optional[str] = None,
-    assigned_to: Optional[int] = None,
-    customer_id: Optional[int] = None,
+    owner_id: int | None = None,
+    status_filter: str | None = None,
+    assigned_to: int | None = None,
+    customer_id: int | None = None,
 ) -> dict:
     """Fetch paginated jobs from job-db-access-service (cached)."""
     cache_key = (
@@ -236,7 +240,7 @@ async def delete_job(job_id: int) -> None:
 
 
 async def get_calendar_jobs(
-    owner_id: Optional[int],
+    owner_id: int | None,
     start_date: date,
     end_date: date,
 ) -> list[dict]:
@@ -269,7 +273,7 @@ async def get_calendar_jobs(
         raise _unavailable("Job DB Access Service")
 
 
-async def get_unscheduled_jobs(owner_id: Optional[int]) -> list[dict]:
+async def get_unscheduled_jobs(owner_id: int | None) -> list[dict]:
     """Fetch unscheduled jobs — the queue (cached)."""
     cache_key = f"{_CK_QUEUE}:{owner_id}"
     cached = await cache_get(cache_key)
@@ -299,7 +303,7 @@ async def get_unscheduled_jobs(owner_id: Optional[int]) -> list[dict]:
 async def get_jobs_by_assignee_and_date(
     assigned_to: int,
     target_date: date,
-    owner_id: Optional[int],
+    owner_id: int | None,
 ) -> list[dict]:
     """Fetch all jobs for a specific employee on a specific date (cached)."""
     cache_key = f"{_CK_JOBS}:assignee:{assigned_to}:{target_date}:{owner_id}"
@@ -334,6 +338,7 @@ async def get_jobs_by_assignee_and_date(
 # Customer DB Access Service
 # ==============================================================================
 
+
 async def get_customer(customer_id: int) -> dict:
     """Fetch a customer from customer-db-access-service (cached)."""
     cache_key = f"{_CK_CUSTOMER}:{customer_id}"
@@ -353,6 +358,7 @@ async def get_customer(customer_id: int) -> dict:
 # ==============================================================================
 # User DB Access Service
 # ==============================================================================
+
 
 async def get_user(user_id: int) -> dict:
     """Fetch a user from user-db-access-service (cached)."""

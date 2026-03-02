@@ -17,18 +17,16 @@ Port: 8008 (internal only, routed via NGINX).
 """
 
 import logging
+import sys
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import datetime
-from typing import AsyncGenerator
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-import sys
-from pathlib import Path
-
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "shared"))
-from common.config import settings
 from common.schemas import HealthResponse
 
 from .api.routes import router
@@ -39,6 +37,7 @@ logger = logging.getLogger(__name__)
 # ==============================================================================
 # Application Lifespan
 # ==============================================================================
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
@@ -52,6 +51,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     yield
     # Cleanup: close the shared httpx client
     from .service_client import _http_client
+
     await _http_client.aclose()
     logger.info("Admin BL service shut down")
 
@@ -83,6 +83,7 @@ app.include_router(router)
 # ==============================================================================
 # Root Health Check (convenience)
 # ==============================================================================
+
 
 @app.get("/health", response_model=HealthResponse)
 async def root_health() -> HealthResponse:

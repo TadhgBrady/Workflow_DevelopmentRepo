@@ -6,22 +6,22 @@ Path resolution is handled by pytest.ini (pythonpath setting), so no
 manual sys.path manipulation is needed here.
 """
 
-from datetime import datetime, date
-from typing import Generator
+from collections.abc import Generator
+from datetime import date, datetime
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from httpx import AsyncClient, ASGITransport
+from httpx import ASGITransport, AsyncClient
 
 
 @pytest.fixture
 def sample_jobs() -> list[dict]:
     """
     Fixture providing sample job data for testing.
-    
+
     Returns:
         list[dict]: List of sample job dictionaries
     """
@@ -43,7 +43,7 @@ def sample_jobs() -> list[dict]:
             "estimated_duration": 480,
             "notes": "Materials ordered",
             "created_at": datetime(2024, 1, 1),
-            "updated_at": datetime(2024, 1, 1)
+            "updated_at": datetime(2024, 1, 1),
         },
         {
             "id": 2,
@@ -62,7 +62,7 @@ def sample_jobs() -> list[dict]:
             "estimated_duration": 120,
             "notes": None,
             "created_at": datetime(2024, 1, 5),
-            "updated_at": datetime(2024, 1, 5)
+            "updated_at": datetime(2024, 1, 5),
         },
         {
             "id": 3,
@@ -81,8 +81,8 @@ def sample_jobs() -> list[dict]:
             "estimated_duration": 120,
             "notes": "All clear",
             "created_at": datetime(2024, 1, 2),
-            "updated_at": datetime(2024, 1, 10)
-        }
+            "updated_at": datetime(2024, 1, 10),
+        },
     ]
 
 
@@ -90,7 +90,7 @@ def sample_jobs() -> list[dict]:
 def sample_customers() -> list[dict]:
     """
     Fixture providing sample customer data for testing.
-    
+
     Returns:
         list[dict]: List of sample customer dictionaries
     """
@@ -101,7 +101,7 @@ def sample_customers() -> list[dict]:
             "email": "john@example.com",
             "phone": "+353 1 234 5678",
             "address": "123 Main St, Dublin",
-            "eircode": "D02 XY45"
+            "eircode": "D02 XY45",
         },
         {
             "id": 2,
@@ -109,8 +109,8 @@ def sample_customers() -> list[dict]:
             "email": "jane@example.com",
             "phone": "+353 21 987 6543",
             "address": "456 Oak Ave, Cork",
-            "eircode": "T12 AB34"
-        }
+            "eircode": "T12 AB34",
+        },
     ]
 
 
@@ -118,29 +118,19 @@ def sample_customers() -> list[dict]:
 def sample_employees() -> list[dict]:
     """
     Fixture providing sample employee data for testing.
-    
+
     Returns:
         list[dict]: List of sample employee dictionaries
     """
     return [
-        {
-            "id": 1,
-            "name": "Owner User",
-            "email": "owner@crm.com",
-            "role": "owner"
-        },
-        {
-            "id": 2,
-            "name": "Mike Johnson",
-            "email": "mike@crm.com",
-            "role": "employee"
-        },
+        {"id": 1, "name": "Owner User", "email": "owner@crm.com", "role": "owner"},
+        {"id": 2, "name": "Mike Johnson", "email": "mike@crm.com", "role": "employee"},
         {
             "id": 3,
             "name": "Sarah Williams",
             "email": "sarah@crm.com",
-            "role": "employee"
-        }
+            "role": "employee",
+        },
     ]
 
 
@@ -148,7 +138,7 @@ def sample_employees() -> list[dict]:
 def calendar_data() -> dict:
     """
     Fixture providing sample calendar data for testing.
-    
+
     Returns:
         dict: Calendar data with year, month, and days
     """
@@ -163,10 +153,10 @@ def calendar_data() -> dict:
                 "date": date(2024, 1, day) if 1 <= day <= 31 else None,
                 "is_current_month": True,
                 "is_today": day == 15,
-                "events": []
+                "events": [],
             }
             for day in range(1, 32)
-        ]
+        ],
     }
 
 
@@ -203,10 +193,10 @@ def app() -> FastAPI:
 def client(app: FastAPI) -> Generator[TestClient, None, None]:
     """
     Create a test client for synchronous tests.
-    
+
     Args:
         app: FastAPI application instance
-        
+
     Yields:
         TestClient: Test client for making requests
     """
@@ -218,10 +208,10 @@ def client(app: FastAPI) -> Generator[TestClient, None, None]:
 async def async_client(app: FastAPI) -> AsyncClient:
     """
     Create an async test client for async tests.
-    
+
     Args:
         app: FastAPI application instance
-        
+
     Returns:
         AsyncClient: Async test client for making requests
     """

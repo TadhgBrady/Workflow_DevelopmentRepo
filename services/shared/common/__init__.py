@@ -17,14 +17,17 @@ def __getattr__(name: str):
     """Lazy-load database symbols only when they are actually accessed."""
     _db_exports = {"get_db", "get_async_db", "async_init_db", "Base"}
     if name in _db_exports:
-        from .database import get_db, get_async_db, async_init_db, Base  # noqa: F811
+        from .database import Base, async_init_db, get_async_db, get_db  # noqa: F811
+
         # Cache them on the module so __getattr__ is only called once
-        globals().update({
-            "get_db": get_db,
-            "get_async_db": get_async_db,
-            "async_init_db": async_init_db,
-            "Base": Base,
-        })
+        globals().update(
+            {
+                "get_db": get_db,
+                "get_async_db": get_async_db,
+                "async_init_db": async_init_db,
+                "Base": Base,
+            }
+        )
         return globals()[name]
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 

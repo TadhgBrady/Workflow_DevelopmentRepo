@@ -7,14 +7,13 @@ applicable but add business-specific fields.
 """
 
 from datetime import datetime
-from typing import Optional, List
 
-from pydantic import BaseModel, EmailStr, Field, ConfigDict
-
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 # ==============================================================================
 # Request Schemas
 # ==============================================================================
+
 
 class UserCreateRequest(BaseModel):
     """
@@ -28,8 +27,10 @@ class UserCreateRequest(BaseModel):
     password: str = Field(..., min_length=8, max_length=128)
     first_name: str = Field(..., min_length=1, max_length=100)
     last_name: str = Field(..., min_length=1, max_length=100)
-    phone: Optional[str] = Field(None, max_length=20)
-    role: str = Field(default="employee", description="owner | admin | employee | viewer")
+    phone: str | None = Field(None, max_length=20)
+    role: str = Field(
+        default="employee", description="owner | admin | employee | viewer"
+    )
 
 
 class UserUpdateRequest(BaseModel):
@@ -38,14 +39,15 @@ class UserUpdateRequest(BaseModel):
 
     All fields optional to support partial updates.
     """
+
     model_config = ConfigDict(extra="forbid")
 
-    email: Optional[EmailStr] = None
-    first_name: Optional[str] = Field(None, min_length=1, max_length=100)
-    last_name: Optional[str] = Field(None, min_length=1, max_length=100)
-    phone: Optional[str] = Field(None, max_length=20)
-    role: Optional[str] = None
-    is_active: Optional[bool] = None
+    email: EmailStr | None = None
+    first_name: str | None = Field(None, min_length=1, max_length=100)
+    last_name: str | None = Field(None, min_length=1, max_length=100)
+    phone: str | None = Field(None, max_length=20)
+    role: str | None = None
+    is_active: bool | None = None
 
 
 class EmployeeCreateRequest(BaseModel):
@@ -56,20 +58,21 @@ class EmployeeCreateRequest(BaseModel):
     """
 
     user_id: int
-    position: Optional[str] = Field(None, max_length=100)
-    hourly_rate: Optional[float] = Field(None, ge=0)
-    skills: Optional[str] = None
-    notes: Optional[str] = None
+    position: str | None = Field(None, max_length=100)
+    hourly_rate: float | None = Field(None, ge=0)
+    skills: str | None = None
+    notes: str | None = None
 
 
 class EmployeeUpdateRequest(BaseModel):
     """Public request body for updating employee details."""
+
     model_config = ConfigDict(extra="forbid")
 
-    position: Optional[str] = Field(None, max_length=100)
-    hourly_rate: Optional[float] = Field(None, ge=0)
-    skills: Optional[str] = None
-    notes: Optional[str] = None
+    position: str | None = Field(None, max_length=100)
+    hourly_rate: float | None = Field(None, ge=0)
+    skills: str | None = None
+    notes: str | None = None
 
 
 class InviteEmployeeRequest(BaseModel):
@@ -83,35 +86,38 @@ class InviteEmployeeRequest(BaseModel):
     password: str = Field(..., min_length=8, max_length=128)
     first_name: str = Field(..., min_length=1, max_length=100)
     last_name: str = Field(..., min_length=1, max_length=100)
-    phone: Optional[str] = Field(None, max_length=20)
-    position: Optional[str] = Field(None, max_length=100)
-    hourly_rate: Optional[float] = Field(None, ge=0)
-    skills: Optional[str] = None
+    phone: str | None = Field(None, max_length=20)
+    position: str | None = Field(None, max_length=100)
+    hourly_rate: float | None = Field(None, ge=0)
+    skills: str | None = None
 
 
 # ==============================================================================
 # Response Schemas
 # ==============================================================================
 
+
 class UserResponse(BaseModel):
     """Public user response schema."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     email: str
     first_name: str
     last_name: str
-    phone: Optional[str] = None
+    phone: str | None = None
     role: str
     is_active: bool
-    owner_id: Optional[int] = None
-    company_id: Optional[int] = None
+    owner_id: int | None = None
+    company_id: int | None = None
     created_at: datetime
     updated_at: datetime
 
 
 class EmployeeResponse(BaseModel):
     """Public employee response schema with user data."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -119,22 +125,24 @@ class EmployeeResponse(BaseModel):
     first_name: str
     last_name: str
     email: str
-    position: Optional[str] = None
-    hourly_rate: Optional[float] = None
-    skills: Optional[str] = None
-    notes: Optional[str] = None
+    position: str | None = None
+    hourly_rate: float | None = None
+    skills: str | None = None
+    notes: str | None = None
     created_at: datetime
     updated_at: datetime
 
 
 class UserWithEmployeeResponse(UserResponse):
     """User response enriched with employee details."""
-    employee_details: Optional[EmployeeResponse] = None
+
+    employee_details: EmployeeResponse | None = None
 
 
 class UserListResponse(BaseModel):
     """Paginated user list response."""
-    items: List[UserResponse]
+
+    items: list[UserResponse]
     total: int
     page: int
     per_page: int
@@ -145,39 +153,43 @@ class UserListResponse(BaseModel):
 # Company Schemas
 # ==============================================================================
 
+
 class CompanyCreateRequest(BaseModel):
     """Public request body for creating a company."""
+
     name: str = Field(..., min_length=1, max_length=255)
-    address: Optional[str] = None
-    phone: Optional[str] = Field(None, max_length=50)
-    email: Optional[str] = Field(None, max_length=255)
-    eircode: Optional[str] = Field(None, max_length=10)
-    logo_url: Optional[str] = Field(None, max_length=500)
+    address: str | None = None
+    phone: str | None = Field(None, max_length=50)
+    email: str | None = Field(None, max_length=255)
+    eircode: str | None = Field(None, max_length=10)
+    logo_url: str | None = Field(None, max_length=500)
 
 
 class CompanyUpdateRequest(BaseModel):
     """Public request body for updating a company."""
+
     model_config = ConfigDict(extra="forbid")
 
-    name: Optional[str] = Field(None, min_length=1, max_length=255)
-    address: Optional[str] = None
-    phone: Optional[str] = Field(None, max_length=50)
-    email: Optional[str] = Field(None, max_length=255)
-    eircode: Optional[str] = Field(None, max_length=10)
-    logo_url: Optional[str] = Field(None, max_length=500)
+    name: str | None = Field(None, min_length=1, max_length=255)
+    address: str | None = None
+    phone: str | None = Field(None, max_length=50)
+    email: str | None = Field(None, max_length=255)
+    eircode: str | None = Field(None, max_length=10)
+    logo_url: str | None = Field(None, max_length=500)
 
 
 class CompanyResponse(BaseModel):
     """Public company response schema."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     name: str
-    address: Optional[str] = None
-    phone: Optional[str] = None
-    email: Optional[str] = None
-    eircode: Optional[str] = None
-    logo_url: Optional[str] = None
+    address: str | None = None
+    phone: str | None = None
+    email: str | None = None
+    eircode: str | None = None
+    logo_url: str | None = None
     is_active: bool
     created_at: datetime
     updated_at: datetime

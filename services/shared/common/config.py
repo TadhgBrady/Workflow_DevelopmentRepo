@@ -36,21 +36,25 @@ class Settings(BaseSettings):
         cache_ttl_medium:            TTL for moderately stable data (seconds).
         cache_ttl_long:              TTL for rarely changing data (seconds).
     """
-    
+
     # Application
     app_name: str = "Workflow Platform"
     debug: bool = False
-    
+
     # Database
-    database_url: str = "postgresql://postgres:postgres@localhost:5432/workflow_platform"
-    test_database_url: str = "postgresql://postgres:postgres@localhost:5432/workflow_platform_test"
-    
+    database_url: str = (
+        "postgresql://postgres:postgres@localhost:5432/workflow_platform"
+    )
+    test_database_url: str = (
+        "postgresql://postgres:postgres@localhost:5432/workflow_platform_test"
+    )
+
     # Security
     secret_key: str = "your-secret-key-change-in-production"
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
     refresh_token_expire_days: int = 7
-    
+
     # Service URLs (for inter-service communication)
     # DB Access Layer
     user_service_url: str = "http://user-db-access-service:8001"
@@ -63,15 +67,15 @@ class Settings(BaseSettings):
     job_bl_service_url: str = "http://job-bl-service:8006"
     customer_bl_service_url: str = "http://customer-bl-service:8007"
     admin_bl_service_url: str = "http://admin-bl-service:8008"
-    
+
     # Redis
     redis_url: str = "redis://redis:6379/0"
-    
+
     # Cache TTL defaults (seconds)
-    cache_ttl_short: int = 30    # Frequently changing data
+    cache_ttl_short: int = 30  # Frequently changing data
     cache_ttl_medium: int = 120  # Moderately stable data
-    cache_ttl_long: int = 300    # Rarely changing data
-    
+    cache_ttl_long: int = 300  # Rarely changing data
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
@@ -79,11 +83,11 @@ class Settings(BaseSettings):
     )
 
 
-@lru_cache()
+@lru_cache
 def get_settings() -> Settings:
     """
     Get cached settings instance.
-    
+
     Returns:
         Settings: Application settings singleton
     """

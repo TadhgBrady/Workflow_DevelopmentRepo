@@ -9,26 +9,24 @@ The token blacklist is checked via Redis for sub-millisecond
 lookups, with a Postgres fallback when Redis is unavailable.
 """
 
-from typing import Optional
+import sys
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
-import sys
 sys.path.append("../../../shared")
 from common.database import get_async_db
 
 from ..crud.auth import decode_access_token, is_token_blacklisted
 from ..schemas.auth import TokenPayload
 
-
 # Reusable HTTP Bearer scheme (auto-populates OpenAPI security)
 _bearer_scheme = HTTPBearer(auto_error=False)
 
 
 def get_token_from_request(
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer_scheme),
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
 ) -> str:
     """
     Extract the Bearer token string from the ``Authorization`` header.
@@ -62,7 +60,7 @@ async def get_current_user(
     Raises:
         HTTPException 401 if the token is invalid, expired, or blacklisted.
     """
-    payload: Optional[TokenPayload] = decode_access_token(token)
+    payload: TokenPayload | None = decode_access_token(token)
 
     if payload is None:
         raise HTTPException(
@@ -123,14 +121,14 @@ def require_role(*allowed_roles: str):
     return _role_checker
 
 
-def get_client_ip(request: Request) -> Optional[str]:
+def get_client_ip(request: Request) -> str | None:
     """
     Best-effort extraction of the client's IP address.
 
     Checks ``X-Forwarded-For`` first (for reverse-proxy setups),
     then falls back to the direct connection address.
     """
-    forwarded: Optional[str] = request.headers.get("x-forwarded-for")
+    forwarded: str | None = request.headers.get("x-forwarded-for")
     if forwarded:
         return forwarded.split(",")[0].strip()
     if request.client:

@@ -12,15 +12,15 @@ cache entries.
 """
 
 import logging
-from typing import Any, Optional
+import sys
+from typing import Any
 
 import httpx
 from fastapi import HTTPException, status
 
-import sys
 sys.path.append("../../shared")
 from common.config import settings
-from common.redis import cache_get, cache_set, cache_delete, cache_delete_pattern
+from common.redis import cache_delete, cache_delete_pattern, cache_get, cache_set
 
 logger = logging.getLogger(__name__)
 
@@ -44,15 +44,21 @@ _CK_COMPANY = "user:bl:company"
 # Helpers
 # ==============================================================================
 
+
 async def _handle_response(response: httpx.Response) -> dict:
     """
     Raise an appropriate HTTPException if the downstream service
     returned an error, otherwise return the parsed JSON body.
     """
     if response.status_code == 404:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resource not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Resource not found"
+        )
     if response.status_code == 409:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=response.json().get("detail", "Conflict"))
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=response.json().get("detail", "Conflict"),
+        )
     if response.status_code >= 400:
         raise HTTPException(status_code=response.status_code, detail=response.text)
     return response.json()
@@ -70,13 +76,14 @@ def _service_unavailable() -> HTTPException:
 # User Operations
 # ==============================================================================
 
+
 async def get_users(
     *,
     skip: int = 0,
     limit: int = 100,
-    owner_id: Optional[int] = None,
-    is_active: Optional[bool] = None,
-    role: Optional[str] = None,
+    owner_id: int | None = None,
+    is_active: bool | None = None,
+    role: str | None = None,
 ) -> dict:
     """
     Fetch a paginated list of users from the DB-access layer.
@@ -166,6 +173,7 @@ async def delete_user(user_id: int) -> None:
 # Employee Operations
 # ==============================================================================
 
+
 async def get_employees_by_owner(
     owner_id: int,
     skip: int = 0,
@@ -230,6 +238,7 @@ async def get_employee(employee_id: int) -> dict:
 # ==============================================================================
 # Company Operations
 # ==============================================================================
+
 
 async def get_company(company_id: int) -> dict:
     """Fetch a single company by ID (cached)."""

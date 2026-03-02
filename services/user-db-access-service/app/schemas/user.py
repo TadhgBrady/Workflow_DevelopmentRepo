@@ -14,15 +14,16 @@ Models
 """
 
 from datetime import datetime
-from typing import Any, Optional, List
-from pydantic import BaseModel, EmailStr, Field, ConfigDict
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from ..models.user import UserRole
-
 
 # ==============================================================================
 # Organization Schemas (Platform-Level)
 # ==============================================================================
+
 
 class OrganizationBase(BaseModel):
     """
@@ -32,7 +33,9 @@ class OrganizationBase(BaseModel):
     one or more companies under a single billing / admin umbrella.
     """
 
-    name: str = Field(..., min_length=1, max_length=255, description="Organization display name")
+    name: str = Field(
+        ..., min_length=1, max_length=255, description="Organization display name"
+    )
     slug: str = Field(
         ...,
         min_length=1,
@@ -40,13 +43,17 @@ class OrganizationBase(BaseModel):
         pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$",
         description="URL-safe unique identifier (lowercase, hyphens only)",
     )
-    billing_email: Optional[str] = Field(None, max_length=255, description="Primary billing contact")
+    billing_email: str | None = Field(
+        None, max_length=255, description="Primary billing contact"
+    )
     billing_plan: str = Field(
         "free",
         description="Subscription tier",
         pattern=r"^(free|starter|professional|enterprise)$",
     )
-    max_users: int = Field(50, ge=1, description="Maximum allowed users in this organization")
+    max_users: int = Field(
+        50, ge=1, description="Maximum allowed users in this organization"
+    )
     max_customers: int = Field(500, ge=1, description="Maximum allowed customers")
 
 
@@ -66,21 +73,21 @@ class OrganizationUpdate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: Optional[str] = Field(None, min_length=1, max_length=255)
-    slug: Optional[str] = Field(
+    name: str | None = Field(None, min_length=1, max_length=255)
+    slug: str | None = Field(
         None,
         min_length=1,
         max_length=100,
         pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$",
     )
-    billing_email: Optional[str] = Field(None, max_length=255)
-    billing_plan: Optional[str] = Field(
+    billing_email: str | None = Field(None, max_length=255)
+    billing_plan: str | None = Field(
         None, pattern=r"^(free|starter|professional|enterprise)$"
     )
-    max_users: Optional[int] = Field(None, ge=1)
-    max_customers: Optional[int] = Field(None, ge=1)
-    is_active: Optional[bool] = None
-    suspended_reason: Optional[str] = Field(None, max_length=500)
+    max_users: int | None = Field(None, ge=1)
+    max_customers: int | None = Field(None, ge=1)
+    is_active: bool | None = None
+    suspended_reason: str | None = Field(None, max_length=500)
 
 
 class OrganizationResponse(OrganizationBase):
@@ -95,8 +102,8 @@ class OrganizationResponse(OrganizationBase):
 
     id: int
     is_active: bool
-    suspended_at: Optional[datetime] = None
-    suspended_reason: Optional[str] = None
+    suspended_at: datetime | None = None
+    suspended_reason: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -105,43 +112,47 @@ class OrganizationResponse(OrganizationBase):
 # Company Schemas
 # ==============================================================================
 
+
 class CompanyBase(BaseModel):
     """Base company schema with common fields."""
+
     name: str = Field(..., min_length=1, max_length=255)
-    address: Optional[str] = None
-    phone: Optional[str] = Field(None, max_length=50)
-    email: Optional[str] = Field(None, max_length=255)
-    eircode: Optional[str] = Field(None, max_length=10)
-    logo_url: Optional[str] = Field(None, max_length=500)
+    address: str | None = None
+    phone: str | None = Field(None, max_length=50)
+    email: str | None = Field(None, max_length=255)
+    eircode: str | None = Field(None, max_length=10)
+    logo_url: str | None = Field(None, max_length=500)
 
 
 class CompanyCreate(CompanyBase):
     """Schema for creating a new company."""
 
-    organization_id: Optional[int] = Field(
+    organization_id: int | None = Field(
         None, description="Organization this company belongs to"
     )
 
 
 class CompanyUpdate(BaseModel):
     """Schema for updating company fields. All fields optional."""
+
     model_config = ConfigDict(extra="forbid")
-    
-    name: Optional[str] = Field(None, min_length=1, max_length=255)
-    address: Optional[str] = None
-    phone: Optional[str] = Field(None, max_length=50)
-    email: Optional[str] = Field(None, max_length=255)
-    eircode: Optional[str] = Field(None, max_length=10)
-    logo_url: Optional[str] = Field(None, max_length=500)
-    is_active: Optional[bool] = None
+
+    name: str | None = Field(None, min_length=1, max_length=255)
+    address: str | None = None
+    phone: str | None = Field(None, max_length=50)
+    email: str | None = Field(None, max_length=255)
+    eircode: str | None = Field(None, max_length=10)
+    logo_url: str | None = Field(None, max_length=500)
+    is_active: bool | None = None
 
 
 class CompanyResponse(CompanyBase):
     """Schema for company API responses."""
+
     model_config = ConfigDict(from_attributes=True)
-    
+
     id: int
-    organization_id: Optional[int] = None
+    organization_id: int | None = None
     is_active: bool
     created_at: datetime
     updated_at: datetime
@@ -151,34 +162,40 @@ class CompanyResponse(CompanyBase):
 # Base Schemas
 # ==============================================================================
 
+
 class UserBase(BaseModel):
     """
     Base user schema with common fields.
-    
+
     Used as foundation for create/update/response schemas.
     """
+
     email: EmailStr
     first_name: str = Field(..., min_length=1, max_length=255)
     last_name: str = Field(..., min_length=1, max_length=255)
-    phone: Optional[str] = Field(None, max_length=50)
+    phone: str | None = Field(None, max_length=50)
     role: UserRole = UserRole.EMPLOYEE
 
 
 class EmployeeBase(BaseModel):
     """Base employee schema with common fields."""
-    department: Optional[str] = Field(None, max_length=100)
-    position: Optional[str] = Field(None, max_length=100)
-    phone: Optional[str] = Field(None, max_length=50)
-    hire_date: Optional[datetime] = None
-    hourly_rate: Optional[float] = Field(None, ge=0, description="Hourly rate in currency units")
-    skills: Optional[str] = Field(None, description="Comma-separated list of skills")
-    notes: Optional[str] = Field(None, description="Additional notes about employee")
+
+    department: str | None = Field(None, max_length=100)
+    position: str | None = Field(None, max_length=100)
+    phone: str | None = Field(None, max_length=50)
+    hire_date: datetime | None = None
+    hourly_rate: float | None = Field(
+        None, ge=0, description="Hourly rate in currency units"
+    )
+    skills: str | None = Field(None, description="Comma-separated list of skills")
+    notes: str | None = Field(None, description="Additional notes about employee")
     is_active: bool = True
 
 
 # ==============================================================================
 # Create Schemas (Input)
 # ==============================================================================
+
 
 class UserCreate(UserBase):
     """
@@ -190,15 +207,16 @@ class UserCreate(UserBase):
     """
 
     password: str = Field(..., min_length=8, max_length=100)
-    owner_id: Optional[int] = None  # If creating an employee under an owner
-    company_id: Optional[int] = None  # The company this user belongs to
-    organization_id: Optional[int] = Field(
+    owner_id: int | None = None  # If creating an employee under an owner
+    company_id: int | None = None  # The company this user belongs to
+    organization_id: int | None = Field(
         None, description="Organization this user belongs to (system-managed)"
     )
 
 
 class EmployeeCreate(EmployeeBase):
     """Schema for creating employee details."""
+
     user_id: int
     owner_id: int
 
@@ -207,45 +225,50 @@ class EmployeeCreate(EmployeeBase):
 # Update Schemas (Input)
 # ==============================================================================
 
+
 class UserUpdate(BaseModel):
     """
     Schema for updating user fields.
-    
+
     All fields are optional to allow partial updates.
     """
+
     model_config = ConfigDict(extra="forbid")
-    
-    email: Optional[EmailStr] = None
-    first_name: Optional[str] = Field(None, min_length=1, max_length=255)
-    last_name: Optional[str] = Field(None, min_length=1, max_length=255)
-    phone: Optional[str] = Field(None, max_length=50)
-    role: Optional[UserRole] = None
-    is_active: Optional[bool] = None
-    owner_id: Optional[int] = None
+
+    email: EmailStr | None = None
+    first_name: str | None = Field(None, min_length=1, max_length=255)
+    last_name: str | None = Field(None, min_length=1, max_length=255)
+    phone: str | None = Field(None, max_length=50)
+    role: UserRole | None = None
+    is_active: bool | None = None
+    owner_id: int | None = None
 
 
 class EmployeeUpdate(BaseModel):
     """Schema for updating employee details."""
+
     model_config = ConfigDict(extra="forbid")
-    
-    department: Optional[str] = Field(None, max_length=100)
-    position: Optional[str] = Field(None, max_length=100)
-    phone: Optional[str] = Field(None, max_length=50)
-    hire_date: Optional[datetime] = None
-    hourly_rate: Optional[float] = Field(None, ge=0)
-    skills: Optional[str] = None
-    notes: Optional[str] = None
-    is_active: Optional[bool] = None
+
+    department: str | None = Field(None, max_length=100)
+    position: str | None = Field(None, max_length=100)
+    phone: str | None = Field(None, max_length=50)
+    hire_date: datetime | None = None
+    hourly_rate: float | None = Field(None, ge=0)
+    skills: str | None = None
+    notes: str | None = None
+    is_active: bool | None = None
 
 
 class PasswordUpdate(BaseModel):
     """Schema for password update (internal use by auth-service)."""
+
     new_password: str = Field(..., min_length=8, max_length=100)
 
 
 # ==============================================================================
 # Response Schemas (Output)
 # ==============================================================================
+
 
 class UserResponse(UserBase):
     """
@@ -269,17 +292,18 @@ class UserResponse(UserBase):
 
     id: int
     is_active: bool
-    owner_id: Optional[int] = None
-    company_id: Optional[int] = None
-    organization_id: Optional[int] = None
+    owner_id: int | None = None
+    company_id: int | None = None
+    organization_id: int | None = None
     created_at: datetime
     updated_at: datetime
 
 
 class EmployeeResponse(EmployeeBase):
     """Schema for employee API responses."""
+
     model_config = ConfigDict(from_attributes=True)
-    
+
     id: int
     user_id: int
     owner_id: int
@@ -289,16 +313,18 @@ class EmployeeResponse(EmployeeBase):
 
 class UserWithEmployeeResponse(UserResponse):
     """User response including employee details if available."""
-    employee_details: Optional[EmployeeResponse] = None
+
+    employee_details: EmployeeResponse | None = None
 
 
 class EmployeeWithUserResponse(EmployeeResponse):
     """
     Employee response enriched with user information.
-    
+
     Contains all employee fields plus the associated user's
     first_name, last_name, and email for display purposes.
     """
+
     first_name: str
     last_name: str
     email: str
@@ -306,7 +332,8 @@ class EmployeeWithUserResponse(EmployeeResponse):
 
 class UserListResponse(BaseModel):
     """Paginated user list response."""
-    items: List[UserResponse]
+
+    items: list[UserResponse]
     total: int
     page: int
     per_page: int
@@ -316,6 +343,7 @@ class UserListResponse(BaseModel):
 # ==============================================================================
 # Internal Schemas (Service-to-Service)
 # ==============================================================================
+
 
 class UserInternal(UserResponse):
     """
@@ -330,6 +358,7 @@ class UserInternal(UserResponse):
 # ==============================================================================
 # Audit Log Schemas
 # ==============================================================================
+
 
 class AuditLogCreate(BaseModel):
     """
@@ -352,15 +381,15 @@ class AuditLogCreate(BaseModel):
     """
 
     actor_id: int
-    actor_email: Optional[str] = None
-    actor_role: Optional[str] = None
-    impersonator_id: Optional[int] = None
-    organization_id: Optional[int] = None
+    actor_email: str | None = None
+    actor_role: str | None = None
+    impersonator_id: int | None = None
+    organization_id: int | None = None
     action: str = Field(..., min_length=1, max_length=100)
-    resource_type: Optional[str] = Field(None, max_length=100)
-    resource_id: Optional[str] = Field(None, max_length=100)
-    details: Optional[dict] = None
-    ip_address: Optional[str] = Field(None, max_length=45)
+    resource_type: str | None = Field(None, max_length=100)
+    resource_id: str | None = Field(None, max_length=100)
+    details: dict | None = None
+    ip_address: str | None = Field(None, max_length=45)
 
 
 class AuditLogResponse(BaseModel):
@@ -392,21 +421,21 @@ class AuditLogResponse(BaseModel):
     id: int
     timestamp: datetime
     actor_id: int
-    actor_email: Optional[str] = None
-    actor_role: Optional[str] = None
-    impersonator_id: Optional[int] = None
-    organization_id: Optional[int] = None
+    actor_email: str | None = None
+    actor_role: str | None = None
+    impersonator_id: int | None = None
+    organization_id: int | None = None
     action: str
-    resource_type: Optional[str] = None
-    resource_id: Optional[str] = None
-    details: Optional[dict] = None
-    ip_address: Optional[str] = None
+    resource_type: str | None = None
+    resource_id: str | None = None
+    details: dict | None = None
+    ip_address: str | None = None
 
 
 class AuditLogListResponse(BaseModel):
     """Paginated audit log list response."""
 
-    items: List[AuditLogResponse]
+    items: list[AuditLogResponse]
     total: int
     page: int
     per_page: int
@@ -416,6 +445,7 @@ class AuditLogListResponse(BaseModel):
 # ==============================================================================
 # Platform Setting Schemas
 # ==============================================================================
+
 
 class PlatformSettingCreate(BaseModel):
     """
@@ -429,7 +459,7 @@ class PlatformSettingCreate(BaseModel):
 
     key: str = Field(..., min_length=1, max_length=100)
     value: Any = None
-    description: Optional[str] = Field(None, max_length=500)
+    description: str | None = Field(None, max_length=500)
 
 
 class PlatformSettingUpdate(BaseModel):
@@ -442,7 +472,7 @@ class PlatformSettingUpdate(BaseModel):
     """
 
     value: Any = None
-    description: Optional[str] = Field(None, max_length=500)
+    description: str | None = Field(None, max_length=500)
 
 
 class PlatformSettingResponse(BaseModel):
@@ -461,13 +491,13 @@ class PlatformSettingResponse(BaseModel):
 
     key: str
     value: Any = None
-    description: Optional[str] = None
-    updated_by: Optional[int] = None
-    updated_at: Optional[datetime] = None
+    description: str | None = None
+    updated_by: int | None = None
+    updated_at: datetime | None = None
 
 
 class PlatformSettingListResponse(BaseModel):
     """List wrapper for platform settings (no pagination — small dataset)."""
 
-    items: List[PlatformSettingResponse]
+    items: list[PlatformSettingResponse]
     total: int

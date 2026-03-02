@@ -4,22 +4,21 @@ CRUD operations for Job service.
 Provides **async** database access functions for jobs and history.
 """
 
-from datetime import datetime, timezone
-from typing import Optional, List, Tuple
+from datetime import UTC, datetime
 
-from sqlalchemy import and_, or_, case, func, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models.job import Job, JobHistory, JobStatus, JobPriority
-from ..schemas.job import JobCreate, JobUpdate, JobStatusUpdate
+from ..models.job import Job, JobHistory, JobPriority, JobStatus
+from ..schemas.job import JobCreate, JobStatusUpdate, JobUpdate
 
 
-def _ensure_utc(dt: Optional[datetime]) -> Optional[datetime]:
+def _ensure_utc(dt: datetime | None) -> datetime | None:
     """Normalise a datetime to UTC-aware; leaves None and aware values unchanged."""
     if dt is None:
         return None
     if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
+        return dt.replace(tzinfo=UTC)
     return dt
 
 
@@ -27,7 +26,8 @@ def _ensure_utc(dt: Optional[datetime]) -> Optional[datetime]:
 # Job CRUD Operations
 # ==============================================================================
 
-async def get_job(db: AsyncSession, job_id: int) -> Optional[Job]:
+
+async def get_job(db: AsyncSession, job_id: int) -> Job | None:
     """
     Retrieve a job by ID.
 
@@ -44,16 +44,16 @@ async def get_job(db: AsyncSession, job_id: int) -> Optional[Job]:
 
 async def get_jobs(
     db: AsyncSession,
-    owner_id: Optional[int],
+    owner_id: int | None,
     skip: int = 0,
     limit: int = 100,
-    status: Optional[List[JobStatus]] = None,
-    priority: Optional[List[JobPriority]] = None,
-    employee_id: Optional[int] = None,
-    customer_id: Optional[int] = None,
-    start_date: Optional[datetime] = None,
-    end_date: Optional[datetime] = None,
-) -> Tuple[List[Job], int]:
+    status: list[JobStatus] | None = None,
+    priority: list[JobPriority] | None = None,
+    employee_id: int | None = None,
+    customer_id: int | None = None,
+    start_date: datetime | None = None,
+    end_date: datetime | None = None,
+) -> tuple[list[Job], int]:
     """
     Retrieve jobs with optional filtering and pagination.
 
@@ -105,11 +105,11 @@ async def get_jobs(
 
 async def get_jobs_for_calendar(
     db: AsyncSession,
-    owner_id: Optional[int],
+    owner_id: int | None,
     start_date: datetime,
     end_date: datetime,
-    employee_id: Optional[int] = None,
-) -> List[Job]:
+    employee_id: int | None = None,
+) -> list[Job]:
     """
     Retrieve jobs for calendar view within a date range.
 
@@ -147,10 +147,10 @@ async def get_jobs_for_calendar(
 
 async def get_unscheduled_jobs(
     db: AsyncSession,
-    owner_id: Optional[int],
+    owner_id: int | None,
     skip: int = 0,
     limit: int = 50,
-) -> Tuple[List[Job], int]:
+) -> tuple[list[Job], int]:
     """
     Retrieve unscheduled jobs (job queue).
 
@@ -190,7 +190,9 @@ async def get_unscheduled_jobs(
         stmt.order_by(
             priority_rank.desc(),  # Highest priority first
             Job.created_at.asc(),  # Oldest first
-        ).offset(skip).limit(limit)
+        )
+        .offset(skip)
+        .limit(limit)
     )
     jobs = list(result.scalars().all())
 
@@ -240,8 +242,13 @@ async def create_job(db: AsyncSession, job_data: JobCreate) -> Job:
 
     # Create history entry
     await create_job_history(
-        db, db_job.id, job_data.created_by_id,
-        "create", None, None, None,
+        db,
+        db_job.id,
+        job_data.created_by_id,
+        "create",
+        None,
+        None,
+        None,
     )
 
     return db_job
@@ -252,7 +259,7 @@ async def update_job(
     job_id: int,
     job_data: JobUpdate,
     changed_by_id: int,
-) -> Optional[Job]:
+) -> Job | None:
     """
     Update an existing job.
 
@@ -275,8 +282,11 @@ async def update_job(
         old_value = getattr(db_job, field)
         if old_value != new_value:
             await create_job_history(
-                db, job_id, changed_by_id,
-                "update", field,
+                db,
+                job_id,
+                changed_by_id,
+                "update",
+                field,
                 str(old_value) if old_value else None,
                 str(new_value) if new_value else None,
             )
@@ -301,7 +311,7 @@ async def update_job_status(
     job_id: int,
     status_data: JobStatusUpdate,
     changed_by_id: int,
-) -> Optional[Job]:
+) -> Job | None:
     """
     Update just the job status.
 
@@ -325,10 +335,15 @@ async def update_job_status(
         db_job.actual_duration = status_data.actual_duration
 
     await create_job_history(
-        db, job_id, changed_by_id,
-        "status_change", "status",
+        db,
+        job_id,
+        changed_by_id,
+        "status_change",
+        "status",
         old_status if isinstance(old_status, str) else old_status.value,
-        status_data.status.value if hasattr(status_data.status, 'value') else str(status_data.status),
+        status_data.status.value
+        if hasattr(status_data.status, "value")
+        else str(status_data.status),
     )
 
     await db.commit()
@@ -362,14 +377,15 @@ async def delete_job(db: AsyncSession, job_id: int) -> bool:
 # Job History CRUD Operations
 # ==============================================================================
 
+
 async def create_job_history(
     db: AsyncSession,
     job_id: int,
     changed_by_id: int,
     change_type: str,
-    field_changed: Optional[str],
-    old_value: Optional[str],
-    new_value: Optional[str],
+    field_changed: str | None,
+    old_value: str | None,
+    new_value: str | None,
 ) -> JobHistory:
     """
     Create a job history entry.
@@ -407,7 +423,7 @@ async def get_job_history(
     job_id: int,
     skip: int = 0,
     limit: int = 50,
-) -> List[JobHistory]:
+) -> list[JobHistory]:
     """
     Retrieve history for a job.
 

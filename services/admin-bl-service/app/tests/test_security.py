@@ -19,7 +19,6 @@ import httpx
 import pytest
 from httpx import AsyncClient
 
-
 # ==========================================================================
 # Role Enforcement — Non-Superadmin Rejection
 # ==========================================================================
@@ -30,7 +29,8 @@ class TestRoleEnforcement:
 
     @pytest.mark.asyncio
     async def test_owner_cannot_list_organizations(
-        self, owner_client: AsyncClient,
+        self,
+        owner_client: AsyncClient,
     ) -> None:
         """Owner role must not access the organizations listing."""
         resp = await owner_client.get(
@@ -41,7 +41,8 @@ class TestRoleEnforcement:
 
     @pytest.mark.asyncio
     async def test_owner_cannot_create_organization(
-        self, owner_client: AsyncClient,
+        self,
+        owner_client: AsyncClient,
     ) -> None:
         """Owner role must not create organizations."""
         resp = await owner_client.post(
@@ -53,7 +54,8 @@ class TestRoleEnforcement:
 
     @pytest.mark.asyncio
     async def test_owner_cannot_suspend_organization(
-        self, owner_client: AsyncClient,
+        self,
+        owner_client: AsyncClient,
     ) -> None:
         """Owner role must not be able to suspend organizations."""
         resp = await owner_client.post(
@@ -65,7 +67,8 @@ class TestRoleEnforcement:
 
     @pytest.mark.asyncio
     async def test_owner_cannot_access_audit_logs(
-        self, owner_client: AsyncClient,
+        self,
+        owner_client: AsyncClient,
     ) -> None:
         """Owner role must not access audit logs."""
         resp = await owner_client.get(
@@ -76,7 +79,8 @@ class TestRoleEnforcement:
 
     @pytest.mark.asyncio
     async def test_owner_cannot_access_settings(
-        self, owner_client: AsyncClient,
+        self,
+        owner_client: AsyncClient,
     ) -> None:
         """Owner role must not access platform settings."""
         resp = await owner_client.get(
@@ -87,7 +91,8 @@ class TestRoleEnforcement:
 
     @pytest.mark.asyncio
     async def test_owner_cannot_list_users_cross_tenant(
-        self, owner_client: AsyncClient,
+        self,
+        owner_client: AsyncClient,
     ) -> None:
         """Owner role must not access cross-tenant user listing."""
         resp = await owner_client.get(
@@ -116,16 +121,26 @@ class TestSuperadminAccess:
         mock_http_client.get.return_value = httpx.Response(
             200,
             json={
-                "items": [{
-                    "id": 1, "name": "Acme", "slug": "acme",
-                    "is_active": True, "billing_email": None,
-                    "billing_plan": "free", "max_users": 50,
-                    "max_customers": 500, "suspended_at": None,
-                    "suspended_reason": None,
-                    "created_at": "2026-01-01T00:00:00",
-                    "updated_at": "2026-01-01T00:00:00",
-                }],
-                "total": 1, "page": 1, "per_page": 50, "pages": 1,
+                "items": [
+                    {
+                        "id": 1,
+                        "name": "Acme",
+                        "slug": "acme",
+                        "is_active": True,
+                        "billing_email": None,
+                        "billing_plan": "free",
+                        "max_users": 50,
+                        "max_customers": 500,
+                        "suspended_at": None,
+                        "suspended_reason": None,
+                        "created_at": "2026-01-01T00:00:00",
+                        "updated_at": "2026-01-01T00:00:00",
+                    }
+                ],
+                "total": 1,
+                "page": 1,
+                "per_page": 50,
+                "pages": 1,
             },
         )
         resp = await client.get(
@@ -177,14 +192,20 @@ class TestSuperadminAccess:
             json={
                 "items": [
                     {
-                        "id": 1, "email": "owner@demo.com", "role": "owner",
-                        "first_name": "Owner", "last_name": "User",
+                        "id": 1,
+                        "email": "owner@demo.com",
+                        "role": "owner",
+                        "first_name": "Owner",
+                        "last_name": "User",
                         "is_active": True,
                         "created_at": "2026-01-01T00:00:00",
                         "updated_at": "2026-01-01T00:00:00",
                     },
                 ],
-                "total": 1, "page": 1, "per_page": 50, "pages": 1,
+                "total": 1,
+                "page": 1,
+                "per_page": 50,
+                "pages": 1,
             },
         )
         resp = await client.get(

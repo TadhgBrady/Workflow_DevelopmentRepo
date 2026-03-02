@@ -4,27 +4,39 @@ API routes for Job service.
 Defines all **async** HTTP endpoints for job/calendar operations.
 """
 
-from typing import Optional, List
+import sys
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-import sys
 sys.path.append("../../../shared")
 from common.database import get_async_db
 from common.schemas import HealthResponse
 
-from ..models.job import JobStatus, JobPriority
-from ..schemas import (
-    JobCreate, JobUpdate, JobStatusUpdate, JobResponse,
-    JobWithHistoryResponse, JobListResponse,
-    JobHistoryResponse, CalendarEventResponse,
-    CalendarViewResponse, JobQueueResponse
-)
 from ..crud import (
-    get_job, get_jobs, get_jobs_for_calendar, get_unscheduled_jobs,
-    create_job, update_job, update_job_status, delete_job,
-    get_job_history
+    create_job,
+    delete_job,
+    get_job,
+    get_job_history,
+    get_jobs,
+    get_jobs_for_calendar,
+    get_unscheduled_jobs,
+    update_job,
+    update_job_status,
+)
+from ..models.job import JobPriority, JobStatus
+from ..schemas import (
+    CalendarEventResponse,
+    CalendarViewResponse,
+    JobCreate,
+    JobHistoryResponse,
+    JobListResponse,
+    JobQueueResponse,
+    JobResponse,
+    JobStatusUpdate,
+    JobUpdate,
+    JobWithHistoryResponse,
 )
 
 # Create router with prefix
@@ -35,6 +47,7 @@ router = APIRouter(prefix="/api/v1", tags=["jobs"])
 # Health Check
 # ==============================================================================
 
+
 @router.get("/health", response_model=HealthResponse)
 async def health_check() -> HealthResponse:
     """Health check endpoint."""
@@ -42,7 +55,7 @@ async def health_check() -> HealthResponse:
         status="healthy",
         service="job-service",
         version="1.0.0",
-        timestamp=datetime.utcnow()
+        timestamp=datetime.utcnow(),
     )
 
 
@@ -50,17 +63,22 @@ async def health_check() -> HealthResponse:
 # Job Endpoints
 # ==============================================================================
 
+
 @router.get("/jobs", response_model=JobListResponse)
 async def list_jobs(
-    owner_id: Optional[int] = Query(None, description="Owner's user ID (None for superadmin = all tenants)"),
+    owner_id: int | None = Query(
+        None, description="Owner's user ID (None for superadmin = all tenants)"
+    ),
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
-    status: Optional[List[JobStatus]] = Query(None, description="Filter by status(es)"),
-    priority: Optional[List[JobPriority]] = Query(None, description="Filter by priority(ies)"),
-    employee_id: Optional[int] = Query(None, description="Filter by assigned employee"),
-    customer_id: Optional[int] = Query(None, description="Filter by customer"),
-    start_date: Optional[datetime] = Query(None, description="Jobs starting after"),
-    end_date: Optional[datetime] = Query(None, description="Jobs ending before"),
+    status: list[JobStatus] | None = Query(None, description="Filter by status(es)"),
+    priority: list[JobPriority] | None = Query(
+        None, description="Filter by priority(ies)"
+    ),
+    employee_id: int | None = Query(None, description="Filter by assigned employee"),
+    customer_id: int | None = Query(None, description="Filter by customer"),
+    start_date: datetime | None = Query(None, description="Jobs starting after"),
+    end_date: datetime | None = Query(None, description="Jobs ending before"),
     db: AsyncSession = Depends(get_async_db),
 ) -> JobListResponse:
     """List jobs with optional filtering and pagination."""
@@ -101,7 +119,9 @@ async def create_new_job(
 
 @router.get("/jobs/queue", response_model=JobQueueResponse)
 async def get_job_queue(
-    owner_id: Optional[int] = Query(None, description="Owner's user ID (None for superadmin = all tenants)"),
+    owner_id: int | None = Query(
+        None, description="Owner's user ID (None for superadmin = all tenants)"
+    ),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     db: AsyncSession = Depends(get_async_db),
@@ -121,10 +141,12 @@ async def get_job_queue(
 
 @router.get("/jobs/calendar", response_model=CalendarViewResponse)
 async def get_calendar_view(
-    owner_id: Optional[int] = Query(None, description="Owner's user ID (None for superadmin = all tenants)"),
+    owner_id: int | None = Query(
+        None, description="Owner's user ID (None for superadmin = all tenants)"
+    ),
     start_date: datetime = Query(..., description="Start of date range"),
     end_date: datetime = Query(..., description="End of date range"),
-    employee_id: Optional[int] = Query(None, description="Filter by employee"),
+    employee_id: int | None = Query(None, description="Filter by employee"),
     db: AsyncSession = Depends(get_async_db),
 ) -> CalendarViewResponse:
     """
@@ -221,13 +243,13 @@ async def delete_existing_job(
         )
 
 
-@router.get("/jobs/{job_id}/history", response_model=List[JobHistoryResponse])
+@router.get("/jobs/{job_id}/history", response_model=list[JobHistoryResponse])
 async def get_job_history_endpoint(
     job_id: int,
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     db: AsyncSession = Depends(get_async_db),
-) -> List[JobHistoryResponse]:
+) -> list[JobHistoryResponse]:
     """Get change history for a job."""
     job = await get_job(db, job_id)
     if not job:

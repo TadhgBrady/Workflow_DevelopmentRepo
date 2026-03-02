@@ -4,42 +4,71 @@ API routes for User service.
 Defines all **async** HTTP endpoints for user and employee operations.
 """
 
-from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+import sys
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-import sys
 sys.path.append("../../../shared")
-from common.database import get_async_db
-from common.schemas import HealthResponse
-from common.exceptions import NotFoundError, ConflictError
+from datetime import datetime
 
-from ..schemas import (
-    UserCreate, UserUpdate, UserResponse, UserListResponse,
-    EmployeeCreate, EmployeeUpdate, EmployeeResponse,
-    UserWithEmployeeResponse, EmployeeWithUserResponse,
-    CompanyCreate, CompanyUpdate, CompanyResponse,
-    OrganizationCreate, OrganizationUpdate, OrganizationResponse,
-    AuditLogCreate, AuditLogResponse, AuditLogListResponse,
-    PlatformSettingUpdate, PlatformSettingResponse,
-    PlatformSettingListResponse,
-    PasswordUpdate,
-)
+from common.database import get_async_db
+from common.exceptions import ConflictError, NotFoundError
+from common.schemas import HealthResponse
+
 from ..crud import (
-    get_user, get_user_by_email, get_users, create_user,
-    update_user, delete_user, get_employee, get_employee_by_user_id,
-    get_employees_by_owner, create_employee, update_employee,
-    get_company, create_company, update_company,
-    get_organizations, get_organization, create_organization,
-    update_organization, suspend_organization, unsuspend_organization,
-    get_audit_logs, create_audit_log,
-    get_platform_settings, get_platform_setting,
-    upsert_platform_setting,
+    create_audit_log,
+    create_company,
+    create_employee,
+    create_organization,
+    create_user,
+    delete_user,
+    get_audit_logs,
+    get_company,
+    get_employee,
+    get_employee_by_user_id,
+    get_employees_by_owner,
+    get_organization,
+    get_organizations,
     get_password_hash,
+    get_platform_setting,
+    get_platform_settings,
+    get_user,
+    get_user_by_email,
+    get_users,
+    suspend_organization,
+    unsuspend_organization,
+    update_company,
+    update_employee,
+    update_organization,
+    update_user,
+    upsert_platform_setting,
 )
 from ..models.user import UserRole
-
-from datetime import datetime
+from ..schemas import (
+    AuditLogCreate,
+    AuditLogListResponse,
+    AuditLogResponse,
+    CompanyCreate,
+    CompanyResponse,
+    CompanyUpdate,
+    EmployeeCreate,
+    EmployeeResponse,
+    EmployeeUpdate,
+    EmployeeWithUserResponse,
+    OrganizationCreate,
+    OrganizationResponse,
+    OrganizationUpdate,
+    PasswordUpdate,
+    PlatformSettingListResponse,
+    PlatformSettingResponse,
+    PlatformSettingUpdate,
+    UserCreate,
+    UserListResponse,
+    UserResponse,
+    UserUpdate,
+    UserWithEmployeeResponse,
+)
 
 # Create router with prefix
 router = APIRouter(prefix="/api/v1", tags=["users"])
@@ -48,6 +77,7 @@ router = APIRouter(prefix="/api/v1", tags=["users"])
 # ==============================================================================
 # Health Check
 # ==============================================================================
+
 
 @router.get("/health", response_model=HealthResponse)
 async def health_check() -> HealthResponse:
@@ -60,7 +90,7 @@ async def health_check() -> HealthResponse:
         status="healthy",
         service="user-service",
         version="1.0.0",
-        timestamp=datetime.utcnow()
+        timestamp=datetime.utcnow(),
     )
 
 
@@ -68,15 +98,18 @@ async def health_check() -> HealthResponse:
 # User Endpoints
 # ==============================================================================
 
+
 @router.get("/users", response_model=UserListResponse)
 async def list_users(
     skip: int = Query(0, ge=0, description="Number of records to skip"),
     limit: int = Query(100, ge=1, le=1000, description="Max records to return"),
-    page: Optional[int] = Query(None, ge=1, description="Page number (overrides skip)"),
-    per_page: Optional[int] = Query(None, ge=1, le=1000, description="Items per page (overrides limit)"),
-    owner_id: Optional[int] = Query(None, description="Filter by owner ID"),
-    is_active: Optional[bool] = Query(None, description="Filter by active status"),
-    role: Optional[UserRole] = Query(None, description="Filter by role"),
+    page: int | None = Query(None, ge=1, description="Page number (overrides skip)"),
+    per_page: int | None = Query(
+        None, ge=1, le=1000, description="Items per page (overrides limit)"
+    ),
+    owner_id: int | None = Query(None, description="Filter by owner ID"),
+    is_active: bool | None = Query(None, description="Filter by active status"),
+    role: UserRole | None = Query(None, description="Filter by role"),
     db: AsyncSession = Depends(get_async_db),
 ) -> UserListResponse:
     """
@@ -115,7 +148,9 @@ async def list_users(
         role=role,
     )
 
-    pages = (total + effective_limit - 1) // effective_limit if effective_limit > 0 else 0
+    pages = (
+        (total + effective_limit - 1) // effective_limit if effective_limit > 0 else 0
+    )
     current_page = (effective_skip // effective_limit) + 1 if effective_limit > 0 else 1
 
     return UserListResponse(
@@ -294,7 +329,9 @@ async def update_user_password(
     return UserResponse.model_validate(db_user)
 
 
-@router.post("/employees", response_model=EmployeeResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/employees", response_model=EmployeeResponse, status_code=status.HTTP_201_CREATED
+)
 async def create_employee_details(
     employee_data: EmployeeCreate,
     db: AsyncSession = Depends(get_async_db),
@@ -421,7 +458,7 @@ async def list_user_employees(
         list[EmployeeWithUserResponse]: List of employees with associated user data
     """
     employees, _ = await get_employees_by_owner(db, user_id, skip, limit)
-    
+
     # Build enriched response with user data
     return [
         EmployeeWithUserResponse(
@@ -438,7 +475,10 @@ async def list_user_employees(
 # Company Endpoints
 # ==============================================================================
 
-@router.post("/companies", response_model=CompanyResponse, status_code=status.HTTP_201_CREATED)
+
+@router.post(
+    "/companies", response_model=CompanyResponse, status_code=status.HTTP_201_CREATED
+)
 async def create_new_company(
     company_data: CompanyCreate,
     db: AsyncSession = Depends(get_async_db),
@@ -519,13 +559,17 @@ async def update_existing_company(
 
 from pydantic import BaseModel
 
+
 class AuthenticateRequest(BaseModel):
     """Internal request body for credential verification."""
+
     email: str
     password: str
 
+
 class AuthenticateResponse(BaseModel):
     """Internal response for credential verification."""
+
     authenticated: bool
     user_id: int | None = None
     email: str | None = None
@@ -586,11 +630,12 @@ async def internal_authenticate(
 # Organization Endpoints
 # ==============================================================================
 
+
 @router.get("/organizations", response_model=dict)
 async def list_organizations(
     page: int = Query(1, ge=1, description="Page number"),
     per_page: int = Query(50, ge=1, le=100, description="Items per page"),
-    is_active: Optional[bool] = Query(None, description="Filter by active status"),
+    is_active: bool | None = Query(None, description="Filter by active status"),
     db: AsyncSession = Depends(get_async_db),
 ) -> dict:
     """
@@ -599,10 +644,12 @@ async def list_organizations(
     Used by admin-bl-service for platform administration.
     """
     skip = (page - 1) * per_page
-    organizations, total = await get_organizations(db, skip=skip, limit=per_page, is_active=is_active)
-    
+    organizations, total = await get_organizations(
+        db, skip=skip, limit=per_page, is_active=is_active
+    )
+
     pages = (total + per_page - 1) // per_page if per_page > 0 else 0
-    
+
     return {
         "items": [OrganizationResponse.model_validate(org) for org in organizations],
         "total": total,
@@ -612,7 +659,11 @@ async def list_organizations(
     }
 
 
-@router.post("/organizations", response_model=OrganizationResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/organizations",
+    response_model=OrganizationResponse,
+    status_code=status.HTTP_201_CREATED,
+)
 async def create_new_organization(
     organization_data: OrganizationCreate,
     db: AsyncSession = Depends(get_async_db),
@@ -624,10 +675,13 @@ async def create_new_organization(
     """
     # Check for duplicate slug
     from ..crud import get_organization_by_slug
+
     existing = await get_organization_by_slug(db, organization_data.slug)
     if existing:
-        raise ConflictError(f"Organization with slug '{organization_data.slug}' already exists")
-    
+        raise ConflictError(
+            f"Organization with slug '{organization_data.slug}' already exists"
+        )
+
     organization = await create_organization(db, organization_data)
     return OrganizationResponse.model_validate(organization)
 
@@ -645,7 +699,7 @@ async def get_organization_by_id(
     organization = await get_organization(db, org_id)
     if not organization:
         raise NotFoundError(f"Organization {org_id} not found")
-    
+
     return OrganizationResponse.model_validate(organization)
 
 
@@ -663,7 +717,7 @@ async def update_organization_by_id(
     organization = await update_organization(db, org_id, organization_data)
     if not organization:
         raise NotFoundError(f"Organization {org_id} not found")
-    
+
     return OrganizationResponse.model_validate(organization)
 
 
@@ -671,7 +725,7 @@ async def update_organization_by_id(
 async def suspend_organization_by_id(
     org_id: int,
     db: AsyncSession = Depends(get_async_db),
-    reason: Optional[str] = Query(None, description="Reason for suspension"),
+    reason: str | None = Query(None, description="Reason for suspension"),
 ) -> OrganizationResponse:
     """
     Suspend an organization.
@@ -681,7 +735,7 @@ async def suspend_organization_by_id(
     organization = await suspend_organization(db, org_id, reason)
     if not organization:
         raise NotFoundError(f"Organization {org_id} not found")
-    
+
     return OrganizationResponse.model_validate(organization)
 
 
@@ -698,7 +752,7 @@ async def unsuspend_organization_by_id(
     organization = await unsuspend_organization(db, org_id)
     if not organization:
         raise NotFoundError(f"Organization {org_id} not found")
-    
+
     return OrganizationResponse.model_validate(organization)
 
 
@@ -706,14 +760,15 @@ async def unsuspend_organization_by_id(
 # Audit Log Endpoints
 # ==============================================================================
 
+
 @router.get("/audit-logs", response_model=AuditLogListResponse)
 async def list_audit_logs(
     page: int = Query(1, ge=1, description="Page number"),
     per_page: int = Query(50, ge=1, le=200, description="Items per page"),
-    organization_id: Optional[int] = Query(None, description="Filter by organization"),
-    actor_id: Optional[int] = Query(None, description="Filter by acting user"),
-    action: Optional[str] = Query(None, description="Filter by action string"),
-    resource_type: Optional[str] = Query(None, description="Filter by resource type"),
+    organization_id: int | None = Query(None, description="Filter by organization"),
+    actor_id: int | None = Query(None, description="Filter by acting user"),
+    action: str | None = Query(None, description="Filter by action string"),
+    resource_type: str | None = Query(None, description="Filter by resource type"),
     db: AsyncSession = Depends(get_async_db),
 ) -> AuditLogListResponse:
     """
@@ -785,6 +840,7 @@ async def create_audit_log_entry(
 # ==============================================================================
 # Platform Settings Endpoints
 # ==============================================================================
+
 
 @router.get("/platform-settings", response_model=PlatformSettingListResponse)
 async def list_platform_settings_endpoint(

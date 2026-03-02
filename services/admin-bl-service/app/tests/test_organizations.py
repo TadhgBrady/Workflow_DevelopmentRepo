@@ -12,12 +12,11 @@ Coverage:
 All tests use mocked HTTP calls — no real network or database.
 """
 
-import pytest
-import httpx
 from unittest.mock import AsyncMock
 
+import httpx
+import pytest
 from httpx import AsyncClient
-
 
 # ==============================================================================
 # Sample Data
@@ -42,6 +41,7 @@ SAMPLE_ORG: dict = {
 # ==============================================================================
 # Organization CRUD Tests
 # ==============================================================================
+
 
 class TestListOrganizations:
     """Tests for GET /api/v1/admin/organizations."""
@@ -311,13 +311,12 @@ class TestSuspendOrganization:
 # Health Check
 # ==============================================================================
 
+
 class TestHealthCheck:
     """Tests for GET /api/v1/health."""
 
     @pytest.mark.asyncio
-    async def test_health_check_returns_200(
-        self, client: AsyncClient
-    ) -> None:
+    async def test_health_check_returns_200(self, client: AsyncClient) -> None:
         """
         Verify health check endpoint works without authentication.
 
@@ -333,6 +332,7 @@ class TestHealthCheck:
 # ==============================================================================
 # Get User Endpoint
 # ==============================================================================
+
 
 class TestGetUserEndpoint:
     """Tests for GET /api/v1/admin/users/{user_id}."""
@@ -404,6 +404,7 @@ class TestGetUserEndpoint:
 # ==============================================================================
 # Organization Update Security
 # ==============================================================================
+
 
 class TestOrganizationUpdateSecurity:
     """Tests that non-superadmin cannot update organizations."""

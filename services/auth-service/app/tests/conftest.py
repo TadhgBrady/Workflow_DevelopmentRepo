@@ -6,8 +6,8 @@ to ensure tests run without external dependencies.
 Path resolution is handled by pytest.ini (pythonpath setting).
 """
 
+from collections.abc import AsyncGenerator
 from datetime import datetime
-from typing import AsyncGenerator
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -20,14 +20,14 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import StaticPool
 
-from common.database import Base, get_async_db
-from app.main import app
 from app.crud.auth import (
     create_access_token,
     create_refresh_token,
     store_refresh_token,
 )
+from app.main import app
 from app.models.auth import RefreshToken
+from common.database import Base, get_async_db
 
 # ---------------------------------------------------------------------------
 # Async in-memory SQLite engine
@@ -51,6 +51,7 @@ TestingAsyncSession = async_sessionmaker(
 # ---------------------------------------------------------------------------
 # Auto-patch Redis for ALL tests (no real Redis needed)
 # ---------------------------------------------------------------------------
+
 
 @pytest.fixture(autouse=True)
 def _mock_redis():
@@ -96,6 +97,7 @@ def _mock_httpx_client():
 # Database session
 # ---------------------------------------------------------------------------
 
+
 @pytest.fixture()
 async def db_session() -> AsyncGenerator[AsyncSession, None]:
     """Yield a fresh async database session with a clean schema."""
@@ -113,9 +115,11 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
 # HTTP client
 # ---------------------------------------------------------------------------
 
+
 @pytest.fixture()
 async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
     """Yield an ``AsyncClient`` backed by the in-memory test database."""
+
     async def _override_get_async_db() -> AsyncGenerator[AsyncSession, None]:
         yield db_session
 
@@ -131,6 +135,7 @@ async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
 # ---------------------------------------------------------------------------
 # Sample data
 # ---------------------------------------------------------------------------
+
 
 @pytest.fixture()
 def sample_user() -> dict:
@@ -168,6 +173,7 @@ def sample_superadmin() -> dict:
 # ---------------------------------------------------------------------------
 # Token fixtures
 # ---------------------------------------------------------------------------
+
 
 @pytest.fixture()
 def access_token_for_owner(sample_user: dict) -> tuple[str, str, datetime]:

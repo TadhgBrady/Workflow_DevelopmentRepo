@@ -6,19 +6,19 @@ Path resolution is handled by pytest.ini (pythonpath setting), so no
 manual sys.path manipulation is needed here.
 """
 
-import pytest
+from collections.abc import Generator
 from datetime import datetime
-from typing import Generator
 
+import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
 from app.dependencies import CurrentUser, get_current_user
-
+from app.main import app
 
 # ==============================================================================
 # Helper Factories
 # ==============================================================================
+
 
 def _make_owner() -> CurrentUser:
     """Create a mock owner user for dependency injection."""
@@ -33,6 +33,7 @@ def _make_employee() -> CurrentUser:
 # ==============================================================================
 # Client Fixtures
 # ==============================================================================
+
 
 @pytest.fixture
 def owner_client() -> Generator[TestClient, None, None]:
@@ -71,6 +72,7 @@ def employee_client() -> Generator[TestClient, None, None]:
 # ==============================================================================
 # Sample Data Fixtures
 # ==============================================================================
+
 
 @pytest.fixture
 def sample_customer() -> dict:

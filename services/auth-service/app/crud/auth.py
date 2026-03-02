@@ -22,9 +22,9 @@ Security notes
 import hashlib
 import logging
 import secrets
+import sys
 import uuid
-from datetime import datetime, timedelta, timezone
-from typing import Optional
+from datetime import UTC, datetime, timedelta
 
 from jose import JWTError, jwt
 from sqlalchemy import delete, select, update
@@ -33,7 +33,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..models.auth import RefreshToken, TokenBlacklist
 from ..schemas.auth import TokenPayload
 
-import sys
 sys.path.append("../../shared")
 from common.config import settings
 from common.redis import get_redis
@@ -57,16 +56,17 @@ _BLACKLIST_PREFIX: str = "bl:"
 # Token Creation  (CPU-only — no I/O, stays synchronous)
 # ==============================================================================
 
+
 def create_access_token(
     user_id: int,
     email: str,
     role: str,
-    owner_id: Optional[int] = None,
-    company_id: Optional[int] = None,
-    organization_id: Optional[int] = None,
-    acting_as: Optional[int] = None,
-    impersonator_id: Optional[int] = None,
-    expires_delta: Optional[timedelta] = None,
+    owner_id: int | None = None,
+    company_id: int | None = None,
+    organization_id: int | None = None,
+    acting_as: int | None = None,
+    impersonator_id: int | None = None,
+    expires_delta: timedelta | None = None,
 ) -> tuple[str, str, datetime]:
     """
     Create a signed JWT access token.
@@ -95,8 +95,10 @@ def create_access_token(
         Tuple of ``(encoded_jwt, jti, expiry_datetime)``.
     """
     jti: str = uuid.uuid4().hex
-    now: datetime = datetime.now(timezone.utc)
-    expire: datetime = now + (expires_delta or timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
+    now: datetime = datetime.now(UTC)
+    expire: datetime = now + (
+        expires_delta or timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    )
 
     payload: dict = {
         "sub": str(user_id),
@@ -144,9 +146,9 @@ def create_impersonation_token(
     target_user_id: int,
     target_email: str,
     target_role: str,
-    target_owner_id: Optional[int],
-    target_company_id: Optional[int],
-    target_organization_id: Optional[int],
+    target_owner_id: int | None,
+    target_company_id: int | None,
+    target_organization_id: int | None,
     impersonator_id: int,
 ) -> tuple[str, str, datetime]:
     """
@@ -196,6 +198,7 @@ def create_impersonation_token(
 # Token Hashing / Decoding  (CPU-only)
 # ==============================================================================
 
+
 def hash_token(token: str) -> str:
     """
     Compute the SHA-256 hex digest of a token value.
@@ -209,7 +212,7 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def decode_access_token(token: str) -> Optional[TokenPayload]:
+def decode_access_token(token: str) -> TokenPayload | None:
     """
     Decode and validate a JWT access token.
 
@@ -231,13 +234,14 @@ def decode_access_token(token: str) -> Optional[TokenPayload]:
 # Refresh Token Persistence  (async)
 # ==============================================================================
 
+
 async def store_refresh_token(
     db: AsyncSession,
     user_id: int,
     owner_id: int,
     raw_token: str,
-    device_info: Optional[str] = None,
-    ip_address: Optional[str] = None,
+    device_info: str | None = None,
+    ip_address: str | None = None,
     expires_days: int = REFRESH_TOKEN_EXPIRE_DAYS,
 ) -> RefreshToken:
     """
@@ -256,7 +260,7 @@ async def store_refresh_token(
         The newly created ``RefreshToken`` row.
     """
     token_hash: str = hash_token(raw_token)
-    expires_at: datetime = datetime.now(timezone.utc) + timedelta(days=expires_days)
+    expires_at: datetime = datetime.now(UTC) + timedelta(days=expires_days)
 
     db_token = RefreshToken(
         user_id=user_id,
@@ -277,7 +281,7 @@ async def store_refresh_token(
 async def verify_refresh_token(
     db: AsyncSession,
     raw_token: str,
-) -> Optional[RefreshToken]:
+) -> RefreshToken | None:
     """
     Look up a refresh token by its hash and validate it.
 
@@ -297,7 +301,7 @@ async def verify_refresh_token(
             RefreshToken.is_revoked == False,  # noqa: E712
         )
     )
-    db_token: Optional[RefreshToken] = result.scalar_one_or_none()
+    db_token: RefreshToken | None = result.scalar_one_or_none()
 
     if db_token is None:
         return None
@@ -314,6 +318,7 @@ async def verify_refresh_token(
 # ==============================================================================
 # Revocation  (async)
 # ==============================================================================
+
 
 async def revoke_refresh_token(db: AsyncSession, raw_token: str) -> bool:
     """
@@ -334,7 +339,7 @@ async def revoke_refresh_token(db: AsyncSession, raw_token: str) -> bool:
             RefreshToken.is_revoked == False,  # noqa: E712
         )
     )
-    db_token: Optional[RefreshToken] = result.scalar_one_or_none()
+    db_token: RefreshToken | None = result.scalar_one_or_none()
 
     if db_token is None:
         return False
@@ -371,6 +376,7 @@ async def revoke_all_user_tokens(db: AsyncSession, user_id: int) -> int:
 # Access Token Blacklist  (Redis-first, Postgres fallback)
 # ==============================================================================
 
+
 async def blacklist_access_token(
     db: AsyncSession,
     jti: str,
@@ -388,8 +394,8 @@ async def blacklist_access_token(
         expires_at: When the JWT would have naturally expired.
     """
     # ---- Redis (sub-millisecond lookups) ----
-    now = datetime.now(timezone.utc)
-    exp = expires_at if expires_at.tzinfo else expires_at.replace(tzinfo=timezone.utc)
+    now = datetime.now(UTC)
+    exp = expires_at if expires_at.tzinfo else expires_at.replace(tzinfo=UTC)
     ttl_seconds: int = int((exp - now).total_seconds())
     if ttl_seconds > 0:
         try:
@@ -410,7 +416,7 @@ async def blacklist_access_token(
 
 async def is_token_blacklisted(
     jti: str,
-    db: Optional[AsyncSession] = None,
+    db: AsyncSession | None = None,
 ) -> bool:
     """
     Check whether an access token's JTI has been blacklisted.
@@ -447,6 +453,7 @@ async def is_token_blacklisted(
 # Maintenance  (async)
 # ==============================================================================
 
+
 async def cleanup_expired_tokens(db: AsyncSession) -> dict[str, int]:
     """
     Delete expired refresh tokens and blacklist entries.
@@ -460,7 +467,7 @@ async def cleanup_expired_tokens(db: AsyncSession) -> dict[str, int]:
     Returns:
         Dictionary with counts of deleted rows per table.
     """
-    now: datetime = datetime.now(timezone.utc)
+    now: datetime = datetime.now(UTC)
 
     refresh_result = await db.execute(
         delete(RefreshToken)

@@ -30,22 +30,21 @@ GET    /api/v1/health                       – Health check.
 """
 
 import logging
+import sys
 from datetime import datetime
-from typing import Optional
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, Query
-
-import sys
-from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
 from common.schemas import HealthResponse
 
+from .. import service_client
 from ..dependencies import CurrentUser, require_superadmin
 from ..schemas import (
-    AuditLogListResponse,
     AdminUserListResponse,
     AdminUserResponse,
+    AuditLogListResponse,
     MessageResponse,
     OrganizationCreateRequest,
     OrganizationListResponse,
@@ -56,7 +55,6 @@ from ..schemas import (
     PlatformSettingUpdateRequest,
     SuspendRequest,
 )
-from .. import service_client
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +65,7 @@ router = APIRouter(prefix="/api/v1", tags=["admin"])
 # ==============================================================================
 # Health Check
 # ==============================================================================
+
 
 @router.get("/health", response_model=HealthResponse)
 async def health_check() -> HealthResponse:
@@ -88,11 +87,12 @@ async def health_check() -> HealthResponse:
 # Organization Management
 # ==============================================================================
 
+
 @router.get("/admin/organizations", response_model=OrganizationListResponse)
 async def list_organizations(
     page: int = Query(1, ge=1, description="Page number"),
     per_page: int = Query(50, ge=1, le=100, description="Items per page"),
-    is_active: Optional[bool] = Query(None, description="Filter by active status"),
+    is_active: bool | None = Query(None, description="Filter by active status"),
     current_user: CurrentUser = Depends(require_superadmin),
 ) -> OrganizationListResponse:
     """
@@ -140,16 +140,22 @@ async def create_organization(
     )
 
     # Audit trail
-    await service_client.create_audit_log({
-        "actor_id": current_user.user_id,
-        "actor_email": current_user.email,
-        "actor_role": current_user.role,
-        "impersonator_id": current_user.impersonator_id,
-        "action": "organization.create",
-        "resource_type": "organization",
-        "resource_id": str(org_data.get("id")),
-        "details": {"name": body.name, "slug": body.slug, "plan": body.billing_plan},
-    })
+    await service_client.create_audit_log(
+        {
+            "actor_id": current_user.user_id,
+            "actor_email": current_user.email,
+            "actor_role": current_user.role,
+            "impersonator_id": current_user.impersonator_id,
+            "action": "organization.create",
+            "resource_type": "organization",
+            "resource_id": str(org_data.get("id")),
+            "details": {
+                "name": body.name,
+                "slug": body.slug,
+                "plan": body.billing_plan,
+            },
+        }
+    )
 
     return OrganizationResponse(**org_data)
 
@@ -197,17 +203,19 @@ async def update_organization(
     org_data = await service_client.update_organization(org_id, update_data)
 
     # Audit trail
-    await service_client.create_audit_log({
-        "actor_id": current_user.user_id,
-        "actor_email": current_user.email,
-        "actor_role": current_user.role,
-        "impersonator_id": current_user.impersonator_id,
-        "organization_id": org_id,
-        "action": "organization.update",
-        "resource_type": "organization",
-        "resource_id": str(org_id),
-        "details": {"updated_fields": list(update_data.keys())},
-    })
+    await service_client.create_audit_log(
+        {
+            "actor_id": current_user.user_id,
+            "actor_email": current_user.email,
+            "actor_role": current_user.role,
+            "impersonator_id": current_user.impersonator_id,
+            "organization_id": org_id,
+            "action": "organization.update",
+            "resource_type": "organization",
+            "resource_id": str(org_id),
+            "details": {"updated_fields": list(update_data.keys())},
+        }
+    )
 
     return OrganizationResponse(**org_data)
 
@@ -237,23 +245,28 @@ async def suspend_organization(
     Returns:
         Confirmation message.
     """
-    await service_client.update_organization(org_id, {
-        "is_active": False,
-        "suspended_reason": body.reason,
-    })
+    await service_client.update_organization(
+        org_id,
+        {
+            "is_active": False,
+            "suspended_reason": body.reason,
+        },
+    )
 
     # Audit trail
-    await service_client.create_audit_log({
-        "actor_id": current_user.user_id,
-        "actor_email": current_user.email,
-        "actor_role": current_user.role,
-        "impersonator_id": current_user.impersonator_id,
-        "organization_id": org_id,
-        "action": "organization.suspend",
-        "resource_type": "organization",
-        "resource_id": str(org_id),
-        "details": {"reason": body.reason},
-    })
+    await service_client.create_audit_log(
+        {
+            "actor_id": current_user.user_id,
+            "actor_email": current_user.email,
+            "actor_role": current_user.role,
+            "impersonator_id": current_user.impersonator_id,
+            "organization_id": org_id,
+            "action": "organization.suspend",
+            "resource_type": "organization",
+            "resource_id": str(org_id),
+            "details": {"reason": body.reason},
+        }
+    )
 
     return MessageResponse(
         message=f"Organization {org_id} has been suspended",
@@ -282,22 +295,27 @@ async def unsuspend_organization(
     Returns:
         Confirmation message.
     """
-    await service_client.update_organization(org_id, {
-        "is_active": True,
-        "suspended_reason": None,
-    })
+    await service_client.update_organization(
+        org_id,
+        {
+            "is_active": True,
+            "suspended_reason": None,
+        },
+    )
 
     # Audit trail
-    await service_client.create_audit_log({
-        "actor_id": current_user.user_id,
-        "actor_email": current_user.email,
-        "actor_role": current_user.role,
-        "impersonator_id": current_user.impersonator_id,
-        "organization_id": org_id,
-        "action": "organization.unsuspend",
-        "resource_type": "organization",
-        "resource_id": str(org_id),
-    })
+    await service_client.create_audit_log(
+        {
+            "actor_id": current_user.user_id,
+            "actor_email": current_user.email,
+            "actor_role": current_user.role,
+            "impersonator_id": current_user.impersonator_id,
+            "organization_id": org_id,
+            "action": "organization.unsuspend",
+            "resource_type": "organization",
+            "resource_id": str(org_id),
+        }
+    )
 
     return MessageResponse(message=f"Organization {org_id} has been reactivated")
 
@@ -306,14 +324,15 @@ async def unsuspend_organization(
 # Audit Logs (Read-Only)
 # ==============================================================================
 
+
 @router.get("/admin/audit-logs", response_model=AuditLogListResponse)
 async def list_audit_logs(
     page: int = Query(1, ge=1),
     per_page: int = Query(50, ge=1, le=100),
-    organization_id: Optional[int] = Query(None, description="Filter by org"),
-    actor_id: Optional[int] = Query(None, description="Filter by actor"),
-    action: Optional[str] = Query(None, description="Filter by action"),
-    resource_type: Optional[str] = Query(None, description="Filter by resource type"),
+    organization_id: int | None = Query(None, description="Filter by org"),
+    actor_id: int | None = Query(None, description="Filter by actor"),
+    action: str | None = Query(None, description="Filter by action"),
+    resource_type: str | None = Query(None, description="Filter by resource type"),
     current_user: CurrentUser = Depends(require_superadmin),
 ) -> AuditLogListResponse:
     """
@@ -349,6 +368,7 @@ async def list_audit_logs(
 # ==============================================================================
 # Platform Settings
 # ==============================================================================
+
 
 @router.get("/admin/settings", response_model=PlatformSettingsListResponse)
 async def list_settings(
@@ -410,16 +430,18 @@ async def update_setting(
     data = await service_client.update_platform_setting(key, payload)
 
     # Audit trail
-    await service_client.create_audit_log({
-        "actor_id": current_user.user_id,
-        "actor_email": current_user.email,
-        "actor_role": current_user.role,
-        "impersonator_id": current_user.impersonator_id,
-        "action": "platform_setting.update",
-        "resource_type": "platform_setting",
-        "resource_id": key,
-        "details": {"new_value": body.value},
-    })
+    await service_client.create_audit_log(
+        {
+            "actor_id": current_user.user_id,
+            "actor_email": current_user.email,
+            "actor_role": current_user.role,
+            "impersonator_id": current_user.impersonator_id,
+            "action": "platform_setting.update",
+            "resource_type": "platform_setting",
+            "resource_id": key,
+            "details": {"new_value": body.value},
+        }
+    )
 
     return PlatformSettingResponse(**data)
 
@@ -428,13 +450,14 @@ async def update_setting(
 # Cross-Tenant User Management
 # ==============================================================================
 
+
 @router.get("/admin/users", response_model=AdminUserListResponse)
 async def list_users(
     page: int = Query(1, ge=1),
     per_page: int = Query(50, ge=1, le=100),
-    organization_id: Optional[int] = Query(None, description="Filter by org"),
-    role: Optional[str] = Query(None, description="Filter by role"),
-    is_active: Optional[bool] = Query(None, description="Filter by active"),
+    organization_id: int | None = Query(None, description="Filter by org"),
+    role: str | None = Query(None, description="Filter by role"),
+    is_active: bool | None = Query(None, description="Filter by active"),
     current_user: CurrentUser = Depends(require_superadmin),
 ) -> AdminUserListResponse:
     """

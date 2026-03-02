@@ -4,25 +4,37 @@ API routes for Customer service.
 Defines all **async** HTTP endpoints for customer operations.
 """
 
-from typing import Optional
+import sys
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-import sys
 sys.path.append("../../../shared")
 from common.database import get_async_db
 from common.schemas import HealthResponse
 
-from ..schemas import (
-    CustomerCreate, CustomerUpdate, CustomerResponse,
-    CustomerWithNotesResponse, CustomerListResponse,
-    CustomerNoteCreate, CustomerNoteUpdate, CustomerNoteResponse
-)
 from ..crud import (
-    get_customer, get_customers, create_customer,
-    update_customer, delete_customer,
-    get_customer_notes, create_note, get_note, update_note, delete_note
+    create_customer,
+    create_note,
+    delete_customer,
+    delete_note,
+    get_customer,
+    get_customer_notes,
+    get_customers,
+    get_note,
+    update_customer,
+    update_note,
+)
+from ..schemas import (
+    CustomerCreate,
+    CustomerListResponse,
+    CustomerNoteCreate,
+    CustomerNoteResponse,
+    CustomerNoteUpdate,
+    CustomerResponse,
+    CustomerUpdate,
+    CustomerWithNotesResponse,
 )
 
 # Create router with prefix
@@ -32,6 +44,7 @@ router = APIRouter(prefix="/api/v1", tags=["customers"])
 # ==============================================================================
 # Health Check
 # ==============================================================================
+
 
 @router.get("/health", response_model=HealthResponse)
 async def health_check() -> HealthResponse:
@@ -44,7 +57,7 @@ async def health_check() -> HealthResponse:
         status="healthy",
         service="customer-service",
         version="1.0.0",
-        timestamp=datetime.utcnow()
+        timestamp=datetime.utcnow(),
     )
 
 
@@ -52,13 +65,14 @@ async def health_check() -> HealthResponse:
 # Customer Endpoints
 # ==============================================================================
 
+
 @router.get("/customers", response_model=CustomerListResponse)
 async def list_customers(
     owner_id: int = Query(..., description="Owner's user ID (required)"),
     skip: int = Query(0, ge=0, description="Number of records to skip"),
     limit: int = Query(100, ge=1, le=1000, description="Max records to return"),
-    search: Optional[str] = Query(None, description="Search in name, email, phone"),
-    is_active: Optional[bool] = Query(None, description="Filter by active status"),
+    search: str | None = Query(None, description="Search in name, email, phone"),
+    is_active: bool | None = Query(None, description="Filter by active status"),
     db: AsyncSession = Depends(get_async_db),
 ) -> CustomerListResponse:
     """
@@ -96,7 +110,9 @@ async def list_customers(
     )
 
 
-@router.post("/customers", response_model=CustomerResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/customers", response_model=CustomerResponse, status_code=status.HTTP_201_CREATED
+)
 async def create_new_customer(
     customer_data: CustomerCreate,
     db: AsyncSession = Depends(get_async_db),
@@ -209,6 +225,7 @@ async def delete_existing_customer(
 # ==============================================================================
 # Customer Note Endpoints
 # ==============================================================================
+
 
 @router.get("/customer-notes/{customer_id}", response_model=list[CustomerNoteResponse])
 async def list_customer_notes(
