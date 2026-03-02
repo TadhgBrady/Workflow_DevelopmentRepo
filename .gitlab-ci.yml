@@ -109,7 +109,7 @@ ruff-check:
 
       # Phase 1: Lint check (pycodestyle, pyflakes, isort, bugbear, security)
       echo "── Phase 1: Lint rules ──"
-      if ruff check services/ --output-format text 2>&1; then
+      if ruff check services/ --output-format concise 2>&1; then
         echo "  ✓ All lint rules passed"
       else
         LINT_FAILED=1
