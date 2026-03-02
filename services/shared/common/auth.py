@@ -29,12 +29,11 @@ Security notes
   ``impersonator_id`` for full audit traceability.
 """
 
-from typing import Callable, Optional, Tuple
+from collections.abc import Callable
 
+import httpx
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-import httpx
-
 
 # ==============================================================================
 # Role Hierarchy
@@ -55,6 +54,7 @@ ROLE_HIERARCHY: dict[str, int] = {
 # ==============================================================================
 # CurrentUser Value Object
 # ==============================================================================
+
 
 class CurrentUser:
     """
@@ -95,11 +95,11 @@ class CurrentUser:
         user_id: int,
         email: str,
         role: str,
-        owner_id: Optional[int] = None,
-        company_id: Optional[int] = None,
-        organization_id: Optional[int] = None,
-        acting_as_owner_id: Optional[int] = None,
-        impersonator_id: Optional[int] = None,
+        owner_id: int | None = None,
+        company_id: int | None = None,
+        organization_id: int | None = None,
+        acting_as_owner_id: int | None = None,
+        impersonator_id: int | None = None,
     ) -> None:
         self.user_id = user_id
         self.email = email
@@ -120,7 +120,7 @@ class CurrentUser:
         return self.role == "superadmin"
 
     @property
-    def effective_owner_id(self) -> Optional[int]:
+    def effective_owner_id(self) -> int | None:
         """
         The owner_id to use for tenant-scoped queries.
 
@@ -164,9 +164,10 @@ class CurrentUser:
 # Tenant Isolation Helper
 # ==============================================================================
 
+
 def verify_tenant_access(
     current_user: CurrentUser,
-    resource_owner_id: Optional[int],
+    resource_owner_id: int | None,
 ) -> bool:
     """
     Check whether the current user may access a resource in a given tenant.
@@ -205,9 +206,10 @@ def verify_tenant_access(
 # Dependency Factory
 # ==============================================================================
 
+
 def create_auth_dependencies(
     auth_service_url: str,
-) -> Tuple[Callable, Callable, Callable]:
+) -> tuple[Callable, Callable, Callable]:
     """
     Factory that creates FastAPI auth dependencies bound to a specific
     auth-service URL.
@@ -241,9 +243,7 @@ def create_auth_dependencies(
     _auth_client: httpx.AsyncClient = httpx.AsyncClient(timeout=5.0)
 
     def _extract_token(
-        credentials: Optional[HTTPAuthorizationCredentials] = Depends(
-            _bearer_scheme
-        ),
+        credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
     ) -> str:
         """
         Extract the Bearer token from the Authorization header.
@@ -369,9 +369,7 @@ def create_auth_dependencies(
         # Pre-compute the minimum required level at definition time
         if not allowed_roles:
             raise ValueError("require_role() requires at least one role argument")
-        min_level: int = min(
-            ROLE_HIERARCHY.get(r, 0) for r in allowed_roles
-        )
+        min_level: int = min(ROLE_HIERARCHY.get(r, 0) for r in allowed_roles)
 
         async def _checker(
             current_user: CurrentUser = Depends(get_current_user),

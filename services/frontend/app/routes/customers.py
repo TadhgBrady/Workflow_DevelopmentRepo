@@ -7,9 +7,8 @@ All data is fetched client-side via the /api/customers proxy.
 """
 
 from pathlib import Path
-from typing import Optional
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 

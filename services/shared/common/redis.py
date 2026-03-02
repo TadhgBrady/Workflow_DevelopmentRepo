@@ -15,7 +15,7 @@ Usage:
 
 import json
 import logging
-from typing import Any, Optional
+from typing import Any
 
 import redis.asyncio as aioredis
 
@@ -24,7 +24,7 @@ from .config import settings
 logger = logging.getLogger(__name__)
 
 # Module-level connection — lazily initialised
-_redis: Optional[aioredis.Redis] = None
+_redis: aioredis.Redis | None = None
 
 
 async def get_redis() -> aioredis.Redis:
@@ -64,7 +64,8 @@ async def close_redis() -> None:
 # Cache helper utilities
 # ==============================================================================
 
-async def cache_get(key: str) -> Optional[Any]:
+
+async def cache_get(key: str) -> Any | None:
     """
     Retrieve a JSON-serialised value from Redis.
 
@@ -77,7 +78,7 @@ async def cache_get(key: str) -> Optional[Any]:
     """
     try:
         r = await get_redis()
-        raw: Optional[str] = await r.get(key)
+        raw: str | None = await r.get(key)
         if raw is not None:
             return json.loads(raw)
     except Exception:

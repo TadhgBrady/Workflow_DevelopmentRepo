@@ -28,13 +28,13 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "shared"))
 
-from common.config import settings
-from common.auth import (                       # noqa: E402
-    CurrentUser,
+from common.auth import (  # noqa: E402
     ROLE_HIERARCHY,
+    CurrentUser,
     create_auth_dependencies,
     verify_tenant_access,
 )
+from common.config import settings
 
 # ---------------------------------------------------------------------------
 # Instantiate service-specific auth dependencies by binding to the

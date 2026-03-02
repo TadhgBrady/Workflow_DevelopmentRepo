@@ -51,6 +51,15 @@ docker-compose.override.yml
 # Trivy cache
 .trivy-cache/
 
+# Ruff linter cache
+.ruff_cache/
+
+# Bandit / Gitleaks report artifacts (generated locally or in CI)
+bandit-report.json
+gitleaks-report.json
+ruff-report.json
+trivy-*.json
+
 # Build artifacts
 dist/
 build/

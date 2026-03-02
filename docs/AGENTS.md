@@ -98,12 +98,16 @@ uvicorn app.main:app --port <port> --reload
 
 ### Linting & Formatting
 
+Uses **Ruff** (replaces black + isort + flake8). Run from the **project root**:
+
 ```bash
-# Run from service directory
-black .              # Code formatter
-isort .              # Import sorter
-mypy .               # Type checker
+ruff check services/             # Lint all service code
+ruff check --fix services/       # Auto-fix fixable violations
+ruff format services/            # Format all service code
+mypy services/ --ignore-missing-imports  # Type checking (informational)
 ```
+
+Configuration is in `pyproject.toml`. Dev tools are in `requirements-dev.txt` (not per-service).
 
 ---
 
@@ -113,7 +117,7 @@ mypy .               # Type checker
 
 #### Imports
 
-**Order:** Standard library → Third-party → Local imports (use `isort` to maintain)
+**Order:** Standard library → Third-party → Local imports (enforced by Ruff's `I` rules via `pyproject.toml`)
 
 ```python
 # Standard library

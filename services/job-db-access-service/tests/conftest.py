@@ -6,8 +6,8 @@ async database layer.  Each test gets a freshly created schema.
 Path resolution is handled by pytest.ini (pythonpath setting).
 """
 
+from collections.abc import AsyncGenerator
 from datetime import datetime, timedelta
-from typing import AsyncGenerator
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -18,8 +18,8 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import StaticPool
 
-from common.database import Base, get_async_db
 from app.main import app
+from common.database import Base, get_async_db
 
 # ---------------------------------------------------------------------------
 # Async in-memory SQLite engine
@@ -44,6 +44,7 @@ TestingAsyncSession = async_sessionmaker(
 # Fixtures
 # ---------------------------------------------------------------------------
 
+
 @pytest.fixture()
 async def db_session() -> AsyncGenerator[AsyncSession, None]:
     """Yield a fresh async database session with a clean schema."""
@@ -60,6 +61,7 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
 @pytest.fixture()
 async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
     """Yield an ``AsyncClient`` backed by the in-memory test database."""
+
     async def _override_get_async_db() -> AsyncGenerator[AsyncSession, None]:
         yield db_session
 
@@ -75,6 +77,7 @@ async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
 # ---------------------------------------------------------------------------
 # Sample data
 # ---------------------------------------------------------------------------
+
 
 @pytest.fixture()
 def sample_job_data() -> dict:

@@ -9,23 +9,21 @@ All database interactions are async (matching the production layer).
 
 from datetime import datetime, timedelta
 
-import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud import (
     create_job,
+    delete_job,
     get_job,
+    get_job_history,
     get_jobs,
     get_unscheduled_jobs,
     update_job,
     update_job_status,
-    delete_job,
-    get_job_history,
 )
-from app.schemas import JobCreate, JobUpdate, JobStatusUpdate
-from app.models import Job, JobStatus, JobPriority
-
+from app.models import JobPriority, JobStatus
+from app.schemas import JobCreate, JobStatusUpdate, JobUpdate
 
 # ==============================================================================
 # Job CRUD Tests
@@ -136,9 +134,7 @@ class TestJobCRUD:
         """Completing a job should allow setting actual duration."""
         job = await create_job(db_session, JobCreate(**sample_job_data))
 
-        status_data = JobStatusUpdate(
-            status=JobStatus.COMPLETED, actual_duration=180
-        )
+        status_data = JobStatusUpdate(status=JobStatus.COMPLETED, actual_duration=180)
         updated = await update_job_status(
             db_session, job.id, status_data, changed_by_id=1
         )
@@ -191,7 +187,9 @@ class TestJobAPI:
         assert response.status_code == 200
         assert response.json()["id"] == job_id
 
-    async def test_list_jobs_without_owner_id_returns_all(self, client: AsyncClient) -> None:
+    async def test_list_jobs_without_owner_id_returns_all(
+        self, client: AsyncClient
+    ) -> None:
         """Without owner_id the endpoint returns all jobs (superadmin path)."""
         response = await client.get("/api/v1/jobs")
         assert response.status_code == 200
@@ -325,9 +323,7 @@ class TestJobDateTimeHandling:
         }
         job = await create_job(db_session, JobCreate(**data))
 
-        status_update = JobStatusUpdate(
-            status=JobStatus.COMPLETED, actual_duration=210
-        )
+        status_update = JobStatusUpdate(status=JobStatus.COMPLETED, actual_duration=210)
         completed = await update_job_status(
             db_session, job.id, status_update, changed_by_id=1
         )
@@ -348,9 +344,7 @@ class TestJobDateTimeHandling:
             }
             await create_job(db_session, JobCreate(**data))
 
-        jobs, _ = await get_jobs(
-            db_session, owner_id=1, status=[JobStatus.SCHEDULED]
-        )
+        jobs, _ = await get_jobs(db_session, owner_id=1, status=[JobStatus.SCHEDULED])
         for i in range(len(jobs) - 1):
             assert jobs[i].start_time <= jobs[i + 1].start_time
 
@@ -367,15 +361,11 @@ class TestJobStatusLifecycle:
         self, db_session: AsyncSession, sample_unscheduled_job_data: dict
     ) -> None:
         """Assigning a start_time should auto-transition pending → scheduled."""
-        job = await create_job(
-            db_session, JobCreate(**sample_unscheduled_job_data)
-        )
+        job = await create_job(db_session, JobCreate(**sample_unscheduled_job_data))
         assert job.status == JobStatus.PENDING
 
         now = datetime.utcnow()
-        update = JobUpdate(
-            start_time=now, end_time=now + timedelta(hours=2)
-        )
+        update = JobUpdate(start_time=now, end_time=now + timedelta(hours=2))
         updated = await update_job(db_session, job.id, update, changed_by_id=1)
         assert updated.status == JobStatus.SCHEDULED
 
@@ -433,9 +423,7 @@ class TestJobPriorityAndQueueing:
             changed_by_id=1,
         )
 
-        jobs, _ = await get_jobs(
-            db_session, owner_id=1, status=[JobStatus.SCHEDULED]
-        )
+        jobs, _ = await get_jobs(db_session, owner_id=1, status=[JobStatus.SCHEDULED])
         assert job.id not in [j.id for j in jobs]
 
 
@@ -500,9 +488,7 @@ class TestJobHistoryAndAudit:
 class TestJob404Paths:
     """Tests that API returns 404 for nonexistent job IDs."""
 
-    async def test_get_nonexistent_job_returns_404(
-        self, client: AsyncClient
-    ) -> None:
+    async def test_get_nonexistent_job_returns_404(self, client: AsyncClient) -> None:
         """GET /api/v1/jobs/{id} returns 404 when job does not exist."""
         response = await client.get("/api/v1/jobs/99999")
         assert response.status_code == 404
@@ -563,9 +549,7 @@ class TestJobIncludeHistory:
             json={"title": "Revised Kitchen Renovation"},
         )
 
-        response = await client.get(
-            f"/api/v1/jobs/{job_id}?include_history=true"
-        )
+        response = await client.get(f"/api/v1/jobs/{job_id}?include_history=true")
         assert response.status_code == 200
 
         data = response.json()
@@ -655,9 +639,7 @@ class TestJobCalendarOverlap:
           - Job C: day 10–11 (outside window)
         Query window: day 0–5 → should return A and B only.
         """
-        base = datetime.utcnow().replace(
-            hour=9, minute=0, second=0, microsecond=0
-        )
+        base = datetime.utcnow().replace(hour=9, minute=0, second=0, microsecond=0)
 
         job_a = {
             **sample_job_data,
@@ -701,9 +683,7 @@ class TestJobCalendarOverlap:
         self, client: AsyncClient, sample_job_data: dict
     ) -> None:
         """A job that starts before the window but ends inside it should appear."""
-        base = datetime.utcnow().replace(
-            hour=9, minute=0, second=0, microsecond=0
-        )
+        base = datetime.utcnow().replace(hour=9, minute=0, second=0, microsecond=0)
 
         spanning_job = {
             **sample_job_data,
@@ -756,8 +736,6 @@ class TestJobAutoStatusPromotion:
         POST /api/v1/jobs with status=pending and no start_time should
         remain 'pending' (no promotion).
         """
-        response = await client.post(
-            "/api/v1/jobs", json=sample_unscheduled_job_data
-        )
+        response = await client.post("/api/v1/jobs", json=sample_unscheduled_job_data)
         assert response.status_code == 201
         assert response.json()["status"] == "pending"

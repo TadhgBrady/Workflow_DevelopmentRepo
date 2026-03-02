@@ -8,7 +8,7 @@ Sync functions (hashing, JWT creation) tested synchronously.
 Async functions (DB persistence, revocation) tested with async fixtures.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
@@ -28,8 +28,6 @@ from app.crud.auth import (
     store_refresh_token,
     verify_refresh_token,
 )
-from app.models.auth import RefreshToken, TokenBlacklist
-
 
 # ==============================================================================
 # Token Hashing  (sync — no DB required)
@@ -82,7 +80,10 @@ class TestAccessToken:
 
     def test_decode_expired_token_returns_none(self) -> None:
         token, _, _ = create_access_token(
-            user_id=1, email="a@b.com", role="owner", owner_id=1,
+            user_id=1,
+            email="a@b.com",
+            role="owner",
+            owner_id=1,
             expires_delta=timedelta(seconds=-1),
         )
         assert decode_access_token(token) is None
@@ -90,10 +91,13 @@ class TestAccessToken:
     def test_custom_expiry_is_honoured(self) -> None:
         delta = timedelta(hours=2)
         _, _, expires = create_access_token(
-            user_id=1, email="a@b.com", role="owner", owner_id=1,
+            user_id=1,
+            email="a@b.com",
+            role="owner",
+            owner_id=1,
             expires_delta=delta,
         )
-        expected = datetime.now(timezone.utc) + delta
+        expected = datetime.now(UTC) + delta
         # Handle comparison between aware and naive datetimes
         if expires.tzinfo is None:
             expected = expected.replace(tzinfo=None)
@@ -173,7 +177,7 @@ class TestRefreshTokenStorage:
             raw_token=raw,
             expires_days=0,
         )
-        row.expires_at = datetime.now(timezone.utc) - timedelta(seconds=10)
+        row.expires_at = datetime.now(UTC) - timedelta(seconds=10)
         await db_session.commit()
 
         assert await verify_refresh_token(db_session, raw) is None
@@ -240,7 +244,7 @@ class TestBlacklist:
             db=db_session,
             jti=jti,
             user_id=1,
-            expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
         )
         assert await is_token_blacklisted(jti, db_session) is True
 
@@ -266,14 +270,14 @@ class TestCleanup:
             owner_id=sample_user["owner_id"],
             raw_token=raw,
         )
-        row.expires_at = datetime.now(timezone.utc) - timedelta(days=1)
+        row.expires_at = datetime.now(UTC) - timedelta(days=1)
         await db_session.commit()
 
         await blacklist_access_token(
             db=db_session,
             jti="old-jti",
             user_id=sample_user["id"],
-            expires_at=datetime.now(timezone.utc) - timedelta(days=1),
+            expires_at=datetime.now(UTC) - timedelta(days=1),
         )
 
         result = await cleanup_expired_tokens(db_session)
@@ -401,9 +405,7 @@ class TestMeEndpoint:
         assert data["valid"] is True
         assert data["user_id"] == 1
 
-    async def test_me_without_token_returns_401(
-        self, client: AsyncClient
-    ) -> None:
+    async def test_me_without_token_returns_401(self, client: AsyncClient) -> None:
         response = await client.get("/api/v1/auth/me")
         assert response.status_code == 401
 
@@ -519,9 +521,7 @@ class TestLoginSecurityMeasures:
         )
         assert response.status_code == 422
 
-    async def test_login_happy_path_returns_tokens(
-        self, client: AsyncClient
-    ) -> None:
+    async def test_login_happy_path_returns_tokens(self, client: AsyncClient) -> None:
         """Successful login must return access + refresh tokens with correct claims."""
         response = await client.post(
             "/api/v1/auth/login",
@@ -543,6 +543,7 @@ class TestLoginSecurityMeasures:
 
         # Access token must be a valid, decodable JWT
         from jose import jwt as jose_jwt
+
         from common.config import settings
 
         payload = jose_jwt.decode(
@@ -557,10 +558,13 @@ class TestLoginSecurityMeasures:
         assert payload["token_type"] == "access"
 
     async def test_login_with_invalid_credentials_returns_401(
-        self, client: AsyncClient, _mock_httpx_client,
+        self,
+        client: AsyncClient,
+        _mock_httpx_client,
     ) -> None:
         """Failed authentication must return 401."""
         from unittest.mock import MagicMock
+
         import httpx
 
         # Override the autouse mock to return authenticated=False
@@ -569,6 +573,7 @@ class TestLoginSecurityMeasures:
         mock_response.json.return_value = {"authenticated": False}
 
         import app.api.routes as routes_mod
+
         original_client = routes_mod._http_client
         mock_client = MagicMock()
         mock_client.post = AsyncMock(return_value=mock_response)
@@ -658,8 +663,12 @@ class TestCleanupEndpoint:
         Test that a viewer role is forbidden from triggering cleanup.
         """
         token, _, _ = create_access_token(
-            user_id=99, email="viewer@demo.com", role="viewer",
-            owner_id=1, company_id=1, organization_id=None,
+            user_id=99,
+            email="viewer@demo.com",
+            role="viewer",
+            owner_id=1,
+            company_id=1,
+            organization_id=None,
         )
         response = await client.post(
             "/api/v1/auth/cleanup",
@@ -700,8 +709,10 @@ class TestLoginEdgeCases:
         """
         Test that login returns 503 when user-db-access service is down.
         """
-        import httpx as _httpx
         from unittest.mock import AsyncMock
+
+        import httpx as _httpx
+
         from app.api import routes as routes_mod
 
         mock_client = AsyncMock()
@@ -734,6 +745,7 @@ class TestImpersonationEdgeCases:
     ) -> None:
         """Test impersonation of a user that doesn't exist returns 404."""
         from unittest.mock import AsyncMock
+
         from app.api import routes as routes_mod
 
         mock_resp = AsyncMock()
@@ -762,8 +774,10 @@ class TestImpersonationEdgeCases:
         access_token_for_superadmin: tuple,
     ) -> None:
         """Test impersonation returns 503 when user service is down."""
-        import httpx as _httpx
         from unittest.mock import AsyncMock
+
+        import httpx as _httpx
+
         from app.api import routes as routes_mod
 
         mock_client = AsyncMock()
@@ -828,26 +842,28 @@ class TestPasswordChangeEndpoint:
         self, client: AsyncClient, access_token_for_employee: tuple
     ) -> None:
         """Test successful password change."""
-        import httpx as _httpx
         from unittest.mock import AsyncMock, Mock
+
         from app.api import routes as routes_mod
 
         # Mock the HTTP calls to user-db-access-service
         mock_client = AsyncMock()
-        
+
         # Mock authentication verification (current password correct)
         auth_response = Mock()
         auth_response.status_code = 200
         auth_response.json = Mock(return_value={"authenticated": True, "user_id": 2})
-        
+
         # Mock password update
         update_response = Mock()
         update_response.status_code = 200
-        update_response.json = Mock(return_value={"id": 2, "email": "employee@demo.com"})
-        
+        update_response.json = Mock(
+            return_value={"id": 2, "email": "employee@demo.com"}
+        )
+
         mock_client.post.return_value = auth_response
         mock_client.put.return_value = update_response
-        
+
         original = routes_mod._http_client
         routes_mod._http_client = mock_client
         try:
@@ -871,18 +887,18 @@ class TestPasswordChangeEndpoint:
         self, client: AsyncClient, access_token_for_employee: tuple
     ) -> None:
         """Test password change with incorrect current password returns 401."""
-        import httpx as _httpx
         from unittest.mock import AsyncMock, Mock
+
         from app.api import routes as routes_mod
 
         mock_client = AsyncMock()
-        
+
         # Mock authentication verification (current password incorrect)
         auth_response = Mock()
         auth_response.status_code = 200
         auth_response.json = Mock(return_value={"authenticated": False})
         mock_client.post.return_value = auth_response
-        
+
         original = routes_mod._http_client
         routes_mod._http_client = mock_client
         try:
@@ -920,13 +936,15 @@ class TestPasswordChangeEndpoint:
         self, client: AsyncClient, access_token_for_employee: tuple
     ) -> None:
         """Test password change returns 503 when user service is down."""
-        import httpx as _httpx
         from unittest.mock import AsyncMock
+
+        import httpx as _httpx
+
         from app.api import routes as routes_mod
 
         mock_client = AsyncMock()
         mock_client.post.side_effect = _httpx.ConnectError("Connection refused")
-        
+
         original = routes_mod._http_client
         routes_mod._http_client = mock_client
         try:
@@ -973,25 +991,27 @@ class TestPasswordResetEndpoint:
         self, client: AsyncClient, access_token_for_owner: tuple
     ) -> None:
         """Test owner can reset password for employee in their organization."""
-        import httpx as _httpx
         from unittest.mock import AsyncMock, Mock
+
         from app.api import routes as routes_mod
 
         mock_client = AsyncMock()
-        
+
         # Mock getting target user (employee in same org)
         user_response = Mock()
         user_response.status_code = 200
-        user_response.json = Mock(return_value={"id": 2, "owner_id": 1, "email": "employee@demo.com"})
-        
+        user_response.json = Mock(
+            return_value={"id": 2, "owner_id": 1, "email": "employee@demo.com"}
+        )
+
         # Mock password update
         update_response = Mock()
         update_response.status_code = 200
         update_response.json = Mock(return_value={"id": 2})
-        
+
         mock_client.get.return_value = user_response
         mock_client.put.return_value = update_response
-        
+
         original = routes_mod._http_client
         routes_mod._http_client = mock_client
         try:
@@ -1015,19 +1035,21 @@ class TestPasswordResetEndpoint:
         self, client: AsyncClient, access_token_for_owner: tuple
     ) -> None:
         """Test owner cannot reset password for user in different organization."""
-        import httpx as _httpx
         from unittest.mock import AsyncMock, Mock
+
         from app.api import routes as routes_mod
 
         mock_client = AsyncMock()
-        
+
         # Mock getting target user (different org)
         user_response = Mock()
         user_response.status_code = 200
-        user_response.json = Mock(return_value={"id": 5, "owner_id": 99, "email": "other@org.com"})
-        
+        user_response.json = Mock(
+            return_value={"id": 5, "owner_id": 99, "email": "other@org.com"}
+        )
+
         mock_client.get.return_value = user_response
-        
+
         original = routes_mod._http_client
         routes_mod._http_client = mock_client
         try:
@@ -1051,25 +1073,27 @@ class TestPasswordResetEndpoint:
         self, client: AsyncClient, access_token_for_superadmin: tuple
     ) -> None:
         """Test superadmin can reset password for any user."""
-        import httpx as _httpx
         from unittest.mock import AsyncMock, Mock
+
         from app.api import routes as routes_mod
 
         mock_client = AsyncMock()
-        
+
         # Mock getting target user (any org)
         user_response = Mock()
         user_response.status_code = 200
-        user_response.json = Mock(return_value={"id": 5, "owner_id": 99, "email": "anyuser@anyorg.com"})
-        
+        user_response.json = Mock(
+            return_value={"id": 5, "owner_id": 99, "email": "anyuser@anyorg.com"}
+        )
+
         # Mock password update
         update_response = Mock()
         update_response.status_code = 200
         update_response.json = Mock(return_value={"id": 5})
-        
+
         mock_client.get.return_value = user_response
         mock_client.put.return_value = update_response
-        
+
         original = routes_mod._http_client
         routes_mod._http_client = mock_client
         try:
@@ -1109,17 +1133,17 @@ class TestPasswordResetEndpoint:
         self, client: AsyncClient, access_token_for_owner: tuple
     ) -> None:
         """Test password reset returns 404 for nonexistent user."""
-        import httpx as _httpx
         from unittest.mock import AsyncMock, Mock
+
         from app.api import routes as routes_mod
 
         mock_client = AsyncMock()
-        
+
         # Mock user not found
         user_response = Mock()
         user_response.status_code = 404
         mock_client.get.return_value = user_response
-        
+
         original = routes_mod._http_client
         routes_mod._http_client = mock_client
         try:

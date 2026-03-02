@@ -22,20 +22,32 @@ GET  /api/v1/health               – Health check for load balancers.
 """
 
 import logging
-from datetime import datetime, timedelta, timezone
-from typing import Optional
+import sys
+from datetime import UTC, datetime
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-import sys
 sys.path.append("../../../shared")
-from common.database import get_async_db
-from common.config import settings
-from common.schemas import HealthResponse
 from common.audit import log_action
+from common.config import settings
+from common.database import get_async_db
+from common.schemas import HealthResponse
 
+from ..crud.auth import (
+    blacklist_access_token,
+    cleanup_expired_tokens,
+    create_access_token,
+    create_impersonation_token,
+    create_refresh_token,
+    decode_access_token,
+    is_token_blacklisted,
+    revoke_all_user_tokens,
+    revoke_refresh_token,
+    store_refresh_token,
+    verify_refresh_token,
+)
 from ..schemas.auth import (
     ImpersonateRequest,
     ImpersonateResponse,
@@ -51,20 +63,7 @@ from ..schemas.auth import (
     TokenVerifyRequest,
     TokenVerifyResponse,
 )
-from ..crud.auth import (
-    create_access_token,
-    create_impersonation_token,
-    create_refresh_token,
-    decode_access_token,
-    store_refresh_token,
-    verify_refresh_token,
-    revoke_refresh_token,
-    revoke_all_user_tokens,
-    blacklist_access_token,
-    is_token_blacklisted,
-    cleanup_expired_tokens,
-)
-from .dependencies import get_current_user, get_client_ip, require_role
+from .dependencies import get_client_ip, get_current_user, require_role
 
 logger = logging.getLogger(__name__)
 
@@ -73,13 +72,15 @@ router = APIRouter(prefix="/api/v1", tags=["auth"])
 
 # Async HTTP client for calling user-db-access-service
 # Initialized in startup event, closed in shutdown event
-_http_client: Optional[httpx.AsyncClient] = None
+_http_client: httpx.AsyncClient | None = None
 
 
 def get_http_client() -> httpx.AsyncClient:
     """Get the HTTP client instance, raising an error if not initialized."""
     if _http_client is None:
-        raise RuntimeError("HTTP client not initialized. Call init_http_client() first.")
+        raise RuntimeError(
+            "HTTP client not initialized. Call init_http_client() first."
+        )
     return _http_client
 
 
@@ -113,6 +114,7 @@ async def close_http_client() -> None:
 # Health Check
 # ==============================================================================
 
+
 @router.get("/health", response_model=HealthResponse)
 async def health_check() -> HealthResponse:
     """
@@ -124,13 +126,14 @@ async def health_check() -> HealthResponse:
         status="healthy",
         service="auth-service",
         version="1.0.0",
-        timestamp=datetime.now(timezone.utc),
+        timestamp=datetime.now(UTC),
     )
 
 
 # ==============================================================================
 # Login
 # ==============================================================================
+
 
 @router.post("/auth/login", response_model=LoginResponse)
 async def login(
@@ -191,12 +194,12 @@ async def login(
     raw_owner_id = user_data.get("owner_id")
     if raw_owner_id is None:
         # DB returned NULL — set based on role
-        owner_id: Optional[int] = user_id if role != "superadmin" else None
+        owner_id: int | None = user_id if role != "superadmin" else None
     else:
         # DB returned an actual owner_id value
         owner_id = raw_owner_id
-    company_id: Optional[int] = user_data.get("company_id")
-    organization_id: Optional[int] = user_data.get("organization_id")
+    company_id: int | None = user_data.get("company_id")
+    organization_id: int | None = user_data.get("organization_id")
 
     # ---- Create tokens ----
     access_token, jti, expires_at = create_access_token(
@@ -209,7 +212,7 @@ async def login(
     )
 
     raw_refresh: str = create_refresh_token()
-    client_ip: Optional[str] = get_client_ip(request)
+    client_ip: str | None = get_client_ip(request)
 
     await store_refresh_token(
         db=db,
@@ -236,6 +239,7 @@ async def login(
 # ==============================================================================
 # Refresh
 # ==============================================================================
+
 
 @router.post("/auth/refresh", response_model=TokenRefreshResponse)
 async def refresh_token(
@@ -265,8 +269,8 @@ async def refresh_token(
     http_client = get_http_client()
     email: str = ""
     role: str = ""
-    company_id: Optional[int] = None
-    organization_id: Optional[int] = None
+    company_id: int | None = None
+    organization_id: int | None = None
 
     try:
         user_resp = await http_client.get(
@@ -310,6 +314,7 @@ async def refresh_token(
 # Verify (Service-to-Service)
 # ==============================================================================
 
+
 @router.post("/auth/verify", response_model=TokenVerifyResponse)
 async def verify_token(
     body: TokenVerifyRequest,
@@ -324,7 +329,7 @@ async def verify_token(
     Returns a ``TokenVerifyResponse`` with ``valid=False`` if the
     token fails any check rather than raising an HTTP error.
     """
-    payload: Optional[TokenPayload] = decode_access_token(body.access_token)
+    payload: TokenPayload | None = decode_access_token(body.access_token)
 
     if payload is None:
         return TokenVerifyResponse(
@@ -356,6 +361,7 @@ async def verify_token(
 # Logout
 # ==============================================================================
 
+
 @router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
 async def logout(
     body: LogoutRequest,
@@ -384,13 +390,14 @@ async def logout(
                 db=db,
                 jti=payload.jti,
                 user_id=int(payload.sub),
-                expires_at=datetime.fromtimestamp(payload.exp, tz=timezone.utc),
+                expires_at=datetime.fromtimestamp(payload.exp, tz=UTC),
             )
 
 
 # ==============================================================================
 # Revoke All Sessions
 # ==============================================================================
+
 
 @router.post("/auth/revoke-all", status_code=status.HTTP_200_OK)
 async def revoke_all_sessions(
@@ -461,6 +468,7 @@ async def revoke_all_sessions(
 # Current User Context
 # ==============================================================================
 
+
 @router.get("/auth/me", response_model=TokenVerifyResponse)
 async def get_me(
     current_user: TokenPayload = Depends(get_current_user),
@@ -488,6 +496,7 @@ async def get_me(
 # ==============================================================================
 # Password Change
 # ==============================================================================
+
 
 @router.post("/auth/change-password", status_code=status.HTTP_200_OK)
 async def change_password(
@@ -520,7 +529,7 @@ async def change_password(
             json={"email": current_user.email, "password": body.current_password},
             timeout=5.0,
         )
-        
+
         if auth_resp.status_code == 200:
             auth_data = auth_resp.json()
             if not auth_data.get("authenticated"):
@@ -547,7 +556,7 @@ async def change_password(
             json={"new_password": body.new_password},
             timeout=5.0,
         )
-        
+
         if update_resp.status_code != 200:
             error_data = update_resp.json() if update_resp.status_code < 500 else {}
             raise HTTPException(
@@ -568,6 +577,7 @@ async def change_password(
 # ==============================================================================
 # Password Reset (Admin/Owner/Superadmin)
 # ==============================================================================
+
 
 @router.post(
     "/auth/reset-password",
@@ -607,21 +617,21 @@ async def reset_password(
             f"{user_svc_url}/api/v1/users/{body.user_id}",
             timeout=5.0,
         )
-        
+
         if user_resp.status_code == 404:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="User not found",
             )
-        
+
         if user_resp.status_code != 200:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="User service is unavailable",
             )
-        
+
         target_user = user_resp.json()
-        
+
         # Authorization check: non-superadmins can only reset passwords in their org
         if not is_superadmin:
             target_owner_id = target_user.get("owner_id") or target_user.get("id")
@@ -644,7 +654,7 @@ async def reset_password(
             json={"new_password": body.new_password},
             timeout=5.0,
         )
-        
+
         if update_resp.status_code != 200:
             error_data = update_resp.json() if update_resp.status_code < 500 else {}
             raise HTTPException(
@@ -667,6 +677,7 @@ async def reset_password(
 # ==============================================================================
 # Impersonation (Superadmin Only)
 # ==============================================================================
+
 
 @router.post("/auth/impersonate", response_model=ImpersonateResponse)
 async def impersonate_user(
@@ -735,7 +746,7 @@ async def impersonate_user(
         )
 
     # ---- Build the shadow token ----
-    target_owner_id: Optional[int] = target.get("owner_id") or target.get("id")
+    target_owner_id: int | None = target.get("owner_id") or target.get("id")
 
     shadow_token, jti, expires_at = create_impersonation_token(
         target_user_id=body.target_user_id,
@@ -759,6 +770,7 @@ async def impersonate_user(
     # ---- Audit trail: record impersonation in immutable log ----
     class _AuditActor:
         """Lightweight actor adapter for audit logging."""
+
         def __init__(self, payload: TokenPayload) -> None:
             self.user_id = int(payload.sub)
             self.email = payload.email
@@ -789,6 +801,7 @@ async def impersonate_user(
 # ==============================================================================
 # Maintenance (Admin Only)
 # ==============================================================================
+
 
 @router.post(
     "/auth/cleanup",

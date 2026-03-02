@@ -10,15 +10,15 @@ Mutations automatically invalidate the relevant cache entries.
 """
 
 import logging
-from typing import Any, Optional
+import sys
+from typing import Any
 
 import httpx
-from fastapi import HTTPException, status
+from fastapi import HTTPException
 
-import sys
 sys.path.append("../../shared")
 from common.config import settings
-from common.redis import cache_get, cache_set, cache_delete, cache_delete_pattern
+from common.redis import cache_delete, cache_delete_pattern, cache_get, cache_set
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +44,7 @@ _CK_JOBS = "cust:bl:jobs_for"
 # ==============================================================================
 # Field Translation (BL schema ↔ DB schema)
 # ==============================================================================
+
 
 def _to_db_payload(bl_data: dict) -> dict:
     """Translate BL-layer fields to DB-access-layer fields.
@@ -105,12 +106,15 @@ def _from_db_response(db_data: dict) -> dict:
 # Helpers
 # ==============================================================================
 
+
 async def _handle(response: httpx.Response) -> dict | list:
     """Parse response or raise appropriate HTTPException."""
     if response.status_code == 404:
         raise HTTPException(status_code=404, detail="Resource not found")
     if response.status_code == 409:
-        raise HTTPException(status_code=409, detail=response.json().get("detail", "Conflict"))
+        raise HTTPException(
+            status_code=409, detail=response.json().get("detail", "Conflict")
+        )
     if response.status_code >= 400:
         raise HTTPException(status_code=response.status_code, detail=response.text)
     return response.json()
@@ -124,13 +128,14 @@ def _unavailable(service: str) -> HTTPException:
 # Customer DB Access Service
 # ==============================================================================
 
+
 async def get_customers(
     *,
     skip: int = 0,
     limit: int = 100,
-    owner_id: Optional[int] = None,
-    search: Optional[str] = None,
-    is_active: Optional[bool] = None,
+    owner_id: int | None = None,
+    search: str | None = None,
+    is_active: bool | None = None,
 ) -> dict:
     """Fetch paginated customers (cached)."""
     cache_key = f"{_CK_CUSTOMERS}:{owner_id}:{skip}:{limit}:{search}:{is_active}"
@@ -192,7 +197,9 @@ async def update_customer(customer_id: int, payload: dict) -> dict:
     """Update a customer and invalidate cache."""
     try:
         db_payload = _to_db_payload(dict(payload))
-        resp = await _customer_client.put(f"{_API}/customers/{customer_id}", json=db_payload)
+        resp = await _customer_client.put(
+            f"{_API}/customers/{customer_id}", json=db_payload
+        )
         data = await _handle(resp)
         data = _from_db_response(data)
         await cache_delete(f"{_CK_CUSTOMER}:{customer_id}")
@@ -219,6 +226,7 @@ async def delete_customer(customer_id: int) -> None:
 # ==============================================================================
 # Customer Notes
 # ==============================================================================
+
 
 async def get_customer_notes(customer_id: int) -> list[dict]:
     """Fetch notes for a customer (cached)."""
@@ -252,7 +260,9 @@ async def create_customer_note(customer_id: int, payload: dict) -> dict:
 async def update_customer_note(note_id: int, payload: dict) -> dict:
     """Update a customer note and invalidate cache."""
     try:
-        resp = await _customer_client.put(f"{_API}/customer-notes/{note_id}", json=payload)
+        resp = await _customer_client.put(
+            f"{_API}/customer-notes/{note_id}", json=payload
+        )
         data = await _handle(resp)
         # We don't know which customer the note belongs to, so wipe all note caches
         await cache_delete_pattern(f"{_CK_NOTES}:*")
@@ -304,6 +314,7 @@ async def delete_customer_note(note_id: int) -> None:
 # ==============================================================================
 # Job DB Access Service (for enrichment)
 # ==============================================================================
+
 
 async def get_jobs_for_customer(
     customer_id: int,

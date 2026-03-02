@@ -38,7 +38,7 @@ traceable to the originating superadmin.
 """
 
 import logging
-from typing import Any, Dict, Optional, Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 import httpx
 
@@ -47,7 +47,7 @@ from common.config import settings
 logger = logging.getLogger(__name__)
 
 # Lazily initialised — avoids import-time side effects in tests
-_http_client: Optional[httpx.AsyncClient] = None
+_http_client: httpx.AsyncClient | None = None
 
 
 def _get_client() -> httpx.AsyncClient:
@@ -67,6 +67,7 @@ def _get_client() -> httpx.AsyncClient:
 # Actor Protocol (duck-typed CurrentUser)
 # ==============================================================================
 
+
 @runtime_checkable
 class AuditActor(Protocol):
     """
@@ -80,22 +81,23 @@ class AuditActor(Protocol):
     user_id: int
     email: str
     role: str
-    impersonator_id: Optional[int]
+    impersonator_id: int | None
 
 
 # ==============================================================================
 # Public API
 # ==============================================================================
 
+
 async def log_action(
     *,
     actor: AuditActor,
     action: str,
-    resource_type: Optional[str] = None,
-    resource_id: Optional[str] = None,
-    organization_id: Optional[int] = None,
-    details: Optional[Dict[str, Any]] = None,
-    ip_address: Optional[str] = None,
+    resource_type: str | None = None,
+    resource_id: str | None = None,
+    organization_id: int | None = None,
+    details: dict[str, Any] | None = None,
+    ip_address: str | None = None,
 ) -> None:
     """
     Write an audit log entry to the user-db-access-service.
@@ -125,7 +127,7 @@ async def log_action(
             details={"reason": "Duplicate entry"},
         )
     """
-    entry: Dict[str, Any] = {
+    entry: dict[str, Any] = {
         "actor_id": actor.user_id,
         "actor_email": actor.email,
         "actor_role": actor.role,

@@ -47,6 +47,7 @@ _HOP_BY_HOP: frozenset[str] = frozenset({"host", "content-length"})
 
 # -- Core proxy helper --------------------------------------------------------
 
+
 async def proxy_request(
     service_url: str,
     path: str,
@@ -79,9 +80,7 @@ async def proxy_request(
 
     # Forward headers (strip hop-by-hop).
     headers: dict[str, str] = {
-        k: v
-        for k, v in request.headers.items()
-        if k.lower() not in _HOP_BY_HOP
+        k: v for k, v in request.headers.items() if k.lower() not in _HOP_BY_HOP
     }
 
     try:
@@ -111,6 +110,7 @@ async def proxy_request(
 
 # -- Auth Service  (/api/auth/*) ----------------------------------------------
 
+
 @router.api_route("/auth/{path:path}", methods=["GET", "POST"])
 async def proxy_auth_service(path: str, request: Request) -> JSONResponse:
     """Forward authentication requests to **auth-service** (:8005)."""
@@ -123,6 +123,7 @@ async def proxy_auth_service(path: str, request: Request) -> JSONResponse:
 
 
 # -- User Service  (/api/users/* , /api/employees/*) --------------------------
+
 
 @router.api_route("/users/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
 async def proxy_user_service(path: str, request: Request) -> JSONResponse:
@@ -148,6 +149,7 @@ async def proxy_employee_service(path: str, request: Request) -> JSONResponse:
 
 # -- Customer Service  (/api/customers/*) -------------------------------------
 
+
 @router.api_route("/customers/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
 async def proxy_customer_service(path: str, request: Request) -> JSONResponse:
     """Forward customer requests to **customer-bl-service** (:8007)."""
@@ -172,6 +174,7 @@ async def proxy_notes_service(path: str, request: Request) -> JSONResponse:
 
 # -- Admin Service  (/api/admin/*) ---------------------------------------------
 
+
 @router.api_route("/admin/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
 async def proxy_admin_service(path: str, request: Request) -> JSONResponse:
     """Forward admin requests to **admin-bl-service** (:8008).
@@ -190,6 +193,7 @@ async def proxy_admin_service(path: str, request: Request) -> JSONResponse:
 # -- Job Service  (/api/jobs/*) -----------------------------------------------
 # Specific endpoints MUST be registered before the catch-all ``{path:path}``
 # route, otherwise FastAPI will never match them.
+
 
 @router.get("/jobs/calendar")
 async def proxy_calendar_jobs(request: Request) -> JSONResponse:
@@ -213,7 +217,9 @@ async def proxy_job_queue(request: Request) -> JSONResponse:
     )
 
 
-@router.api_route("/jobs/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+@router.api_route(
+    "/jobs/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"]
+)
 async def proxy_job_service(path: str, request: Request) -> JSONResponse:
     """Forward general job requests to **job-bl-service** (:8006)."""
     return await proxy_request(

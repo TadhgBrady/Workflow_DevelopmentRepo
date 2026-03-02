@@ -4,23 +4,23 @@ CRUD operations for Customer service.
 Provides **async** database access functions for customers and notes.
 """
 
-from typing import Optional, List, Tuple
-
-from sqlalchemy import func, select, or_
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models.customer import Customer, CustomerNote
 from ..schemas.customer import (
-    CustomerCreate, CustomerUpdate,
-    CustomerNoteCreate, CustomerNoteUpdate
+    CustomerCreate,
+    CustomerNoteCreate,
+    CustomerNoteUpdate,
+    CustomerUpdate,
 )
-
 
 # ==============================================================================
 # Customer CRUD Operations
 # ==============================================================================
 
-async def get_customer(db: AsyncSession, customer_id: int) -> Optional[Customer]:
+
+async def get_customer(db: AsyncSession, customer_id: int) -> Customer | None:
     """
     Retrieve a customer by ID.
 
@@ -39,7 +39,7 @@ async def get_customer_by_email(
     db: AsyncSession,
     email: str,
     owner_id: int,
-) -> Optional[Customer]:
+) -> Customer | None:
     """
     Retrieve a customer by email within an owner's customers.
 
@@ -65,9 +65,9 @@ async def get_customers(
     owner_id: int,
     skip: int = 0,
     limit: int = 100,
-    search: Optional[str] = None,
-    is_active: Optional[bool] = None,
-) -> Tuple[List[Customer], int]:
+    search: str | None = None,
+    is_active: bool | None = None,
+) -> tuple[list[Customer], int]:
     """
     Retrieve customers with optional filtering and pagination.
 
@@ -106,9 +106,7 @@ async def get_customers(
     total: int = total_result.scalar_one()
 
     # Apply pagination and ordering
-    result = await db.execute(
-        stmt.order_by(Customer.name).offset(skip).limit(limit)
-    )
+    result = await db.execute(stmt.order_by(Customer.name).offset(skip).limit(limit))
     customers = list(result.scalars().all())
 
     return customers, total
@@ -146,7 +144,7 @@ async def update_customer(
     db: AsyncSession,
     customer_id: int,
     customer_data: CustomerUpdate,
-) -> Optional[Customer]:
+) -> Customer | None:
     """
     Update an existing customer.
 
@@ -197,7 +195,8 @@ async def delete_customer(db: AsyncSession, customer_id: int) -> bool:
 # Customer Note CRUD Operations
 # ==============================================================================
 
-async def get_note(db: AsyncSession, note_id: int) -> Optional[CustomerNote]:
+
+async def get_note(db: AsyncSession, note_id: int) -> CustomerNote | None:
     """
     Retrieve a customer note by ID.
 
@@ -217,7 +216,7 @@ async def get_customer_notes(
     customer_id: int,
     skip: int = 0,
     limit: int = 50,
-) -> Tuple[List[CustomerNote], int]:
+) -> tuple[list[CustomerNote], int]:
     """
     Retrieve notes for a customer.
 
@@ -240,7 +239,9 @@ async def get_customer_notes(
     result = await db.execute(
         stmt.order_by(
             CustomerNote.created_at.desc(),
-        ).offset(skip).limit(limit)
+        )
+        .offset(skip)
+        .limit(limit)
     )
     notes = list(result.scalars().all())
 
@@ -275,7 +276,7 @@ async def update_note(
     db: AsyncSession,
     note_id: int,
     note_data: CustomerNoteUpdate,
-) -> Optional[CustomerNote]:
+) -> CustomerNote | None:
     """
     Update a customer note.
 

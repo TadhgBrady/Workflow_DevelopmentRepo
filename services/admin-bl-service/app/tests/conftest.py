@@ -13,27 +13,25 @@ Provides:
 All fixtures are function-scoped so tests stay isolated.
 """
 
-import pytest
-import pytest_asyncio
-import httpx
-from typing import AsyncGenerator
+import sys
+from collections.abc import AsyncGenerator
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+import httpx
+import pytest
+import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
-import sys
-from pathlib import Path
-
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
-from common.auth import CurrentUser
-
-from app.main import app
 from app.dependencies import get_current_user
-
+from app.main import app
+from common.auth import CurrentUser
 
 # ==============================================================================
 # Mock User Factories
 # ==============================================================================
+
 
 def _make_superadmin_user() -> CurrentUser:
     """Create a mock superadmin user for dependency injection."""
@@ -63,6 +61,7 @@ def _make_owner_user() -> CurrentUser:
 # Auth Fixtures
 # ==============================================================================
 
+
 @pytest.fixture
 def superadmin_token() -> str:
     """Dummy superadmin token (auth is bypassed via dependency override)."""
@@ -78,6 +77,7 @@ def owner_token() -> str:
 # ==============================================================================
 # HTTP Client Mock
 # ==============================================================================
+
 
 @pytest.fixture(autouse=True)
 def mock_http_client():
@@ -103,6 +103,7 @@ def mock_http_client():
 # ==============================================================================
 # Async Test Client — Superadmin (default)
 # ==============================================================================
+
 
 @pytest_asyncio.fixture
 async def client() -> AsyncGenerator[AsyncClient, None]:

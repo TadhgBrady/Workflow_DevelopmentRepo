@@ -7,9 +7,7 @@ customers.js Alpine component contract.
 All tests use the synchronous ``TestClient`` fixture from conftest.
 """
 
-import pytest
 from fastapi.testclient import TestClient
-
 
 # ==============================================================================
 # Main Page Tests
@@ -38,8 +36,8 @@ class TestCustomersPage:
     def test_customers_page_contains_search_input(self, client: TestClient) -> None:
         """The search bar should be rendered on the page."""
         response = client.get("/customers")
-        assert 'x-model.debounce' in response.text
-        assert 'placeholder=' in response.text
+        assert "x-model.debounce" in response.text
+        assert "placeholder=" in response.text
 
     def test_customers_page_contains_status_filter(self, client: TestClient) -> None:
         """An active/inactive status filter <select> should exist."""
@@ -83,7 +81,9 @@ class TestCustomersPage:
         assert "Customer Details" in response.text
         assert "detailOpen" in response.text
 
-    def test_customers_page_contains_create_edit_modal(self, client: TestClient) -> None:
+    def test_customers_page_contains_create_edit_modal(
+        self, client: TestClient
+    ) -> None:
         """The create/edit modal should be present in the DOM."""
         response = client.get("/customers")
         assert "Add New Customer" in response.text

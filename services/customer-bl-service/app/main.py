@@ -43,7 +43,8 @@ app.add_middleware(
 
 @app.exception_handler(BaseServiceException)
 async def service_exception_handler(
-    request: Request, exc: BaseServiceException,
+    request: Request,
+    exc: BaseServiceException,
 ) -> JSONResponse:
     return JSONResponse(
         status_code=exc.status_code,

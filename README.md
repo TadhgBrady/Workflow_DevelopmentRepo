@@ -1,6 +1,6 @@
 # CRM Calendar — Multi-Tenant Workflow Platform
 
-A **multi-tenant workflow and calendar management platform** for small service businesses. Built as a layered microservices application with **12 Docker services**, **417 automated tests**, and enterprise-grade security including a **superadmin** role for platform-wide administration.
+A **multi-tenant workflow and calendar management platform** for small service businesses. Built as a layered microservices application with **12 Docker services**, **535 automated tests**, and enterprise-grade security including a **superadmin** role for platform-wide administration.
 
 Business owners sign up, create their company workspace, invite employees, manage customers, and schedule jobs — all within an isolated tenant that is invisible to every other business on the platform.
 
@@ -23,8 +23,12 @@ Business owners sign up, create their company workspace, invite employees, manag
 - [Running Tests](#running-tests)
 - [Integration Tests](#integration-tests)
 - [CI/CD Pipeline](#cicd-pipeline)
-- [SonarQube Code Quality](#sonarqube-code-quality)
+- [Code Quality & Linting (Ruff)](#code-quality--linting-ruff)
 - [Security Scanning (Trivy)](#security-scanning-trivy)
+- [Security Scanning (Bandit)](#security-scanning-bandit)
+- [Secret Scanning (Gitleaks)](#secret-scanning-gitleaks)
+- [SonarCloud Code Quality (Dashboard)](#sonarcloud-code-quality-dashboard)
+- [Aikido Security (Dashboard)](#aikido-security-dashboard)
 - [Project Structure](#project-structure)
 - [Environment Variables](#environment-variables)
 - [Technologies Used](#technologies-used)
@@ -1445,7 +1449,7 @@ uvicorn app.main:app --port 8005 --reload
 
 ## Running Tests
 
-The platform includes **417 automated tests** across 9 services. Tests are per-service following microservices best practices.
+The platform includes **535 automated tests** across 9 services. Tests are per-service following microservices best practices.
 
 ```bash
 # Run all unit tests via Docker (per-service)
@@ -1467,16 +1471,16 @@ docker-compose exec -T frontend pytest app/tests/ -v
 
 | Service | Tests | What's Tested |
 |---------|:-----:|---------------|
-| Auth Service | 69 | Login, JWT creation, token refresh, blacklisting, session revocation, impersonation, cleanup endpoint, security |
-| User DB Access | 73 | User CRUD, employee profiles, company CRUD, organizations, audit logs, platform settings, internal auth, 404 paths |
+| Auth Service | 88 | Login, JWT creation, token refresh, blacklisting, session revocation, impersonation, cleanup endpoint, security |
+| User DB Access | 87 | User CRUD, employee profiles, company CRUD, organizations, audit logs, platform settings, internal auth, 404 paths |
 | Job DB Access | 44 | Job CRUD, calendar views, queue ordering, status history, include_history param, multi-tenant isolation, 404 paths |
 | Customer DB Access | 41 | Customer CRUD, search, notes CRUD, soft-delete, reactivation, include_notes param, pagination |
-| Job BL | 30 | Tenant isolation, scheduling conflicts, calendar endpoint, assign endpoint, data enrichment, role enforcement |
+| Job BL | 58 | Tenant isolation, scheduling conflicts, calendar endpoint, assign endpoint, data enrichment, role enforcement |
 | Frontend | 95 | Page rendering, HTMX partials, auth pages (login/logout), admin portal, API proxy, calendar navigation |
-| User BL | 17 | Tenant scoping, role-based access, employee invitations, company management |
-| Customer BL | 17 | Tenant isolation, field translation, notes enrichment, note update/delete endpoints, cross-tenant protection |
+| User BL | 48 | Tenant scoping, role-based access, employee invitations, company management |
+| Customer BL | 43 | Tenant isolation, field translation, notes enrichment, note update/delete endpoints, cross-tenant protection |
 | Admin BL | 31 | Organization CRUD, user endpoints, security access control, platform settings, audit logging |
-| **Total** | **417** | |
+| **Total** | **535** | |
 
 ### Unit Testing Methodology
 
@@ -1564,20 +1568,25 @@ In the GitLab CI pipeline, integration tests run as **Stage 6** (on `main` branc
 yr4-projectdevelopmentrepo/
 ├── .gitlab-ci.yml                  # 7-stage CI/CD pipeline definition
 ├── .gitignore                      # Git ignore rules
+├── .gitleaks.toml                  # Gitleaks secret scanner allowlist config
 ├── docker-compose.yml              # Orchestrates all 11 application services
+├── pyproject.toml                  # Unified config: Ruff, Bandit, mypy, pytest
+├── requirements-dev.txt            # Local dev tools (ruff, bandit, mypy)
 ├── .env.example                    # Environment variable template
 ├── README.md                       # This file
 │
 ├── ci/                             # CI/CD configuration files
 │   ├── .trivy.yaml                 # Trivy scanner configuration
 │   ├── docker-compose.ci.yml       # CI override (no host ports, deterministic env)
-│   ├── docker-compose.sonarqube.yml # SonarQube server (dev tooling, separate stack)
-│   └── sonar-project.properties    # SonarQube scanner settings
+│   ├── docker-compose.ci-prebuilt.yml # Pre-built image overrides (reference only)
+│   └── sonar-project.properties    # SonarCloud scanner settings
 │
 ├── docs/                           # Project documentation
 │   ├── AGENTS.md                   # AI coding agent guidelines
+│   ├── BUILD_OPTIMIZATION.md       # Docker build optimization guide
 │   ├── CI_README.md                # CI/CD setup & usage guide
-│   └── CLAUDE.md                   # Claude-specific context
+│   ├── CLAUDE.md                   # Claude-specific context
+│   └── PLATFORM_DESIGN.md          # Architecture design document
 │
 ├── assets/                         # Project images and logos
 │   ├── Logo no background.png
@@ -1586,6 +1595,7 @@ yr4-projectdevelopmentrepo/
 │
 ├── scripts/
 │   ├── init-db.sql                 # DB schema, triggers, seed data
+│   ├── seed-demo-data.sql          # Demo data for local development
 │   ├── test-all.sh                 # Run all unit tests (Linux/macOS)
 │   └── run-all-tests.ps1           # Run all unit tests (Windows)
 │
@@ -1647,61 +1657,101 @@ yr4-projectdevelopmentrepo/
 
 ## CI/CD Pipeline
 
-> **Status:** Implemented in the `iteration-testing` branch — February 2026. The pipeline is defined in `.gitlab-ci.yml` and runs on GitLab CI/CD.
+> **Status:** Implemented — February 2026. The pipeline is defined in `.gitlab-ci.yml` and runs on GitLab CI/CD.
+
+### Security Philosophy — FOSS-First, Defence in Depth
+
+The pipeline follows a **FOSS-first** security philosophy. Open source tools with no API limits or paid-tier constraints are the **hard pipeline gates** — they block on failure. Commercial tools (SonarCloud, Aikido) are kept in **informational/dashboard mode** (`allow_failure: true`) for their trend tracking, dashboards, and additional context — but they never block the pipeline.
+
+**Why?** Free-tier quotas on SonarCloud and Aikido can exhaust mid-pipeline, causing spurious failures unrelated to code quality. A build that passes every open source security check should never be blocked because a commercial tool hit its monthly scan limit. This design ensures zero-cost, zero-quota pipeline reliability while still benefiting from commercial dashboards.
+
+| Concern | Hard Gate (Open Source) | Informational (Commercial) |
+|---------|----------------------|---------------------------|
+| Code quality + formatting | **Ruff** (lint stage) | SonarCloud (quality stage) |
+| Python SAST | **Bandit** (test stage) | Aikido SAST (release stage) |
+| Dependency CVEs | **Trivy** filesystem scan (test stage) | Aikido SCA (release stage) |
+| Container image CVEs | **Trivy** image scan (build stage) | — |
+| Secret detection | **Gitleaks** all branches (test stage) | Aikido secrets (release stage, main only) |
+| Coverage enforcement | **pytest** `--cov-fail-under=80` (test stage) | SonarCloud dashboard |
+| Type checking | mypy (lint stage, informational for now) | — |
 
 ### Pipeline Architecture
 
-The pipeline has **7 stages**. Feature branches run Stages 1–2 for fast feedback (~3-5 min). Merges to `main` run all 7 stages including Aikido security scans, Docker builds, integration tests, image scanning, and deployment (~15-20 min).
+The pipeline has **7 stages**. Feature branches run Stages 1–3 for comprehensive feedback (~8-10 min). Merges to `main` run all 7 stages including quality dashboards, Docker builds with image scanning, and deployment (~15-20 min).
 
 ```
-Feature branches / MRs (~3-5 min):
+Feature branches / MRs (~8-10 min):
 
-┌─────────────────────────────────┐    ┌───────────┐
-│ Stage 1: Unit Tests (8 parallel)│───▶│ Stage 2:  │
-│ + Trivy Code Scan (parallel)    │    │ SonarQube │
-└─────────────────────────────────┘    └───────────┘
+┌─────────────┐    ┌───────────────────────────────────────┐    ┌──────────────┐
+│ 1. Lint     │───▶│ 2. Test (12 parallel jobs)            │───▶│ 3. Integr.   │
+│ Ruff + mypy │    │ 9 unit + Trivy + Bandit + Gitleaks    │    │ Full stack   │
+│ (~15s)      │    │ (~3 min)                               │    │ (~5-8 min)   │
+└─────────────┘    └───────────────────────────────────────┘    └──────────────┘
 
 main branch — full pipeline (~15-20 min):
 
-┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────────┐  ┌──────────┐
-│ 1. Unit  │─▶│ 2. Sonar │─▶│ 3. Aikido│─▶│ 4. Build │─▶│ 5. Integ │─▶│ 6. Trivy Img │─▶│ 7.Deploy │
-│  Tests   │  │   Qube   │  │  Source  │  │  Images  │  │  Tests   │  │ + Aikido Rel │  │ (manual) │
-│ + Trivy  │  │          │  │   Scan   │  │          │  │ (pre-    │  │  (parallel)  │  │          │
-│CodeScan  │  │          │  │          │  │          │  │  built)  │  │              │  │          │
-└──────────┘  └──────────┘  └──────────┘  └──────────┘  └──────────┘  └──────────────┘  └──────────┘
+┌───────┐  ┌───────┐  ┌───────┐  ┌───────────┐  ┌───────────────┐  ┌─────────┐  ┌────────┐
+│1.Lint │─▶│2.Test │─▶│3.Integ│─▶│4.Quality  │─▶│ 5.Build+Scan  │─▶│6.Aikido │─▶│7.Deploy│
+│ Ruff  │  │ 9unit │  │ Full  │  │ SonarCloud│  │ Docker + Trivy│  │Dashboard│  │(manual)│
+│ mypy  │  │+Trivy │  │ stack │  │ dashboard │  │ image scan    │  │(soft)   │  │        │
+│       │  │+Bandit│  │ tests │  │ (soft)    │  │ + push        │  │         │  │        │
+│       │  │+Gitleak│ │       │  │           │  │               │  │         │  │        │
+└───────┘  └───────┘  └───────┘  └───────────┘  └───────────────┘  └─────────┘  └────────┘
 ```
 
 ### Stage Details
 
-| Stage | Tool | What Happens | Runs On | Blocks On |
-|:-----:|------|-------------|---------|-----------|
-| **1a. Unit Tests** | pytest + pytest-xdist | 8 parallel test jobs (one per service). DB-access services spin up Postgres service containers. Produces Cobertura coverage XML reports. | All branches + MRs | Any test failure or <80% coverage |
-| **1b. Dependency Scan** | Trivy (`trivy fs`) | Scans all `requirements.txt` files and Python source for known CVEs. Runs in parallel with unit tests (`needs: []`). | All branches + MRs | CRITICAL severity CVEs |
-| **2. Code Quality** | SonarQube | `sonar-scanner` sends code + coverage reports to self-hosted SonarQube. Analyses bugs, code smells, duplication, and coverage on new code. Waits for quality gate. | All branches + MRs | Quality gate failure |
-| **3. Source Security** | Aikido Security | **Fail-fast gate** — SAST, SCA, secrets detection, IaC misconfiguration. Catches security issues BEFORE building Docker images, saving ~10 min of CI time if it fails. | `main` only | Any security finding |
-| **4. Build & Push** | Docker-in-Docker | Builds all 10 service Docker images. Tags with commit SHA + `:latest`. Pushes to container registry. Images reused by Stages 5, 6a, and 7. | `main` only | Build failure |
-| **5. Integration Tests** | Docker Compose + pytest | Spins up full stack using pre-built images from Stage 4. Waits for health checks. Runs pairwise + E2E tests through NGINX. Service logs captured as artifacts. | `main` only | Any test failure |
-| **6a. Image Scan** | Trivy (`trivy image`) | Scans each of the 10 built Docker images for OS-level vulnerabilities (openssl, libc, base image CVEs). Runs in parallel with 6b. | `main` only | CRITICAL severity CVEs |
-| **6b. Release Gate** | Aikido Security | **Different from Stage 3.** Registers this commit as a release for **continuous monitoring** — Aikido alerts if new CVEs are published post-deploy. Can also scan container images. Final security gate. | `main` only | Any security finding |
-| **7. Deploy** | `curl` → GitLab API | Triggers deployment repo (`yr4-projectdeploymentrepo`) pipeline, passing image tags. **Manual gate** — requires human ▶️ approval. | `main` only (manual) | Human approval |
+| Stage | Job(s) | Tool | What Happens | Runs On | Gate |
+|:-----:|--------|------|-------------|---------|------|
+| **1. Lint** | `ruff-check` | [Ruff](https://docs.astral.sh/ruff/) | Code formatting + lint rules + import ordering. Single Rust-based tool that replaces `black` + `isort` + `flake8` (~100x faster). Reads config from `pyproject.toml`. | All branches | **HARD** — blocks pipeline |
+| **1. Lint** | `mypy-check` | [mypy](https://mypy-lang.org/) | Static type checking across all services. Catches type errors, wrong argument types, missing return types. | All branches | **SOFT** — informational (promote to hard when codebase is type-clean) |
+| **2. Test** | `test:<service>` ×9 | pytest + pytest-xdist | 9 parallel unit test jobs (one per service). DB-access services spin up Postgres service containers. Produces Cobertura coverage XML. Enforces 80% minimum coverage. | All branches | **HARD** — any failure or <80% coverage |
+| **2. Test** | `trivy-code-scan` | [Trivy](https://trivy.dev/) | Filesystem scan: checks `requirements.txt` files and Python source for known CVEs. CRITICAL severity blocks; HIGH reported in artifact. | All branches | **HARD** — CRITICAL CVEs |
+| **2. Test** | `bandit-scan` | [Bandit](https://bandit.readthedocs.io/) | Python-specific SAST. Finds SQL injection, `eval()`/`exec()`, hardcoded passwords, weak crypto, insecure subprocess calls. HIGH+CRITICAL severity, medium+ confidence. | All branches | **HARD** — security issues |
+| **2. Test** | `gitleaks-scan` | [Gitleaks](https://gitleaks.io/) | Scans entire git history for accidentally committed secrets, API keys, and credentials. Allowlist for known test secrets in `.gitleaks.toml`. | All branches | **HARD** — leaked secrets |
+| **3. Integration** | `integration-tests` | Docker Compose + pytest | Builds and starts the full 11-service stack locally. Tests hit real endpoints through NGINX. Pairwise + E2E smoke tests. JUnit XML report for GitLab test widget. | All branches | **HARD** — any failure |
+| **4. Quality** | `sonarcloud-analysis` | [SonarCloud](https://sonarcloud.io/) | Dashboard analysis: bugs, code smells, duplication, coverage trends. Consumes coverage XMLs from unit tests. Does NOT block the pipeline. | `main` only | **SOFT** — dashboard only |
+| **5. Build** | `build-scan-push` | Docker-in-Docker + Trivy | Builds 10 service images in parallel, scans each with Trivy for OS-level CVEs, pushes to registry ONLY if all scans pass. No vulnerable images reach the registry. | `main` only | **HARD** — CRITICAL CVEs |
+| **6. Release** | `aikido-release-gate` | [Aikido](https://www.aikido.dev/) | Security dashboard: SAST, SCA, secrets, IaC, license compliance. Provides continuous post-deploy CVE monitoring. Does NOT block the pipeline. | `main` only | **SOFT** — dashboard only |
+| **7. Deploy** | `trigger-deploy` | `curl` → GitLab API | Triggers deployment repo pipeline, passing image tags. **Manual gate** — requires human ▶️ approval. Only depends on hard gates (build + integration). | `main` only | Manual approval |
+
+### Formatted Output Convention
+
+Every CI job prints a **formatted summary block at the bottom** of its output so you never need to scroll through logs to find results. The format is consistent across all jobs:
+
+```
+=========================================
+{TOOL_NAME} {SCAN_TYPE} SUMMARY
+=========================================
+
+✅ / ❌  Headline result
+
+Details: per-file/per-service breakdown with ✓/✗ symbols
+
+ACTION REQUIRED: (only on failure)
+  1. First fix step
+  2. Second fix step
+  3. Download {artifact}.json artifact for full details
+```
 
 ### Design Decisions
 
 | Decision | Rationale |
 |----------|-----------|
-| **`rules:` instead of `only:`** | Migrated from deprecated `only:` syntax to `rules:` for better control and forward compatibility with GitLab CI. |
-| **`needs: []` on unit test jobs** | Makes parallelism explicit — all 8 test jobs + Trivy code scan start simultaneously without waiting for each other. |
-| **SonarQube on all branches** | Code quality feedback should be available on every MR, not just `main`. Fast (~1-2 min) and gives developers immediate feedback in the MR diff. |
-| **Trivy code scan on all branches** | Catches vulnerable dependencies early — before images are built. Free, fast (~1 min), offline-capable. |
-| **Aikido source scan (Stage 3) as fail-fast** | Runs BEFORE the build stage. If a security issue is found, Stages 4–7 are skipped — saving ~10 min of CI time. Runs on `main` only to conserve API quota. |
-| **Aikido release gate (Stage 6b) for monitoring** | Different purpose from Stage 3. Registers the release for **continuous monitoring** — Aikido alerts if a new CVE is published post-deploy. Can also scan container images via registry integration. |
-| **Defence in depth (Trivy + Aikido)** | Trivy is free, fast, offline with its own CVE database. Aikido adds SAST, secrets detection, IaC scanning, and continuous monitoring. Different tools, different databases, broader coverage. |
-| **Build once, reuse everywhere** | Docker images built in Stage 4 are reused by Stage 5 (integration tests), Stage 6a (Trivy image scan), and Stage 7 (deployment). No double-build waste. |
-| **Image builds on `main` only** | Saves CI minutes. Feature branch code is validated by unit tests + Trivy + SonarQube; images are only built for code that has passed review and been merged. |
-| **Manual deploy gate** | Automatic deployment to production is risky for a microservices app with 11 services. A human reviews the pipeline results before triggering deployment. |
-| **Integration runner as a container** | Running tests inside the Docker network avoids port mapping issues. The runner hits `http://nginx-gateway` directly — same as services communicate internally. |
-| **CRITICAL-only blocking for Trivy** | Blocking on CRITICAL only avoids false-positive fatigue. HIGH vulnerabilities are reported in artifacts for review but don't break the pipeline. |
-| **Separate compose files** | `docker-compose.yml` (app), `ci/docker-compose.ci.yml` (CI overrides), `ci/docker-compose.sonarqube.yml` (dev tooling). Keeps each concern isolated and composable. |
+| **FOSS-first gating** | Open source tools (Ruff, Bandit, Gitleaks, Trivy) are the hard pipeline gates. They have no API limits, no cost, and no vendor lock-in. Commercial tools (SonarCloud, Aikido) are informational — their dashboards add value, but free-tier quota exhaustion should never block a verified build. |
+| **Dedicated lint stage before tests** | If code fails formatting or lint checks, there's no point running 3+ minutes of unit tests. The 15-second lint stage saves CI minutes on every badly-formatted push. Fast-fail by design. |
+| **Ruff replaces black + isort + flake8** | Single Rust-based tool, ~100x faster, superset of rules. Configured via `pyproject.toml` at the project root. Simpler CI, fewer dependencies, better coverage. |
+| **Bandit alongside Trivy** | Trivy scans *dependencies* for known CVEs (SCA). Bandit scans *your code* for insecure patterns (SAST). They complement each other — different tools, different focus. Bandit catches Python-specific issues like `eval()`, `shell=True`, and hardcoded passwords. |
+| **Gitleaks on all branches** | Aikido only scans secrets on `main` (to conserve API quota). Without Gitleaks, feature branches have zero secret scanning — a developer could commit an API key and only discover it after merging. Gitleaks fills this gap by scanning the full git history on every push. |
+| **SonarCloud soft-fail** | SonarCloud's value is in its dashboard (trends, coverage graphs, duplication tracking). Ruff already enforces code quality as a hard gate. SonarCloud's free-tier scan limit should never prevent a deployment. |
+| **Aikido soft-fail** | Aikido's value is in its dashboard and continuous post-deploy CVE monitoring. All security concerns it checks are already hard-gated by FOSS tools: SAST → Bandit, SCA → Trivy, Secrets → Gitleaks. |
+| **Deploy independent of Aikido** | `trigger-deploy` only depends on `build-scan-push` and `integration-tests` (hard gates). Free-tier Aikido quota exhaustion never blocks production deployment of verified code. |
+| **`needs: []` on parallel jobs** | Makes parallelism explicit — all 12 test-stage jobs start simultaneously without waiting for each other. |
+| **Build once, reuse everywhere** | Docker images built in Stage 5 are reused by the Trivy image scanner and Stage 7 deployment. No double-build waste. |
+| **CRITICAL-only blocking for Trivy** | Blocking on CRITICAL only avoids false-positive fatigue. HIGH vulnerabilities are reported in JSON artifacts for review but don't break the pipeline. |
+| **Manual deploy gate** | Automatic deployment to production is risky for a microservices app with 11 services. A human reviews the full pipeline results before triggering deployment. |
+| **Integration runner as a container** | Running tests inside the Docker network avoids port-mapping issues. The runner hits `http://nginx-gateway` directly — same as services communicate internally. |
+| **Separate compose files** | `docker-compose.yml` (app), `ci/docker-compose.ci.yml` (CI overrides). Each concern isolated and composable. |
 
 ### CI/CD Variables Required
 
@@ -1709,9 +1759,8 @@ These must be configured in GitLab (Settings → CI/CD → Variables):
 
 | Variable | Purpose | Protected | Masked |
 |----------|---------|:---------:|:------:|
-| `SONAR_HOST_URL` | URL of SonarQube instance | No | No |
-| `SONAR_TOKEN` | SonarQube authentication token | No | Yes |
-| `AIKIDO_CLIENT_API_KEY` | Aikido Security CI API token ([generate at aikido.dev](https://app.aikido.dev)) | No (all branches) | Yes |
+| `SONAR_TOKEN` | SonarCloud authentication token ([generate at sonarcloud.io](https://sonarcloud.io/account/security)) | No | Yes |
+| `AIKIDO_CLIENT_API_KEY` | Aikido Security CI API token ([generate at aikido.dev](https://app.aikido.dev)) | No | Yes |
 | `DEPLOY_REPO_TRIGGER_TOKEN` | Token to trigger deployment repo pipeline | Yes (main only) | Yes |
 | `DEPLOY_REPO_TRIGGER_URL` | API URL for deployment repo trigger | Yes (main only) | No |
 | `CI_REGISTRY` / `CI_REGISTRY_USER` / `CI_REGISTRY_PASSWORD` | Container registry credentials (auto-provided by GitLab CR) | — | Yes |
@@ -1720,88 +1769,75 @@ These must be configured in GitLab (Settings → CI/CD → Variables):
 
 | Repository | What It Does |
 |------------|-------------|
-| **Dev Repo** (this repo) | All development happens here. CI pipeline runs tests, scans, builds images. |
+| **Dev Repo** (this repo) | All development happens here. CI pipeline runs lint, tests, security scans, builds images. |
 | **Deployment Repo** ([yr4-projectdeploymentrepo](https://gitlab.comp.dkit.ie/finalproject/Prototypes/yr4-projectdeploymentrepo.git)) | Receives triggers from the dev repo pipeline. Handles staging deploy, E2E browser tests, and production deploy. |
 
-Code flows: Dev Repo (`main` pipeline passes) → manual approval → trigger deployment repo → staging → production.
+Code flows: Dev Repo (`main` pipeline passes all hard gates) → manual approval → trigger deployment repo → staging → production.
 
 ---
 
-## SonarQube Code Quality
+## Code Quality & Linting (Ruff)
 
-> **Added in iteration-testing branch — February 2026**
+> **Added — February 2026**
 
-SonarQube Community Edition runs self-hosted via Docker. It analyses all Python services for bugs, code smells, duplication, and test coverage.
+[Ruff](https://docs.astral.sh/ruff/) is multi-tool that replaces `black` (formatting), `isort` (import sorting), and `flake8` (linting) in a single Rust-based binary. It runs ~100x faster than the Python tools it replaces and is configured via `pyproject.toml` at the project root.
 
-### Why SonarQube?
+### What Ruff Enforces
 
-| What It Catches | Example |
-|----------------|---------|
-| **Bugs** | Unreachable code, null dereference, incorrect logic |
-| **Code smells** | Functions too long, too many parameters, duplicated blocks |
-| **Security hotspots** | Hardcoded credentials, SQL injection patterns, weak crypto |
-| **Coverage gaps** | New code with <80% test coverage |
-| **Duplication** | Copy-pasted code blocks across services |
+| Rule Set | Code | What It Catches |
+|----------|------|----------------|
+| pycodestyle | `E` | Whitespace, indentation, line length (PEP 8) |
+| Pyflakes | `F` | Unused imports, undefined names, redefined variables |
+| isort | `I` | Import ordering and grouping |
+| flake8-bugbear | `B` | Common Python bugs and design problems |
+| pyupgrade | `UP` | Legacy syntax that can be modernised for Python 3.11+ |
 
-### Setup Instructions
+### Running Locally
 
 ```bash
-# 1. Start SonarQube server (separate from the app stack)
-docker compose -f ci/docker-compose.sonarqube.yml up -d
+# Install (one tool replaces three)
+pip install ruff
 
-# 2. Wait ~60 seconds for SonarQube to initialise
-#    Open http://localhost:9000 — default login: admin / admin
+# Check for lint violations (same rules as CI)
+ruff check services/
 
-# 3. Create a project in the dashboard:
-#    - Name: "crm-calendar-microservices"
-#    - Key: "crm-calendar-microservices"
+# Auto-fix violations where possible
+ruff check --fix services/
 
-# 4. Generate an access token:
-#    Administration → Security → Tokens → Generate
+# Check formatting (same rules as CI)
+ruff format --check services/
 
-# 5. Run the scanner (from project root):
-sonar-scanner \
-  -Dsonar.host.url=http://localhost:9000 \
-  -Dsonar.token=YOUR_TOKEN_HERE \
-  -Dproject.settings=ci/sonar-project.properties
-
-# 6. View results at http://localhost:9000/dashboard?id=crm-calendar-microservices
+# Auto-format code
+ruff format services/
 ```
 
 ### Configuration
 
-SonarQube is configured via `ci/sonar-project.properties`:
+Ruff is configured via `pyproject.toml` at the project root:
 
-- **Sources:** All code under `services/`
-- **Exclusions:** Test files, `__pycache__`, static assets, templates
-- **Coverage:** Picks up `coverage.xml` files produced by unit tests
-- **Quality gate:** Blocks pipeline if new code has bugs, vulnerabilities, <80% coverage, or >3% duplication (configurable in the SonarQube dashboard)
-
-### Design Decisions
-
-| Decision | Rationale |
-|----------|-----------|
-| **Self-hosted (Docker)** | Free Community Edition, full control over data, runs on the same infrastructure as the app. No external dependency on SonarCloud. |
-| **Separate Compose file** | `ci/docker-compose.sonarqube.yml` keeps SonarQube isolated from the application stack. It's dev tooling, not part of the app — shouldn't start with `docker compose up`. |
-| **Quality gate blocks pipeline** | Code quality is a gate, not a suggestion. If SonarQube detects bugs or insufficient coverage on new code, the pipeline stops. This prevents technical debt from accumulating. |
-| **Coverage pass-through** | Unit test jobs produce `coverage.xml` → SonarQube picks them up in the next stage. No need to run tests twice. |
+- **Target:** Python 3.11 (`target-version = "py311"`)
+- **Line length:** 88 characters (matches black default)
+- **Source:** `services/` directory
+- **Rules:** `E`, `F`, `I`, `B`, `UP` (pycodestyle + pyflakes + isort + bugbear + pyupgrade)
+- **Ignores:** `B008` (FastAPI `Depends()` pattern), `B904` (re-raise in exception handlers)
+- **Per-file:** Test files can use `assert` (S101 ignored) and mutable defaults (B008 ignored)
 
 ---
 
 ## Security Scanning (Trivy)
 
-> **Added in iteration-testing branch — February 2026**
+> **Added — February 2026**
 
-Trivy provides two layers of security scanning in the CI pipeline:
+[Trivy](https://trivy.dev/) is an open source vulnerability scanner by Aqua Security. It provides two layers of security scanning in the CI pipeline — both are **hard gates** that block the pipeline on CRITICAL findings.
 
 ### Two-Layer Scanning
 
-| Layer | Command | What It Catches | When It Runs |
-|-------|---------|----------------|--------------|
-| **Code/Dependency Scan** | `trivy fs ./services/` | Vulnerable Python packages in `requirements.txt`, known CVE patterns in source code | Every branch (Stage 1b) |
-| **Image Scan** | `trivy image <image>` | OS-level vulnerabilities (openssl, libc, etc.), base image CVEs, runtime dependencies not in requirements.txt | `main` only after build (Stage 6a) |
+| Layer | Stage | Command | What It Catches | Gate |
+|-------|-------|---------|----------------|------|
+| **Code/Dependency Scan** | test | `trivy fs ./services/` | Vulnerable Python packages in `requirements.txt`, known CVE patterns in source code | CRITICAL = block, HIGH = artifact |
+| **Image Scan** | build | `trivy image <image>` | OS-level vulnerabilities (openssl, libc), base image CVEs, runtime deps not in requirements.txt | CRITICAL = block, HIGH = artifact |
 
-> **Why both?** Code scanning catches issues early (before images are built), saving CI time. Image scanning catches different issues — OS packages in the `python:3.11-slim` base image, system libraries installed via `apt-get`, and dependencies that are only present in the built container. Together they provide defense in depth.
+> **Why both?** Code scanning catches issues early (before images are built), saving CI time. Image scanning catches different issues — OS packages in the `python:3.11-slim` base image, system libraries installed via `apt-get`, and dependencies only present in the built container.
 
 ### Configuration
 
@@ -1812,9 +1848,9 @@ Trivy is configured via `ci/.trivy.yaml`:
 | **Severity** | `CRITICAL` | Only CRITICAL vulnerabilities block the pipeline |
 | **Exit code** | `1` | Non-zero exit = pipeline fails |
 | **Ignore unfixed** | `true` | Don't fail on CVEs with no available patch — nothing actionable |
-| **Format** | `table` (console) + `json` (artifacts) | Human-readable in CI logs, machine-readable for dashboards |
+| **Format** | `table` (console) + `json` (artifacts) | Human-readable in CI logs, machine-readable for review |
 
-### Running Trivy Locally
+### Running Locally
 
 ```bash
 # Scan dependencies (filesystem scan)
@@ -1830,50 +1866,137 @@ trivy fs --severity HIGH,CRITICAL ./services/
 
 ---
 
-## Security Scanning (Aikido)
+## Security Scanning (Bandit)
 
-> **Added in iteration-testing branch — February 2026**
+> **Added — February 2026**
 
-[Aikido Security](https://www.aikido.dev/) provides comprehensive application security scanning via its CI/CD API client. It runs **twice** in the pipeline at different stages for different purposes.
+[Bandit](https://bandit.readthedocs.io/) is a Python-specific static application security testing (SAST) tool. It finds security issues in Python source code that general-purpose scanners miss.
 
-### Two-Stage Aikido Strategy
+### What Bandit Catches
 
-| | Stage 3 — Source Scan | Stage 6b — Release Gate |
-|---|---|---|
-| **When** | Before build (saves CI time if it fails) | After build + integration tests |
-| **Purpose** | Fail-fast gate — skip Stages 4–7 if security issues found | Final security gate + release registration |
-| **Scans source code (SAST)** | ✅ | ✅ |
-| **Scans dependencies (SCA)** | ✅ | ✅ |
-| **Detects secrets** | ✅ | ✅ |
-| **Scans IaC (Dockerfiles, Compose)** | ✅ | ✅ |
-| **Scans container images** | ❌ (not built yet) | ✅ (if registry access configured) |
-| **Registers release for monitoring** | ❌ | ✅ |
-| **Continuous CVE alerting** | ❌ | ✅ (alerts post-deploy) |
+| Issue | Example |
+|-------|---------|
+| **SQL injection** | String formatting in SQL queries |
+| **Command injection** | `subprocess.call(shell=True)`, `os.system()` |
+| **Weak cryptography** | MD5, SHA1, DES usage |
+| **Hardcoded credentials** | Passwords/keys in source code |
+| **Unsafe deserialization** | `pickle.load()`, `yaml.load()` without SafeLoader |
+| **Code execution** | `eval()`, `exec()` usage |
+| **Insecure temp files** | `tempfile.mktemp()` instead of `mkstemp()` |
 
-> **Why run Aikido twice?** Stage 3 is a **cost-saving early gate** — if it catches a vulnerability, you skip ~10 min of build + integration + image scanning. Stage 6b is a **security assurance final gate** that also registers the release for **continuous monitoring**. If a new CVE is published next week affecting your deployed dependencies, Aikido alerts you via its dashboard. Trivy (a point-in-time scanner) cannot do this.
+### Why Bandit Alongside Trivy?
 
-### Aikido vs Trivy — Complementary Coverage
+Trivy scans **dependencies** for known CVEs (SCA) — it checks if `requests==2.28.0` has a published vulnerability. Bandit scans **your code** for insecure patterns (SAST) — it checks if you're using `eval()` or `shell=True`. They complement each other: different tools, different focus.
 
-| Capability | Trivy | Aikido |
-|-----------|:-----:|:------:|
-| Dependency CVEs (SCA) | ✅ | ✅ (different DB) |
-| OS-level image CVEs | ✅ | ✅ (via registry) |
-| SAST (code analysis) | ❌ | ✅ |
-| Secrets detection | ❌ | ✅ |
-| IaC misconfiguration | ❌ | ✅ |
-| Continuous monitoring | ❌ | ✅ |
-| Offline / free | ✅ | ❌ (API quota) |
-| Runs on feature branches | ✅ | Via MR quality gating |
+### Running Locally
+
+```bash
+pip install "bandit[toml]"
+
+# Scan with same settings as CI (HIGH+CRITICAL, medium confidence)
+bandit -r services/ -ll -ii --exclude "*/tests/*"
+
+# Full report (all severities)
+bandit -r services/ -f json -o bandit-report.json
+```
+
+---
+
+## Secret Scanning (Gitleaks)
+
+> **Added — February 2026**
+
+[Gitleaks](https://gitleaks.io/) scans the entire git history for accidentally committed secrets, API keys, passwords, and credentials. It runs on **all branches** as a hard gate.
+
+### Why Gitleaks?
+
+Aikido's secret scanning only runs on `main` (to conserve free-tier API quota). Without Gitleaks, feature branches have **zero secret scanning** — a developer could commit an API key, merge it, and only discover the leak when Aikido scans `main`. By then the secret is in the git history permanently.
+
+Gitleaks fills this gap by scanning every branch on every push, including the full git history.
 
 ### Configuration
 
-Aikido is configured via GitLab CI/CD variables:
+Gitleaks is configured via `.gitleaks.toml` at the project root. Known test secrets are allowlisted:
 
-| Variable | Purpose | Protected | Masked |
-|----------|---------|:---------:|:------:|
-| `AIKIDO_CLIENT_API_KEY` | CI API token ([generate at aikido.dev](https://app.aikido.dev) → CI/CD settings) | No (all branches) | Yes |
+- `ci-test-secret-key-not-for-production` (CI environment variable)
+- `crm_password` / `crm_user` (test database credentials)
+- `testuser` / `testpass` (unit test database credentials)
+- Paths: `scripts/seed-demo-data.sql`, `scripts/init-db.sql`
 
-> The API key is set to **not protected** so it is available on all branches. While the pipeline stages only run on `main`, this allows Aikido's own GitLab MR quality gating integration to also scan feature branch merge requests.
+### Running Locally
+
+```bash
+# Scan current checkout
+gitleaks detect --source . --config .gitleaks.toml
+
+# Scan with verbose output
+gitleaks detect --source . --config .gitleaks.toml --verbose
+
+# Generate JSON report
+gitleaks detect --source . --config .gitleaks.toml --report-format json --report-path gitleaks-report.json
+```
+
+---
+
+## SonarCloud Code Quality (Dashboard)
+
+> **Added — February 2026. Role: informational dashboard, does not block pipeline.**
+
+[SonarCloud](https://sonarcloud.io/) analyses all Python services for bugs, code smells, duplication, and test coverage trends. It runs on `main` only as an informational job (`allow_failure: true`).
+
+### Why Keep SonarCloud If It Doesn't Block?
+
+SonarCloud provides value that Ruff cannot:
+
+| SonarCloud Provides | Ruff Provides |
+|--------------------|---------------|
+| Historical trend graphs for coverage | ❌ |
+| Duplication detection across services | ❌ |
+| Bug detection (data flow analysis) | ❌ |
+| Dashboard for non-technical stakeholders | ❌ |
+| ❌ | Formatting + import ordering |
+| ❌ | Fast local linting (~10s) |
+
+SonarCloud's scans run after Ruff and unit tests have already passed — it adds supplementary analysis and a visual dashboard, not a gate.
+
+### Configuration
+
+SonarCloud is configured via `ci/sonar-project.properties`:
+
+- **Sources:** All code under `services/`
+- **Exclusions:** Test files, `__pycache__`, static assets, templates
+- **Coverage:** Consumes `coverage.xml` files from the 9 unit test jobs
+
+---
+
+## Aikido Security (Dashboard)
+
+> **Added — February 2026. Role: informational dashboard, does not block pipeline.**
+
+[Aikido Security](https://www.aikido.dev/) provides a security dashboard with SAST, SCA, secrets detection, IaC scanning, and continuous post-deploy CVE monitoring. It runs on `main` only as an informational job (`allow_failure: true`).
+
+### Why Keep Aikido If It Doesn't Block?
+
+Every security concern Aikido checks is already hard-gated by an open source tool:
+
+| Security Concern | Hard Gate (FOSS) | Aikido Adds |
+|-----------------|-----------------|-------------|
+| SAST | Bandit | Different rule engine, second opinion |
+| SCA (dependency CVEs) | Trivy | Different vulnerability database |
+| Secrets | Gitleaks | ✅ Same coverage |
+| IaC | Trivy | ✅ Same coverage |
+| **Continuous monitoring** | ❌ None | **Unique value** — alerts if new CVEs are published post-deploy |
+| **License compliance** | ❌ None | **Unique value** — checks dependency licenses |
+
+Aikido's unique value is **continuous post-deploy monitoring** (alerts if a new CVE affects your deployed dependencies) and **license compliance checking**. These cannot be replicated by point-in-time FOSS scanners.
+
+### Configuration
+
+Aikido is configured via a single GitLab CI/CD variable:
+
+| Variable | Purpose | Masked |
+|----------|---------|:------:|
+| `AIKIDO_CLIENT_API_KEY` | CI API token ([generate at aikido.dev](https://app.aikido.dev) → CI/CD settings) | Yes |
 
 ---
 
@@ -1895,7 +2018,7 @@ Aikido is configured via GitLab CI/CD variables:
 | | NGINX 1.25 | Reverse proxy, rate limiting, security |
 | | PostgreSQL 15 | Relational database (9 tables, triggers) |
 | | Redis 7 | Caching + token blacklist (128 MB, LRU) |
-| | pytest | Testing framework (417 tests) |
+| | pytest | Testing framework (535 tests) |
 
 ---
 
@@ -1918,6 +2041,18 @@ Aikido is configured via GitLab CI/CD variables:
 ---
 
 ## Recent Updates
+
+**February 27, 2026** — FOSS-first pipeline hardening:
+- **Redesigned CI/CD pipeline** with open source tools as hard gates, commercial tools (SonarCloud, Aikido) as informational dashboards
+- **Added Ruff** linter/formatter in a dedicated lint stage (replaces black + isort + flake8, ~100x faster)
+- **Added Bandit** Python SAST scanner as a hard pipeline gate (catches SQL injection, eval(), hardcoded secrets)
+- **Added Gitleaks** secret scanner on all branches (fills gap where Aikido only scans main)
+- **Added mypy** type checking (informational for now, will promote to hard gate)
+- **Soft-failed SonarCloud and Aikido** (`allow_failure: true`) — dashboards still run but free-tier quota never blocks builds
+- **Removed dev tools** (black, isort, mypy) from service `requirements.txt` files — centralised to `requirements-dev.txt` at project root, shrinking Docker production images by ~50MB+
+- **Added `pyproject.toml`** for unified Ruff, Bandit, mypy, and pytest configuration
+- **Added `.gitleaks.toml`** allowlist for known test/CI secrets
+- All CI jobs now print **formatted summary blocks** at the bottom of output with `✅`/`❌` indicators
 
 **February 15, 2026** — Comprehensive test audit and improvements:
 - **Test coverage increased from 309 to 417 tests** (+108 tests, 35% increase)

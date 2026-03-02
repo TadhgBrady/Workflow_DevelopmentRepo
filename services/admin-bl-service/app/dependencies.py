@@ -15,8 +15,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "shared"))
 
 from common.auth import (  # noqa: F401 — re-exported
-    CurrentUser,
     ROLE_HIERARCHY,
+    CurrentUser,
     create_auth_dependencies,
     verify_tenant_access,
 )

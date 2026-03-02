@@ -12,10 +12,10 @@ from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
-
 # ==============================================================================
 # Health Check
 # ==============================================================================
+
 
 class TestHealthEndpoint:
     """Tests for the health check endpoint."""
@@ -32,12 +32,16 @@ class TestHealthEndpoint:
 # List Users
 # ==============================================================================
 
+
 class TestListUsers:
     """Tests for GET /api/v1/users."""
 
     @patch("app.service_client.get_users", new_callable=AsyncMock)
     def test_list_users_returns_tenant_scoped_results(
-        self, mock_get: AsyncMock, owner_client: TestClient, sample_user_list: dict,
+        self,
+        mock_get: AsyncMock,
+        owner_client: TestClient,
+        sample_user_list: dict,
     ) -> None:
         mock_get.return_value = sample_user_list
         response = owner_client.get("/api/v1/users")
@@ -52,12 +56,16 @@ class TestListUsers:
 # Create User
 # ==============================================================================
 
+
 class TestCreateUser:
     """Tests for POST /api/v1/users."""
 
     @patch("app.service_client.create_user", new_callable=AsyncMock)
     def test_owner_can_create_user(
-        self, mock_create: AsyncMock, owner_client: TestClient, sample_user_response: dict,
+        self,
+        mock_create: AsyncMock,
+        owner_client: TestClient,
+        sample_user_response: dict,
     ) -> None:
         mock_create.return_value = sample_user_response
         response = owner_client.post(
@@ -76,7 +84,9 @@ class TestCreateUser:
 
     @patch("app.service_client.create_user", new_callable=AsyncMock)
     def test_employee_cannot_create_user(
-        self, mock_create: AsyncMock, employee_client: TestClient,
+        self,
+        mock_create: AsyncMock,
+        employee_client: TestClient,
     ) -> None:
         response = employee_client.post(
             "/api/v1/users",
@@ -95,12 +105,16 @@ class TestCreateUser:
 # Get User
 # ==============================================================================
 
+
 class TestGetUser:
     """Tests for GET /api/v1/users/{id}."""
 
     @patch("app.service_client.get_user", new_callable=AsyncMock)
     def test_get_user_in_same_tenant(
-        self, mock_get: AsyncMock, owner_client: TestClient, sample_user_response: dict,
+        self,
+        mock_get: AsyncMock,
+        owner_client: TestClient,
+        sample_user_response: dict,
     ) -> None:
         mock_get.return_value = sample_user_response
         response = owner_client.get("/api/v1/users/10")
@@ -110,12 +124,18 @@ class TestGetUser:
 
     @patch("app.service_client.get_user", new_callable=AsyncMock)
     def test_get_user_in_different_tenant_denied(
-        self, mock_get: AsyncMock, owner_client: TestClient,
+        self,
+        mock_get: AsyncMock,
+        owner_client: TestClient,
     ) -> None:
         mock_get.return_value = {
             **{
-                "id": 99, "email": "other@test.com", "first_name": "Other",
-                "last_name": "User", "role": "employee", "is_active": True,
+                "id": 99,
+                "email": "other@test.com",
+                "first_name": "Other",
+                "last_name": "User",
+                "role": "employee",
+                "is_active": True,
                 "owner_id": 999,  # Different tenant
                 "created_at": datetime.utcnow().isoformat(),
                 "updated_at": datetime.utcnow().isoformat(),
@@ -129,14 +149,18 @@ class TestGetUser:
 # Update User
 # ==============================================================================
 
+
 class TestUpdateUser:
     """Tests for PUT /api/v1/users/{id}."""
 
     @patch("app.service_client.update_user", new_callable=AsyncMock)
     @patch("app.service_client.get_user", new_callable=AsyncMock)
     def test_owner_can_update_any_user(
-        self, mock_get: AsyncMock, mock_update: AsyncMock,
-        owner_client: TestClient, sample_user_response: dict,
+        self,
+        mock_get: AsyncMock,
+        mock_update: AsyncMock,
+        owner_client: TestClient,
+        sample_user_response: dict,
     ) -> None:
         mock_get.return_value = {"id": 10, "owner_id": 1}
         mock_update.return_value = {**sample_user_response, "first_name": "Updated"}
@@ -149,8 +173,11 @@ class TestUpdateUser:
     @patch("app.service_client.update_user", new_callable=AsyncMock)
     @patch("app.service_client.get_user", new_callable=AsyncMock)
     def test_employee_can_update_self(
-        self, mock_get: AsyncMock, mock_update: AsyncMock,
-        employee_client: TestClient, sample_user_response: dict,
+        self,
+        mock_get: AsyncMock,
+        mock_update: AsyncMock,
+        employee_client: TestClient,
+        sample_user_response: dict,
     ) -> None:
         mock_get.return_value = {"id": 2, "owner_id": 1}
         mock_update.return_value = sample_user_response
@@ -163,7 +190,9 @@ class TestUpdateUser:
 
     @patch("app.service_client.get_user", new_callable=AsyncMock)
     def test_employee_cannot_update_other_user(
-        self, mock_get: AsyncMock, employee_client: TestClient,
+        self,
+        mock_get: AsyncMock,
+        employee_client: TestClient,
     ) -> None:
         mock_get.return_value = {"id": 99, "owner_id": 1}
         response = employee_client.put(
@@ -177,13 +206,17 @@ class TestUpdateUser:
 # Delete User
 # ==============================================================================
 
+
 class TestDeleteUser:
     """Tests for DELETE /api/v1/users/{id}."""
 
     @patch("app.service_client.delete_user", new_callable=AsyncMock)
     @patch("app.service_client.get_user", new_callable=AsyncMock)
     def test_owner_can_delete_user(
-        self, mock_get: AsyncMock, mock_delete: AsyncMock, owner_client: TestClient,
+        self,
+        mock_get: AsyncMock,
+        mock_delete: AsyncMock,
+        owner_client: TestClient,
     ) -> None:
         mock_get.return_value = {"id": 10, "owner_id": 1}
         mock_delete.return_value = None
@@ -202,6 +235,7 @@ class TestDeleteUser:
 # ==============================================================================
 # Invite Employee
 # ==============================================================================
+
 
 class TestInviteEmployee:
     """Tests for POST /api/v1/users/invite."""
@@ -248,12 +282,15 @@ class TestInviteEmployee:
 # List Employees
 # ==============================================================================
 
+
 class TestListEmployees:
     """Tests for GET /api/v1/employees."""
 
     @patch("app.service_client.get_employees_by_owner", new_callable=AsyncMock)
     def test_list_employees_scoped_to_tenant(
-        self, mock_get: AsyncMock, owner_client: TestClient,
+        self,
+        mock_get: AsyncMock,
+        owner_client: TestClient,
     ) -> None:
         mock_get.return_value = []
         response = owner_client.get("/api/v1/employees")
@@ -266,12 +303,15 @@ class TestListEmployees:
 # Company Endpoints
 # ==============================================================================
 
+
 class TestGetCompany:
     """Tests for GET /api/v1/company."""
 
     @patch("app.service_client.get_company", new_callable=AsyncMock)
     def test_get_company_returns_company_details(
-        self, mock_get: AsyncMock, owner_client: TestClient,
+        self,
+        mock_get: AsyncMock,
+        owner_client: TestClient,
     ) -> None:
         """Test that authenticated user can retrieve their company details."""
         mock_get.return_value = {
@@ -287,7 +327,7 @@ class TestGetCompany:
             "updated_at": datetime.utcnow().isoformat(),
         }
         response = owner_client.get("/api/v1/company")
-        
+
         assert response.status_code == 200
         data = response.json()
         assert data["name"] == "Test Company"
@@ -299,7 +339,9 @@ class TestUpdateCompany:
 
     @patch("app.service_client.update_company", new_callable=AsyncMock)
     def test_owner_can_update_company(
-        self, mock_update: AsyncMock, owner_client: TestClient,
+        self,
+        mock_update: AsyncMock,
+        owner_client: TestClient,
     ) -> None:
         """Test that owner can update company details."""
         mock_update.return_value = {
@@ -318,14 +360,15 @@ class TestUpdateCompany:
             "/api/v1/company",
             json={"name": "Updated Company Name"},
         )
-        
+
         assert response.status_code == 200
         data = response.json()
         assert data["name"] == "Updated Company Name"
         mock_update.assert_called_once()
 
     def test_employee_cannot_update_company(
-        self, employee_client: TestClient,
+        self,
+        employee_client: TestClient,
     ) -> None:
         """Test that employees cannot update company details."""
         response = employee_client.put(

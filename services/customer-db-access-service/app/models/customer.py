@@ -5,15 +5,19 @@ Defines SQLAlchemy ORM models for customers and their notes.
 These models map directly to PostgreSQL tables.
 """
 
-from datetime import datetime
-from typing import Optional, List
-from sqlalchemy import (
-    Column, Integer, String, Boolean, DateTime,
-    ForeignKey, Text,
-)
-from sqlalchemy.orm import relationship, Mapped, mapped_column
-
 import sys
+from datetime import datetime
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 sys.path.append("../../shared")
 from common.database import Base
 
@@ -37,6 +41,7 @@ class Customer(Base):
         created_at: Record creation timestamp
         updated_at: Last update timestamp
     """
+
     __tablename__ = "customers"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
@@ -46,42 +51,35 @@ class Customer(Base):
 
     # Contact information
     name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
-    email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True, index=True)
-    phone: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    phone: Mapped[str | None] = mapped_column(String(50), nullable=True)
 
     # Address
-    address: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    eircode: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    eircode: Mapped[str | None] = mapped_column(String(10), nullable=True)
 
     # Company
-    company_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    company_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     # Status
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    
+
     # Timestamps
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, 
-        default=datetime.utcnow, 
-        nullable=False
+        DateTime, default=datetime.utcnow, nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime, 
-        default=datetime.utcnow, 
-        onupdate=datetime.utcnow,
-        nullable=False
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
     )
-    
+
     # Relationships
-    notes: Mapped[List["CustomerNote"]] = relationship(
-        "CustomerNote",
-        back_populates="customer",
-        cascade="all, delete-orphan"
+    notes: Mapped[list["CustomerNote"]] = relationship(
+        "CustomerNote", back_populates="customer", cascade="all, delete-orphan"
     )
-    
+
     def __repr__(self) -> str:
         return f"<Customer(id={self.id}, name='{self.name}', owner_id={self.owner_id})>"
-    
+
     @property
     def full_address(self) -> str:
         """Return formatted full address."""
@@ -103,6 +101,7 @@ class CustomerNote(Base):
         created_at: Note creation timestamp
         updated_at: Last update timestamp
     """
+
     __tablename__ = "customer_notes"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
@@ -118,22 +117,17 @@ class CustomerNote(Base):
 
     # Note content
     content: Mapped[str] = mapped_column(Text, nullable=False)
-    
+
     # Timestamps
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, 
-        default=datetime.utcnow, 
-        nullable=False
+        DateTime, default=datetime.utcnow, nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime, 
-        default=datetime.utcnow, 
-        onupdate=datetime.utcnow,
-        nullable=False
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
     )
-    
+
     # Relationships
     customer: Mapped["Customer"] = relationship("Customer", back_populates="notes")
-    
+
     def __repr__(self) -> str:
         return f"<CustomerNote(id={self.id}, customer_id={self.customer_id})>"

@@ -18,16 +18,21 @@ GET    /api/v1/customers/search            – Search customers.
 GET    /api/v1/health                      – Health check.
 """
 
+import sys
 from datetime import datetime
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-import sys
 sys.path.append("../../../shared")
 from common.schemas import HealthResponse
 
-from ..dependencies import CurrentUser, get_current_user, require_role, verify_tenant_access
+from .. import service_client
+from ..dependencies import (
+    CurrentUser,
+    get_current_user,
+    require_role,
+    verify_tenant_access,
+)
 from ..schemas import (
     CustomerCreateRequest,
     CustomerListResponse,
@@ -37,9 +42,7 @@ from ..schemas import (
     CustomerResponse,
     CustomerUpdateRequest,
     CustomerWithHistoryResponse,
-    JobSummary,
 )
-from .. import service_client
 
 router = APIRouter(prefix="/api/v1", tags=["customers"])
 
@@ -47,6 +50,7 @@ router = APIRouter(prefix="/api/v1", tags=["customers"])
 # ==============================================================================
 # Health Check
 # ==============================================================================
+
 
 @router.get("/health", response_model=HealthResponse)
 async def health_check() -> HealthResponse:
@@ -63,12 +67,13 @@ async def health_check() -> HealthResponse:
 # Customer CRUD
 # ==============================================================================
 
+
 @router.get("/customers", response_model=CustomerListResponse)
 async def list_customers(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
-    search: Optional[str] = Query(None, min_length=1, max_length=200),
-    is_active: Optional[bool] = Query(None),
+    search: str | None = Query(None, min_length=1, max_length=200),
+    is_active: bool | None = Query(None),
     current_user: CurrentUser = Depends(get_current_user),
 ) -> dict:
     """
@@ -113,7 +118,9 @@ async def search_customers(
 )
 async def create_customer(
     body: CustomerCreateRequest,
-    current_user: CurrentUser = Depends(require_role("owner", "admin", "manager", "employee")),
+    current_user: CurrentUser = Depends(
+        require_role("owner", "admin", "manager", "employee")
+    ),
 ) -> dict:
     """
     Create a new customer under the current tenant.
@@ -209,6 +216,7 @@ async def delete_customer(
 # Customer Notes
 # ==============================================================================
 
+
 @router.get(
     "/notes/{customer_id}",
     response_model=list[CustomerNoteResponse],
@@ -270,7 +278,8 @@ async def update_note(
         )
 
     return await service_client.update_customer_note(
-        note_id, {"content": body.content},
+        note_id,
+        {"content": body.content},
     )
 
 

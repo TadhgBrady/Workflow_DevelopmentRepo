@@ -13,16 +13,14 @@ All tests use the async in-memory SQLite + mocked Redis from conftest.py.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import Any, Dict
+from datetime import UTC, datetime
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
-import httpx
 import pytest
 from httpx import AsyncClient
 
 from app.crud.auth import create_access_token, create_impersonation_token
-
 
 # ==========================================================================
 # Superadmin Token Tests
@@ -35,6 +33,7 @@ class TestSuperadminTokenClaims:
     def test_superadmin_token_has_null_owner_id(self) -> None:
         """Superadmin tokens MUST carry ``owner_id=None``."""
         from jose import jwt as jose_jwt
+
         from common.config import settings
 
         token, jti, expires = create_access_token(
@@ -46,7 +45,9 @@ class TestSuperadminTokenClaims:
         assert token is not None
         assert jti is not None
 
-        payload = jose_jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
+        payload = jose_jwt.decode(
+            token, settings.secret_key, algorithms=[settings.algorithm]
+        )
         assert payload["owner_id"] is None
         assert payload["role"] == "superadmin"
         assert payload["sub"] == "999"
@@ -54,6 +55,7 @@ class TestSuperadminTokenClaims:
     def test_superadmin_token_includes_organization_id(self) -> None:
         """Superadmin tokens MAY carry ``organization_id=None``."""
         from jose import jwt as jose_jwt
+
         from common.config import settings
 
         token, jti, _ = create_access_token(
@@ -65,13 +67,16 @@ class TestSuperadminTokenClaims:
         )
         assert token is not None
 
-        payload = jose_jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
+        payload = jose_jwt.decode(
+            token, settings.secret_key, algorithms=[settings.algorithm]
+        )
         assert payload["organization_id"] is None
         assert payload["owner_id"] is None
 
     def test_regular_user_token_has_owner_id(self) -> None:
         """Non-superadmin tokens MUST have a non-null ``owner_id``."""
         from jose import jwt as jose_jwt
+
         from common.config import settings
 
         token, _, _ = create_access_token(
@@ -82,7 +87,9 @@ class TestSuperadminTokenClaims:
         )
         assert token is not None
 
-        payload = jose_jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
+        payload = jose_jwt.decode(
+            token, settings.secret_key, algorithms=[settings.algorithm]
+        )
         assert payload["owner_id"] == 1
         assert payload["role"] == "owner"
         assert payload["sub"] == "1"
@@ -109,12 +116,17 @@ class TestImpersonationTokenClaims:
         )
         assert token is not None
         # Decode to verify claims
-        from jose import jwt
         import sys
         from pathlib import Path
+
+        from jose import jwt
+
         sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
         from common.config import settings
-        payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
+
+        payload = jwt.decode(
+            token, settings.secret_key, algorithms=[settings.algorithm]
+        )
         assert payload["acting_as"] == 1  # target_owner_id
         assert payload["impersonator_id"] == 999
         assert payload["sub"] == "1"  # target user id
@@ -131,10 +143,12 @@ class TestImpersonationTokenClaims:
             impersonator_id=999,
         )
         # Expires should be within 20 minutes from now (15 min + buffer)
-        now = datetime.now(timezone.utc)
-        exp = expires if expires.tzinfo else expires.replace(tzinfo=timezone.utc)
+        now = datetime.now(UTC)
+        exp = expires if expires.tzinfo else expires.replace(tzinfo=UTC)
         delta = (exp - now).total_seconds()
-        assert 0 < delta <= 20 * 60, f"Impersonation token expiry ({delta}s) is unexpectedly large"
+        assert 0 < delta <= 20 * 60, (
+            f"Impersonation token expiry ({delta}s) is unexpectedly large"
+        )
 
 
 # ==========================================================================
@@ -207,6 +221,7 @@ class TestImpersonationEndpoint:
 
         # Verify the shadow token has correct claims
         from jose import jwt as jose_jwt
+
         from common.config import settings
 
         payload = jose_jwt.decode(
@@ -241,6 +256,7 @@ class TestImpersonationEndpoint:
         mock_client.get.return_value = mock_response
 
         import app.api.routes as routes_mod
+
         original_client = routes_mod._http_client
         routes_mod._http_client = mock_client
 
@@ -278,7 +294,7 @@ class TestVerifyEndpointClaims:
             json={"access_token": token},
         )
         assert resp.status_code == 200
-        data: Dict[str, Any] = resp.json()
+        data: dict[str, Any] = resp.json()
         assert data.get("valid") is True
         assert data.get("role") == "owner"
 

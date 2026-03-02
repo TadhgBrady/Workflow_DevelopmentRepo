@@ -18,7 +18,7 @@ router = APIRouter(tags=["profile"])
 async def profile_page(request: Request) -> HTMLResponse:
     """
     Render the user profile page.
-    
+
     Displays user information and allows password changes.
     """
     return templates.TemplateResponse("pages/profile.html", {"request": request})
