@@ -13,7 +13,7 @@ cache entries.
 
 import logging
 import sys
-from typing import Any
+from typing import Any, cast
 
 import httpx
 from fastapi import HTTPException, status
@@ -61,7 +61,8 @@ async def _handle_response(response: httpx.Response) -> dict:
         )
     if response.status_code >= 400:
         raise HTTPException(status_code=response.status_code, detail=response.text)
-    return response.json()
+    result: dict[str, Any] = response.json()
+    return result
 
 
 def _service_unavailable() -> HTTPException:
@@ -97,7 +98,7 @@ async def get_users(
     cache_key = f"{_CK_USERS}:{skip}:{limit}:{owner_id}:{is_active}:{role}"
     cached = await cache_get(cache_key)
     if cached is not None:
-        return cached
+        return cast(dict[str, Any], cached)
 
     params: dict[str, Any] = {"skip": skip, "limit": limit}
     if owner_id is not None:
@@ -121,7 +122,7 @@ async def get_user(user_id: int) -> dict:
     cache_key = f"{_CK_USER}:{user_id}"
     cached = await cache_get(cache_key)
     if cached is not None:
-        return cached
+        return cast(dict[str, Any], cached)
 
     try:
         resp = await _client.get(f"{_API}/users/{user_id}")
@@ -183,7 +184,7 @@ async def get_employees_by_owner(
     cache_key = f"{_CK_EMPLOYEES}:{owner_id}:{skip}:{limit}"
     cached = await cache_get(cache_key)
     if cached is not None:
-        return cached
+        return cast(list[dict[str, Any]], cached)
 
     try:
         resp = await _client.get(
@@ -192,7 +193,7 @@ async def get_employees_by_owner(
         )
         data = await _handle_response(resp)
         await cache_set(cache_key, data, settings.cache_ttl_medium)
-        return data
+        return cast(list[dict[str, Any]], data)
     except httpx.ConnectError:
         raise _service_unavailable()
 
@@ -224,7 +225,7 @@ async def get_employee(employee_id: int) -> dict:
     cache_key = f"{_CK_EMPLOYEES}:single:{employee_id}"
     cached = await cache_get(cache_key)
     if cached is not None:
-        return cached
+        return cast(dict[str, Any], cached)
 
     try:
         resp = await _client.get(f"{_API}/employees/{employee_id}")
@@ -245,7 +246,7 @@ async def get_company(company_id: int) -> dict:
     cache_key = f"{_CK_COMPANY}:{company_id}"
     cached = await cache_get(cache_key)
     if cached is not None:
-        return cached
+        return cast(dict[str, Any], cached)
 
     try:
         resp = await _client.get(f"{_API}/companies/{company_id}")

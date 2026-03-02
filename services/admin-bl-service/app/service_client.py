@@ -37,7 +37,8 @@ _http_client = httpx.AsyncClient(timeout=10.0)
 def _safe_detail(resp: httpx.Response, fallback: str) -> str:
     """Extract error detail from response body, or return *fallback*."""
     try:
-        return resp.json().get("detail", fallback)
+        result: str = resp.json().get("detail", fallback)
+        return result
     except Exception:
         return f"{fallback} (HTTP {resp.status_code})"
 
@@ -89,7 +90,8 @@ async def list_organizations(
             detail=_safe_detail(resp, "Failed to list organizations"),
         )
 
-    return resp.json()
+    result: dict[str, Any] = resp.json()
+    return result
 
 
 async def get_organization(org_id: int) -> dict[str, Any]:
@@ -128,7 +130,8 @@ async def get_organization(org_id: int) -> dict[str, Any]:
             detail=_safe_detail(resp, "Failed to fetch organization"),
         )
 
-    return resp.json()
+    result: dict[str, Any] = resp.json()
+    return result
 
 
 async def create_organization(payload: dict[str, Any]) -> dict[str, Any]:
@@ -168,7 +171,8 @@ async def create_organization(payload: dict[str, Any]) -> dict[str, Any]:
             detail=_safe_detail(resp, "Failed to create organization"),
         )
 
-    return resp.json()
+    result: dict[str, Any] = resp.json()
+    return result
 
 
 async def update_organization(org_id: int, payload: dict[str, Any]) -> dict[str, Any]:
@@ -209,7 +213,8 @@ async def update_organization(org_id: int, payload: dict[str, Any]) -> dict[str,
             detail=_safe_detail(resp, "Failed to update organization"),
         )
 
-    return resp.json()
+    result: dict[str, Any] = resp.json()
+    return result
 
 
 # ==============================================================================
@@ -269,7 +274,8 @@ async def list_audit_logs(
             detail=_safe_detail(resp, "Failed to fetch audit logs"),
         )
 
-    return resp.json()
+    result: dict[str, Any] = resp.json()
+    return result
 
 
 async def create_audit_log(entry: dict[str, Any]) -> dict[str, Any]:
@@ -300,7 +306,8 @@ async def create_audit_log(entry: dict[str, Any]) -> dict[str, Any]:
         # Audit log failures should not block the operation — log and continue
         return {}
 
-    return resp.json()
+    result: dict[str, Any] = resp.json()
+    return result
 
 
 # ==============================================================================
@@ -335,7 +342,8 @@ async def list_platform_settings() -> list[dict[str, Any]]:
         )
 
     data = resp.json()
-    return data.get("items", [])
+    result: list[dict[str, Any]] = data.get("items", [])
+    return result
 
 
 async def get_platform_setting(key: str) -> dict[str, Any]:
@@ -373,7 +381,8 @@ async def get_platform_setting(key: str) -> dict[str, Any]:
             detail="Failed to fetch platform setting",
         )
 
-    return resp.json()
+    result: dict[str, Any] = resp.json()
+    return result
 
 
 async def update_platform_setting(key: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -413,7 +422,8 @@ async def update_platform_setting(key: str, payload: dict[str, Any]) -> dict[str
             detail="Failed to update platform setting",
         )
 
-    return resp.json()
+    result: dict[str, Any] = resp.json()
+    return result
 
 
 # ==============================================================================
@@ -469,7 +479,8 @@ async def list_all_users(
             detail="Failed to list users",
         )
 
-    return resp.json()
+    result: dict[str, Any] = resp.json()
+    return result
 
 
 async def get_user(user_id: int) -> dict[str, Any]:
@@ -507,4 +518,5 @@ async def get_user(user_id: int) -> dict[str, Any]:
             detail="Failed to fetch user",
         )
 
-    return resp.json()
+    result: dict[str, Any] = resp.json()
+    return result

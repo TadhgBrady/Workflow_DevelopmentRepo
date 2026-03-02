@@ -13,7 +13,7 @@ Mutations automatically invalidate the relevant cache entries.
 import logging
 import sys
 from datetime import date
-from typing import Any
+from typing import Any, cast
 
 import httpx
 from fastapi import HTTPException, status
@@ -66,7 +66,8 @@ async def _handle(response: httpx.Response) -> dict | list:
         )
     if response.status_code >= 400:
         raise HTTPException(status_code=response.status_code, detail=response.text)
-    return response.json()
+    result: dict[Any, Any] | list[Any] = response.json()
+    return result
 
 
 def _unavailable(service: str) -> HTTPException:
@@ -146,7 +147,7 @@ async def get_jobs(
     )
     cached = await cache_get(cache_key)
     if cached is not None:
-        return cached
+        return cast(dict[Any, Any], cached)
 
     params: dict[str, Any] = {"skip": skip, "limit": limit}
     if owner_id is not None:
@@ -165,7 +166,7 @@ async def get_jobs(
         if isinstance(data, dict) and "items" in data:
             data["items"] = _from_db_response_list(data["items"])
         await cache_set(cache_key, data, settings.cache_ttl_short)
-        return data
+        return cast(dict[Any, Any], data)
     except httpx.ConnectError:
         raise _unavailable("Job DB Access Service")
 
@@ -175,12 +176,12 @@ async def get_job(job_id: int) -> dict:
     cache_key = f"{_CK_JOB}:{job_id}"
     cached = await cache_get(cache_key)
     if cached is not None:
-        return cached
+        return cast(dict[Any, Any], cached)
 
     try:
         resp = await _job_client.get(f"{_API}/jobs/{job_id}")
         data = await _handle(resp)
-        data = _from_db_response(data)
+        data = _from_db_response(cast(dict[Any, Any], data))
         await cache_set(cache_key, data, settings.cache_ttl_medium)
         return data
     except httpx.ConnectError:
@@ -193,7 +194,7 @@ async def create_job(payload: dict) -> dict:
         db_payload = _to_db_payload(payload)
         resp = await _job_client.post(f"{_API}/jobs", json=db_payload)
         data = await _handle(resp)
-        data = _from_db_response(data)
+        data = _from_db_response(cast(dict[Any, Any], data))
         await cache_delete_pattern(f"{_CK_JOBS}:*")
         await cache_delete_pattern(f"{_CK_CALENDAR}:*")
         await cache_delete_pattern(f"{_CK_QUEUE}:*")
@@ -202,7 +203,7 @@ async def create_job(payload: dict) -> dict:
         raise _unavailable("Job DB Access Service")
 
 
-async def update_job(job_id: int, payload: dict, changed_by_id: int = None) -> dict:
+async def update_job(job_id: int, payload: dict, changed_by_id: int | None = None) -> dict:
     """Update a job and invalidate cache."""
     try:
         db_payload = _to_db_payload(payload)
@@ -213,7 +214,7 @@ async def update_job(job_id: int, payload: dict, changed_by_id: int = None) -> d
             f"{_API}/jobs/{job_id}", json=db_payload, params=params
         )
         data = await _handle(resp)
-        data = _from_db_response(data)
+        data = _from_db_response(cast(dict[Any, Any], data))
         await cache_delete(f"{_CK_JOB}:{job_id}")
         await cache_delete_pattern(f"{_CK_JOBS}:*")
         await cache_delete_pattern(f"{_CK_CALENDAR}:*")
@@ -248,9 +249,9 @@ async def get_calendar_jobs(
     cache_key = f"{_CK_CALENDAR}:{owner_id}:{start_date}:{end_date}"
     cached = await cache_get(cache_key)
     if cached is not None:
-        return cached
+        return cast(list[dict[Any, Any]], cached)
 
-    params = {
+    params: dict[str, Any] = {
         "start_date": start_date.isoformat(),
         "end_date": end_date.isoformat(),
     }
@@ -278,7 +279,7 @@ async def get_unscheduled_jobs(owner_id: int | None) -> list[dict]:
     cache_key = f"{_CK_QUEUE}:{owner_id}"
     cached = await cache_get(cache_key)
     if cached is not None:
-        return cached
+        return cast(list[dict[Any, Any]], cached)
 
     params = {}
     if owner_id is not None:
@@ -309,9 +310,9 @@ async def get_jobs_by_assignee_and_date(
     cache_key = f"{_CK_JOBS}:assignee:{assigned_to}:{target_date}:{owner_id}"
     cached = await cache_get(cache_key)
     if cached is not None:
-        return cached
+        return cast(list[dict[Any, Any]], cached)
 
-    params = {
+    params: dict[str, Any] = {
         "employee_id": assigned_to,
         "start_date": target_date.isoformat(),
         "end_date": target_date.isoformat(),
@@ -344,13 +345,13 @@ async def get_customer(customer_id: int) -> dict:
     cache_key = f"{_CK_CUSTOMER}:{customer_id}"
     cached = await cache_get(cache_key)
     if cached is not None:
-        return cached
+        return cast(dict[Any, Any], cached)
 
     try:
         resp = await _customer_client.get(f"{_API}/customers/{customer_id}")
         data = await _handle(resp)
         await cache_set(cache_key, data, settings.cache_ttl_medium)
-        return data
+        return cast(dict[Any, Any], data)
     except httpx.ConnectError:
         raise _unavailable("Customer DB Access Service")
 
@@ -365,12 +366,12 @@ async def get_user(user_id: int) -> dict:
     cache_key = f"{_CK_USER}:{user_id}"
     cached = await cache_get(cache_key)
     if cached is not None:
-        return cached
+        return cast(dict[Any, Any], cached)
 
     try:
         resp = await _user_client.get(f"{_API}/users/{user_id}")
         data = await _handle(resp)
         await cache_set(cache_key, data, settings.cache_ttl_medium)
-        return data
+        return cast(dict[Any, Any], data)
     except httpx.ConnectError:
         raise _unavailable("User DB Access Service")

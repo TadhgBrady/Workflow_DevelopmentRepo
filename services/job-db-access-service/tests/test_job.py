@@ -103,7 +103,7 @@ class TestJobCRUD:
         """Should update job fields and create audit history."""
         job = await create_job(db_session, JobCreate(**sample_job_data))
 
-        update_data = JobUpdate(title="Updated Title", priority="high")
+        update_data = JobUpdate(title="Updated Title", priority=JobPriority.HIGH)
         updated = await update_job(db_session, job.id, update_data, changed_by_id=1)
 
         assert updated is not None
@@ -121,11 +121,12 @@ class TestJobCRUD:
         job = await create_job(db_session, JobCreate(**sample_job_data))
 
         status_data = JobStatusUpdate(status=JobStatus.IN_PROGRESS)
-        updated = await update_job_status(
+        result = await update_job_status(
             db_session, job.id, status_data, changed_by_id=1
         )
 
-        assert updated is not None
+        assert result is not None
+        updated = result
         assert updated.status == JobStatus.IN_PROGRESS
 
     async def test_complete_job_with_duration(
@@ -135,12 +136,13 @@ class TestJobCRUD:
         job = await create_job(db_session, JobCreate(**sample_job_data))
 
         status_data = JobStatusUpdate(status=JobStatus.COMPLETED, actual_duration=180)
-        updated = await update_job_status(
+        result = await update_job_status(
             db_session, job.id, status_data, changed_by_id=1
         )
 
-        assert updated.status == JobStatus.COMPLETED
-        assert updated.actual_duration == 180
+        assert result is not None
+        assert result.status == JobStatus.COMPLETED
+        assert result.actual_duration == 180
 
     async def test_delete_job(
         self, db_session: AsyncSession, sample_job_data: dict
@@ -291,6 +293,8 @@ class TestJobDateTimeHandling:
         end = start + timedelta(hours=3)
         data = {**sample_job_data, "start_time": start, "end_time": end}
         job = await create_job(db_session, JobCreate(**data))
+        assert job.start_time is not None
+        assert job.end_time is not None
         assert job.start_time.date() != job.end_time.date()
         assert job.start_time < job.end_time
 
@@ -324,11 +328,14 @@ class TestJobDateTimeHandling:
         job = await create_job(db_session, JobCreate(**data))
 
         status_update = JobStatusUpdate(status=JobStatus.COMPLETED, actual_duration=210)
-        completed = await update_job_status(
+        result = await update_job_status(
             db_session, job.id, status_update, changed_by_id=1
         )
-        assert completed.actual_duration == 210
-        assert completed.actual_duration > completed.estimated_duration
+        assert result is not None
+        assert result.actual_duration is not None
+        assert result.estimated_duration is not None
+        assert result.actual_duration == 210
+        assert result.actual_duration > result.estimated_duration
 
     async def test_jobs_ordered_by_start_time(
         self, db_session: AsyncSession, sample_job_data: dict
@@ -346,7 +353,11 @@ class TestJobDateTimeHandling:
 
         jobs, _ = await get_jobs(db_session, owner_id=1, status=[JobStatus.SCHEDULED])
         for i in range(len(jobs) - 1):
-            assert jobs[i].start_time <= jobs[i + 1].start_time
+            st_curr = jobs[i].start_time
+            st_next = jobs[i + 1].start_time
+            assert st_curr is not None
+            assert st_next is not None
+            assert st_curr <= st_next
 
 
 # ==============================================================================
@@ -366,8 +377,9 @@ class TestJobStatusLifecycle:
 
         now = datetime.utcnow()
         update = JobUpdate(start_time=now, end_time=now + timedelta(hours=2))
-        updated = await update_job(db_session, job.id, update, changed_by_id=1)
-        assert updated.status == JobStatus.SCHEDULED
+        result = await update_job(db_session, job.id, update, changed_by_id=1)
+        assert result is not None
+        assert result.status == JobStatus.SCHEDULED
 
     async def test_cancelled_job_preserves_original_data(
         self, db_session: AsyncSession, sample_job_data: dict
@@ -378,13 +390,14 @@ class TestJobStatusLifecycle:
         original_customer = job.customer_id
 
         status_update = JobStatusUpdate(status=JobStatus.CANCELLED)
-        cancelled = await update_job_status(
+        result = await update_job_status(
             db_session, job.id, status_update, changed_by_id=1
         )
 
-        assert cancelled.status == JobStatus.CANCELLED
-        assert cancelled.title == original_title
-        assert cancelled.customer_id == original_customer
+        assert result is not None
+        assert result.status == JobStatus.CANCELLED
+        assert result.title == original_title
+        assert result.customer_id == original_customer
 
 
 # ==============================================================================
@@ -456,7 +469,7 @@ class TestJobHistoryAndAudit:
             db_session, job.id, JobUpdate(title="New Title"), changed_by_id=1
         )
         await update_job(
-            db_session, job.id, JobUpdate(priority="high"), changed_by_id=1
+            db_session, job.id, JobUpdate(priority=JobPriority.HIGH), changed_by_id=1
         )
 
         history = await get_job_history(db_session, job.id)

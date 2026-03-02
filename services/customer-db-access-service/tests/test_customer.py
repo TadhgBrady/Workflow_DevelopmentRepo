@@ -16,6 +16,8 @@ Test classes
 - ``TestCustomerSoftDeleteAndReactivation`` – deactivation / reactivation
 """
 
+from typing import Any
+
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -84,7 +86,12 @@ class TestCustomerCRUD:
         customer_data = CustomerCreate(**sample_customer_data)
         customer = await create_customer(db_session, customer_data)
 
-        update_data = CustomerUpdate(name="Jane Smith", phone="0877654321")
+        update_data = CustomerUpdate(
+            name="Jane Smith",
+            phone="0877654321",
+            eircode=None,
+            company_name=None,
+        )
         updated = await update_customer(db_session, customer.id, update_data)
 
         assert updated is not None
@@ -350,6 +357,7 @@ class TestCustomerSearchAndFiltering:
 
         results, _ = await get_customers(db_session, owner_id=1, search="unique.email")
         assert len(results) == 1
+        assert results[0].email is not None
         assert "unique.email" in results[0].email
 
     async def test_search_customer_by_phone(
@@ -537,7 +545,7 @@ class TestCustomerDataIntegrity:
         self, db_session: AsyncSession
     ) -> None:
         """Address fields must be optional — allow minimal customer records."""
-        minimal_data = {
+        minimal_data: dict[str, Any] = {
             "name": "New Customer",
             "email": "minimal@test.com",
             "owner_id": 1,
@@ -614,9 +622,16 @@ class TestCustomerSoftDeleteAndReactivation:
         await delete_customer(db_session, customer.id)
 
         # Reactivate
-        update_data = CustomerUpdate(is_active=True)
+        update_data = CustomerUpdate(
+            is_active=True,
+            name=None,
+            phone=None,
+            eircode=None,
+            company_name=None,
+        )
         reactivated = await update_customer(db_session, customer.id, update_data)
 
+        assert reactivated is not None
         assert reactivated.is_active is True
 
         # Should now appear in active listings

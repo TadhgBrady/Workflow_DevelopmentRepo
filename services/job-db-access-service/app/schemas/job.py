@@ -83,7 +83,7 @@ class JobUpdate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    title: str | None = Field(None, min_length=1, max_length=200)
+    title: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = None
     start_time: datetime | None = None
     end_time: datetime | None = None
@@ -92,12 +92,12 @@ class JobUpdate(BaseModel):
     priority: JobPriority | None = None
     assigned_employee_id: int | None = None
     customer_id: int | None = None
-    location: str | None = Field(None, max_length=500)
-    eircode: str | None = Field(None, max_length=20)
-    estimated_duration: int | None = Field(None, ge=0)
-    actual_duration: int | None = Field(None, ge=0)
+    location: str | None = Field(default=None, max_length=500)
+    eircode: str | None = Field(default=None, max_length=20)
+    estimated_duration: int | None = Field(default=None, ge=0)
+    actual_duration: int | None = Field(default=None, ge=0)
     notes: str | None = None
-    color: str | None = Field(None, max_length=20)
+    color: str | None = Field(default=None, max_length=20)
 
 
 class JobStatusUpdate(BaseModel):

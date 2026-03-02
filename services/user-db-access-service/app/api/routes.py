@@ -429,6 +429,11 @@ async def update_employee_details(
 
     # Reload with user relationship for enriched response
     employee = await get_employee(db, employee_id)
+    if not employee:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Employee not found after update",
+        )
 
     return EmployeeWithUserResponse(
         **EmployeeResponse.model_validate(employee).model_dump(),

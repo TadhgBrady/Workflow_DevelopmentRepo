@@ -11,7 +11,7 @@ Mutations automatically invalidate the relevant cache entries.
 
 import logging
 import sys
-from typing import Any
+from typing import Any, cast
 
 import httpx
 from fastapi import HTTPException
@@ -117,7 +117,8 @@ async def _handle(response: httpx.Response) -> dict | list:
         )
     if response.status_code >= 400:
         raise HTTPException(status_code=response.status_code, detail=response.text)
-    return response.json()
+    result: dict[Any, Any] | list[Any] = response.json()
+    return result
 
 
 def _unavailable(service: str) -> HTTPException:
@@ -141,7 +142,7 @@ async def get_customers(
     cache_key = f"{_CK_CUSTOMERS}:{owner_id}:{skip}:{limit}:{search}:{is_active}"
     cached = await cache_get(cache_key)
     if cached is not None:
-        return cached
+        return cast(dict[Any, Any], cached)
 
     params: dict[str, Any] = {"skip": skip, "limit": limit}
     if owner_id is not None:
@@ -158,7 +159,7 @@ async def get_customers(
         if isinstance(data, dict) and "items" in data:
             data["items"] = [_from_db_response(c) for c in data["items"]]
         await cache_set(cache_key, data, settings.cache_ttl_short)
-        return data
+        return cast(dict[Any, Any], data)
     except httpx.ConnectError:
         raise _unavailable("Customer DB Access Service")
 
@@ -168,12 +169,12 @@ async def get_customer(customer_id: int) -> dict:
     cache_key = f"{_CK_CUSTOMER}:{customer_id}"
     cached = await cache_get(cache_key)
     if cached is not None:
-        return cached
+        return cast(dict[Any, Any], cached)
 
     try:
         resp = await _customer_client.get(f"{_API}/customers/{customer_id}")
         data = await _handle(resp)
-        data = _from_db_response(data)
+        data = _from_db_response(cast(dict[Any, Any], data))
         await cache_set(cache_key, data, settings.cache_ttl_medium)
         return data
     except httpx.ConnectError:
@@ -186,7 +187,7 @@ async def create_customer(payload: dict) -> dict:
         db_payload = _to_db_payload(dict(payload))
         resp = await _customer_client.post(f"{_API}/customers", json=db_payload)
         data = await _handle(resp)
-        data = _from_db_response(data)
+        data = _from_db_response(cast(dict[Any, Any], data))
         await cache_delete_pattern(f"{_CK_CUSTOMERS}:*")
         return data
     except httpx.ConnectError:
@@ -201,7 +202,7 @@ async def update_customer(customer_id: int, payload: dict) -> dict:
             f"{_API}/customers/{customer_id}", json=db_payload
         )
         data = await _handle(resp)
-        data = _from_db_response(data)
+        data = _from_db_response(cast(dict[Any, Any], data))
         await cache_delete(f"{_CK_CUSTOMER}:{customer_id}")
         await cache_delete_pattern(f"{_CK_CUSTOMERS}:*")
         return data
@@ -233,13 +234,13 @@ async def get_customer_notes(customer_id: int) -> list[dict]:
     cache_key = f"{_CK_NOTES}:{customer_id}"
     cached = await cache_get(cache_key)
     if cached is not None:
-        return cached
+        return cast(list[dict[Any, Any]], cached)
 
     try:
         resp = await _customer_client.get(f"{_API}/customer-notes/{customer_id}")
         data = await _handle(resp)
         await cache_set(cache_key, data, settings.cache_ttl_short)
-        return data
+        return cast(list[dict[Any, Any]], data)
     except httpx.ConnectError:
         raise _unavailable("Customer DB Access Service")
 
@@ -252,7 +253,7 @@ async def create_customer_note(customer_id: int, payload: dict) -> dict:
         resp = await _customer_client.post(f"{_API}/customer-notes/", json=payload)
         data = await _handle(resp)
         await cache_delete(f"{_CK_NOTES}:{customer_id}")
-        return data
+        return cast(dict[Any, Any], data)
     except httpx.ConnectError:
         raise _unavailable("Customer DB Access Service")
 
@@ -266,7 +267,7 @@ async def update_customer_note(note_id: int, payload: dict) -> dict:
         data = await _handle(resp)
         # We don't know which customer the note belongs to, so wipe all note caches
         await cache_delete_pattern(f"{_CK_NOTES}:*")
-        return data
+        return cast(dict[Any, Any], data)
     except httpx.ConnectError:
         raise _unavailable("Customer DB Access Service")
 
@@ -293,7 +294,7 @@ async def get_customer_note(note_id: int) -> dict:
     """
     try:
         resp = await _customer_client.get(f"{_API}/customer-notes/note/{note_id}")
-        return await _handle(resp)
+        return cast(dict[Any, Any], await _handle(resp))
     except httpx.ConnectError:
         raise _unavailable("Customer DB Access Service")
 
@@ -325,7 +326,7 @@ async def get_jobs_for_customer(
     cache_key = f"{_CK_JOBS}:{customer_id}:{owner_id}:{limit}"
     cached = await cache_get(cache_key)
     if cached is not None:
-        return cached
+        return cast(list[dict[Any, Any]], cached)
 
     try:
         resp = await _job_client.get(

@@ -11,6 +11,7 @@ Every async function is tested for:
 Industry standard: 100% branch coverage on the client adapter layer.
 """
 
+from typing import Optional
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -22,7 +23,7 @@ from fastapi import HTTPException
 # ---------------------------------------------------------------------------
 
 
-def _mock_response(status_code: int = 200, json_data: dict = None) -> MagicMock:
+def _mock_response(status_code: int = 200, json_data: Optional[dict] = None) -> MagicMock:
     """Create a mock httpx.Response."""
     resp = MagicMock(spec=httpx.Response)
     resp.status_code = status_code

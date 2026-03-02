@@ -369,7 +369,8 @@ async def revoke_all_user_tokens(db: AsyncSession, user_id: int) -> int:
         .values(is_revoked=True)
     )
     await db.commit()
-    return result.rowcount  # type: ignore[return-value]
+    # CursorResult has rowcount but the generic Result type stub doesn't expose it
+    return int(result.rowcount)  # type: ignore[attr-defined]
 
 
 # ==============================================================================
@@ -482,6 +483,7 @@ async def cleanup_expired_tokens(db: AsyncSession) -> dict[str, int]:
     await db.commit()
 
     return {
-        "refresh_tokens_deleted": refresh_result.rowcount,  # type: ignore[dict-item]
-        "blacklist_entries_deleted": blacklist_result.rowcount,  # type: ignore[dict-item]
+        # CursorResult has rowcount but the generic Result type stub doesn't expose it
+        "refresh_tokens_deleted": int(refresh_result.rowcount),  # type: ignore[attr-defined]
+        "blacklist_entries_deleted": int(blacklist_result.rowcount),  # type: ignore[attr-defined]
     }

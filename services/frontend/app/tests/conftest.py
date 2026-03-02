@@ -6,7 +6,7 @@ Path resolution is handled by pytest.ini (pythonpath setting), so no
 manual sys.path manipulation is needed here.
 """
 
-from collections.abc import Generator
+from collections.abc import AsyncGenerator, Generator
 from datetime import date, datetime
 from unittest.mock import AsyncMock
 
@@ -161,7 +161,7 @@ def calendar_data() -> dict:
 
 
 @pytest.fixture
-def app() -> FastAPI:
+def app() -> Generator[FastAPI, None, None]:
     """
     Create a FastAPI test application instance.
 
@@ -169,7 +169,7 @@ def app() -> FastAPI:
     a mock that immediately raises ``httpx.ConnectError`` so tests
     never attempt real network calls to backend services.
 
-    Returns:
+    Yields:
         FastAPI: Test application instance
     """
     from app.main import app as main_app
@@ -205,14 +205,14 @@ def client(app: FastAPI) -> Generator[TestClient, None, None]:
 
 
 @pytest.fixture
-async def async_client(app: FastAPI) -> AsyncClient:
+async def async_client(app: FastAPI) -> AsyncGenerator[AsyncClient, None]:
     """
     Create an async test client for async tests.
 
     Args:
         app: FastAPI application instance
 
-    Returns:
+    Yields:
         AsyncClient: Async test client for making requests
     """
     transport = ASGITransport(app=app)

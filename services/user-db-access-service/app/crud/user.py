@@ -46,7 +46,8 @@ def get_password_hash(password: str) -> str:
     Returns:
         str: Bcrypt hashed password
     """
-    return pwd_context.hash(password)
+    result: str = pwd_context.hash(password)
+    return result
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
@@ -60,7 +61,8 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     Returns:
         bool: True if password matches, False otherwise
     """
-    return pwd_context.verify(plain_password, hashed_password)
+    result: bool = pwd_context.verify(plain_password, hashed_password)
+    return result
 
 
 # ==============================================================================
@@ -495,7 +497,7 @@ async def get_organizations(
     if is_active is not None:
         count_stmt = count_stmt.filter(Organization.is_active == is_active)
     total_result = await db.execute(count_stmt)
-    total = total_result.scalar()
+    total: int = total_result.scalar() or 0
 
     # Get paginated results
     stmt = stmt.offset(skip).limit(limit).order_by(Organization.created_at.desc())

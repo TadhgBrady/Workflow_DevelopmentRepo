@@ -4,37 +4,36 @@
 #
 # Pipeline Architecture (7 stages):
 #
-#   Feature branches: lint → test → integration  (~8-10 min feedback)
-#   Main branch:      lint → test → integration → quality → build → release → deploy
+#   Feature branches: quality → test → security → integration  (~8-10 min feedback)
+#   Main branch:      quality → test → security → integration → build → deploy
 #
 # Security Philosophy — FOSS-First, Defence in Depth:
 #   Open source tools are the HARD pipeline gates (block on failure):
-#     - Ruff       → code quality + formatting (lint stage)
-#     - Bandit     → Python-specific SAST (test stage)
-#     - Gitleaks   → secret detection across all branches (test stage)
-#     - Trivy      → dependency CVEs + container image CVEs (test + build stages)
+#     - Ruff       → code quality + formatting (quality stage)
+#     - Bandit     → Python-specific SAST (security stage)
+#     - Gitleaks   → secret detection across all branches (security stage)
+#     - Trivy      → dependency CVEs + container image CVEs (security + build stages)
 #     - pytest     → unit tests with 80% coverage gate (test stage)
 #
 #   Commercial tools are SOFT/INFORMATIONAL (dashboard only, never block):
 #     - SonarCloud → code quality dashboard (quality stage, allow_failure: true)
-#     - Aikido     → security dashboard (release stage, allow_failure: true)
+#     - Aikido     → security dashboard (security stage, allow_failure: true)
 #
-#   Rationale: Free-tier quotas on SonarCloud and Aikido can exhaust mid-pipeline,
+#   Rationale: Free-tier quotas on SonarCloud can exhaust mid-pipeline,
 #   causing spurious failures unrelated to code quality. FOSS tools have no
-#   limits, run offline, and provide the same or better coverage. Commercial
-#   tools are kept for their dashboards, trend tracking, and additional context.
+#   limits, run offline, and provide the same or better coverage. SonarCloud
+#   is kept for its dashboard, trend tracking, and additional context.
 #
 # Every job prints a formatted summary at the bottom of its output using
 # the project convention: ═══ separators, ✅/❌/✓/✗ symbols, ACTION REQUIRED.
 
 stages:
-  - lint             # Code quality + formatting (all branches, fast-fail)
-  - test             # Unit tests + security scans per service (all branches)
+  - quality          # Code quality: Ruff + mypy + SonarCloud (all branches, fast-fail)
+  - test             # Unit tests per service (all branches)
+  - security         # FOSS security scans: Bandit, Gitleaks, Trivy (all branches)
   - integration      # Full-stack integration tests via Docker Compose (all branches)
-  - quality          # SonarCloud dashboard analysis (main only, informational)
   - build            # Build + Trivy image scan + push if clean (main only)
-  - release          # Aikido dashboard scan (main only, informational)
-  - deploy           # Trigger deployment repo (main only, manual gate)
+  - deploy           # Trigger deployment repo (main only, automatic)
 
 variables:
   DOCKER_DRIVER: overlay2
@@ -61,7 +60,7 @@ default:
     - pip install --upgrade pip
 
 # =============================================================================
-# STAGE 0: LINT — code quality fast-fail gate (ALL branches)
+# STAGE 0: QUALITY — code quality fast-fail gate (ALL branches)
 # =============================================================================
 # Runs BEFORE unit tests. If code doesn't pass linting or formatting checks,
 # the pipeline fails immediately — no point running tests on badly formatted
@@ -72,7 +71,7 @@ default:
 #   2. mypy-check   — Static type checking (SOFT — informational for now)
 #
 # Decision: Separate stage (not parallel with tests) because lint failures
-# should prevent ALL downstream work. A 15-second lint check that catches
+# should prevent ALL downstream work. A 15-second quality check that catches
 # issues before 3+ minutes of unit tests is a net time saver.
 
 # -----------------------------------------------------------------------------
@@ -88,12 +87,12 @@ default:
 #
 # Why Ruff over black/isort/flake8?
 #   - Single tool instead of three → simpler CI, fewer dependencies
-#   - ~100x faster → lint stage completes in ~10 seconds
+#   - ~100x faster → quality stage completes in ~10 seconds
 #   - Superset of rules → catches more issues than flake8 alone
 #   - Active development with monthly releases and growing rule set
 
 ruff-check:
-  stage: lint
+  stage: quality
   needs: []
   script:
     - pip install ruff
@@ -179,18 +178,15 @@ ruff-check:
     - if: $CI_COMMIT_BRANCH
 
 # -----------------------------------------------------------------------------
-# mypy — Static type checker (informational, soft-fail)
+# mypy — Static type checker (hard gate)
 # -----------------------------------------------------------------------------
-# mypy checks type annotations across all service code. Currently set to
-# allow_failure: true because the codebase is not yet fully type-annotated.
-# This job provides visibility into type safety without blocking development.
-#
-# Promote to allow_failure: false once the codebase reaches full type coverage.
+# mypy checks type annotations across all service code. The codebase is
+# fully type-annotated, so this is now a hard gate that blocks on errors.
 #
 # Configuration is in pyproject.toml [tool.mypy] section.
 
 mypy-check:
-  stage: lint
+  stage: quality
   needs: []
   script:
     - pip install mypy types-requests
@@ -218,14 +214,15 @@ mypy-check:
       if [ "$ERROR_COUNT" -eq 0 ]; then
         echo "✅ No type errors found"
       else
-        echo "⚠️  $ERROR_COUNT type error(s) found (informational — does not block pipeline)"
+        echo "⚠️  $ERROR_COUNT type error(s) found"
         echo ""
-        echo "ACTION REQUIRED (optional):"
+        echo "ACTION REQUIRED:"
         echo "  1. Review type errors above"
         echo "  2. Add type annotations to function signatures"
         echo "  3. Run: mypy services/ --ignore-missing-imports"
+        exit 1
       fi
-  allow_failure: true  # Soft gate — promote to hard once codebase is type-clean
+  allow_failure: false  # Hard gate — codebase is fully type-annotated
   rules:
     - if: $CI_COMMIT_BRANCH
 
@@ -434,8 +431,17 @@ test:frontend:
     - if: $CI_COMMIT_BRANCH
 
 # =============================================================================
-# STAGE 1b: TRIVY CODE SCAN — filesystem/dependency scan (ALL branches)
+# STAGE 2: SECURITY SCANS — FOSS security tools (ALL branches)
 # =============================================================================
+# Open source security tools run as hard gates on every branch.
+# These tools have no API limits, run offline, and provide defence in depth:
+#   - Trivy    → dependency/filesystem CVEs (SCA)
+#   - Bandit   → Python-specific SAST
+#   - Gitleaks → secret/credential detection in git history
+
+# -----------------------------------------------------------------------------
+# STAGE 2a: TRIVY CODE SCAN — filesystem/dependency scan (ALL branches)
+# -----------------------------------------------------------------------------
 # Scans Python dependencies (requirements.txt) and source code for known CVEs.
 # This catches vulnerable packages BEFORE Docker images are built.
 #
@@ -446,7 +452,7 @@ test:frontend:
 # Tool: Trivy (https://trivy.dev/) — open source, no API limits, offline CVE DB.
 
 trivy-code-scan:
-  stage: test
+  stage: security
   needs: []
   image:
     name: aquasec/trivy:latest
@@ -505,7 +511,7 @@ trivy-code-scan:
     - if: $CI_COMMIT_BRANCH
 
 # =============================================================================
-# STAGE 1c: BANDIT SECURITY SCAN — Python SAST (ALL branches)
+# STAGE 2b: BANDIT SECURITY SCAN — Python SAST (ALL branches)
 # =============================================================================
 # Bandit is a Python-specific static application security testing (SAST) tool.
 # It finds common security issues in Python code that general-purpose scanners
@@ -531,7 +537,7 @@ trivy-code-scan:
 #       This avoids noise from low-confidence or low-severity findings.
 
 bandit-scan:
-  stage: test
+  stage: security
   needs: []
   script:
     - pip install "bandit[toml]>=1.7.0"
@@ -633,7 +639,7 @@ bandit-scan:
     - if: $CI_COMMIT_BRANCH
 
 # =============================================================================
-# STAGE 1d: GITLEAKS SECRET SCAN — credential detection (ALL branches)
+# STAGE 2c: GITLEAKS SECRET SCAN — credential detection (ALL branches)
 # =============================================================================
 # Gitleaks scans the git repository for accidentally committed secrets,
 # API keys, passwords, tokens, and other credentials.
@@ -654,7 +660,7 @@ bandit-scan:
 # test/CI secrets (e.g., ci-test-secret-key-not-for-production).
 
 gitleaks-scan:
-  stage: test
+  stage: security
   needs: []
   image:
     name: zricethezav/gitleaks:latest
@@ -727,8 +733,78 @@ gitleaks-scan:
   rules:
     - if: $CI_COMMIT_BRANCH
 
+# -----------------------------------------------------------------------------
+# STAGE 2d: AIKIDO SECURITY SCAN — dashboard (main only, INFORMATIONAL)
+# -----------------------------------------------------------------------------
+# Aikido provides a security dashboard with SAST, SCA, secrets detection,
+# IaC scanning, and continuous post-deploy CVE monitoring.
+#
+# IMPORTANT: This job is set to allow_failure: true (SOFT GATE).
+# Aikido is kept for its dashboard, continuous monitoring, and additional
+# context alongside the open source tools. It does NOT block the pipeline.
+#
+# Why soft-fail?
+#   - Aikido free tier has limited API quota (scans per month)
+#   - Quota exhaustion causes spurious pipeline failures
+#   - All security concerns Aikido checks are already covered by FOSS tools:
+#       SAST         → Bandit (hard gate in security stage)
+#       SCA          → Trivy (hard gate in security + build stages)
+#       Secrets      → Gitleaks (hard gate in security stage)
+#       IaC scanning → Trivy (checks Dockerfiles/Compose)
+#   - Aikido’s unique value is its dashboard and continuous monitoring
+
+aikido-scan:
+  stage: security
+  image: node:22
+  needs: []
+  before_script: []  # Override default — Node job, not Python
+  script:
+    - npm install --global @aikidosec/ci-api-client
+    - |
+      echo "========================================="
+      echo "Running Aikido security scan (informational)"
+      echo "========================================="
+      echo ""
+      echo "ℹ️  This job is informational only — it does not block the pipeline."
+      echo "    Open source tools (Bandit, Gitleaks, Trivy) are the hard gates."
+      echo ""
+
+    - |
+      aikido-api-client scan \
+        --apikey "$AIKIDO_CLIENT_API_KEY" \
+        --fail-on-sast \
+        --fail-on-dependencies \
+        --fail-on-secrets \
+        --fail-on-iac || true
+
+    - |
+      echo ""
+      echo "========================================="
+      echo "AIKIDO SECURITY SCAN SUMMARY"
+      echo "========================================="
+      echo "ℹ️  Aikido scan complete (informational — does not block pipeline)"
+      echo ""
+      echo "Dashboard: https://app.aikido.dev"
+      echo ""
+      echo "What Aikido tracks:"
+      echo "  • SAST (code vulnerability patterns)"
+      echo "  • SCA (dependency CVEs — different DB than Trivy)"
+      echo "  • Secrets detection"
+      echo "  • IaC misconfiguration (Dockerfiles, Compose)"
+      echo "  • License compliance"
+      echo "  • Continuous post-deploy CVE monitoring"
+      echo ""
+      echo "Pipeline gates are enforced by open source tools:"
+      echo "  ✓ Python SAST     → Bandit (security stage)"
+      echo "  ✓ Dependency CVEs → Trivy (security + build stages)"
+      echo "  ✓ Secrets         → Gitleaks (security stage)"
+      echo "  ✓ Container CVEs  → Trivy image scan (build stage)"
+  allow_failure: true  # SOFT — dashboard only, never blocks pipeline
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
 # =============================================================================
-# STAGE 2: INTEGRATION TESTS — local Docker Compose build (ALL branches)
+# STAGE 3: INTEGRATION TESTS — local Docker Compose build (ALL branches)
 # =============================================================================
 # Spins up the entire application stack (all 11 services + Postgres + Redis)
 # by building images locally from Dockerfiles. Tests hit real endpoints
@@ -806,15 +882,18 @@ integration-tests:
     - if: $CI_COMMIT_BRANCH
 
 # =============================================================================
-# STAGE 3: CODE QUALITY — SonarCloud analysis (main only, INFORMATIONAL)
+# STAGE 0b: SONARCLOUD — code quality dashboard (main only, INFORMATIONAL)
 # =============================================================================
+# SonarCloud sits in the quality stage alongside Ruff. It runs on main only
+# and is set to allow_failure: true. Ruff is the hard quality gate.
+#
 # SonarCloud provides a dashboard for code quality trends: bugs, code smells,
 # duplication, and test coverage over time. It consumes coverage.xml artifacts
 # from the unit test stage.
 #
 # IMPORTANT: This job is set to allow_failure: true (SOFT GATE).
 # SonarCloud is kept for its dashboard and trend analysis, NOT as a pipeline
-# gate. The actual code quality gate is Ruff (lint stage) which is open source,
+# gate. The actual code quality gate is Ruff (quality stage) which is open source,
 # has no API limits, and runs on every branch.
 #
 # Why soft-fail?
@@ -879,10 +958,10 @@ sonarcloud-analysis:
       echo "  • Technical debt estimation"
       echo ""
       echo "Pipeline gates are enforced by open source tools:"
-      echo "  ✓ Code quality  → Ruff (lint stage)"
-      echo "  ✓ Security SAST → Bandit (test stage)"
-      echo "  ✓ Dependency CVEs → Trivy (test + build stages)"
-      echo "  ✓ Secret detection → Gitleaks (test stage)"
+      echo "  ✓ Code quality  → Ruff (quality stage)"
+      echo "  ✓ Security SAST → Bandit (security stage)"
+      echo "  ✓ Dependency CVEs → Trivy (security + build stages)"
+      echo "  ✓ Secret detection → Gitleaks (security stage)"
   allow_failure: true  # SOFT — dashboard only, never blocks pipeline
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
@@ -1126,94 +1205,14 @@ build-scan-push:
     - if: $CI_COMMIT_BRANCH == "main"
 
 # =============================================================================
-# STAGE 5: AIKIDO RELEASE GATE — security dashboard (main only, INFORMATIONAL)
+# STAGE 5: DEPLOY — trigger deployment repo (main only, automatic)
 # =============================================================================
-# Aikido provides a security dashboard with SAST, SCA, secrets detection,
-# IaC scanning, and continuous post-deploy CVE monitoring.
+# After all tests, security scans, and image builds pass, automatically
+# trigger the deployment repository pipeline.
 #
-# IMPORTANT: This job is set to allow_failure: true (SOFT GATE).
-# Aikido is kept for its dashboard, continuous monitoring, and the additional
-# context it provides alongside the open source tools. It does NOT block
-# the pipeline — open source tools (Bandit, Gitleaks, Trivy) are the hard gates.
-#
-# Why soft-fail?
-#   - Aikido free tier has limited API quota (scans per month)
-#   - Quota exhaustion causes spurious pipeline failures
-#   - All security concerns Aikido checks are already covered by FOSS tools:
-#       SAST         → Bandit (hard gate in test stage)
-#       SCA          → Trivy (hard gate in test + build stages)
-#       Secrets      → Gitleaks (hard gate in test stage)
-#       IaC scanning → Trivy (checks Dockerfiles/Compose)
-#   - Aikido's unique value is its dashboard and continuous monitoring post-deploy
-#
-# NOTE: Using 'scan' instead of 'scan-release' for free tier compatibility.
-
-aikido-release-gate:
-  stage: release
-  image: node:22
-  needs:
-    - build-scan-push
-    - integration-tests
-  before_script: []  # Override default — Node job, not Python
-  script:
-    - npm install --global @aikidosec/ci-api-client
-    - |
-      echo "========================================="
-      echo "Running Aikido security scan (informational)"
-      echo "========================================="
-      echo ""
-      echo "ℹ️  This job is informational only — it does not block the pipeline."
-      echo "    Open source tools (Bandit, Gitleaks, Trivy) are the hard gates."
-      echo ""
-
-    - |
-      # Use 'scan' instead of 'scan-release' for free tier
-      aikido-api-client scan \
-        --apikey "$AIKIDO_CLIENT_API_KEY" \
-        --fail-on-sast \
-        --fail-on-dependencies \
-        --fail-on-secrets \
-        --fail-on-iac || true
-
-    - |
-      echo ""
-      echo "========================================="
-      echo "AIKIDO SECURITY SCAN SUMMARY"
-      echo "========================================="
-      echo "ℹ️  Aikido scan complete (informational — does not block pipeline)"
-      echo ""
-      echo "Dashboard: https://app.aikido.dev"
-      echo ""
-      echo "What Aikido tracks:"
-      echo "  • SAST (code vulnerability patterns)"
-      echo "  • SCA (dependency CVEs — different DB than Trivy)"
-      echo "  • Secrets detection"
-      echo "  • IaC misconfiguration (Dockerfiles, Compose)"
-      echo "  • License compliance"
-      echo "  • Continuous post-deploy CVE monitoring"
-      echo ""
-      echo "Pipeline gates are enforced by open source tools:"
-      echo "  ✓ Python SAST     → Bandit (test stage)"
-      echo "  ✓ Dependency CVEs → Trivy (test + build stages)"
-      echo "  ✓ Secrets         → Gitleaks (test stage)"
-      echo "  ✓ Container CVEs  → Trivy image scan (build stage)"
-  allow_failure: true  # SOFT — dashboard only, never blocks pipeline
-  rules:
-    - if: $CI_COMMIT_BRANCH == "main"
-
-# =============================================================================
-# STAGE 6: DEPLOY — trigger deployment repo (main only)
-# =============================================================================
-# After all tests and scans pass, trigger the deployment repository pipeline.
-# Manual gate — a human must click "play" to deploy.
-#
-# Decision: Manual gate because this pushes to the deployment repo at
-# gitlab.comp.dkit.ie/finalproject/Prototypes/yr4-projectdeploymentrepo.
-# Automatic deployment to prod is risky for a microservices app with 11 services.
-#
-# Note: Deploy depends only on build-scan-push and integration-tests (hard gates).
-# It does NOT depend on Aikido (soft gate) — free-tier quota exhaustion
-# should never prevent deployment of verified, scanned code.
+# Deploy depends on build-scan-push and integration-tests (hard gates).
+# All FOSS security tools (Bandit, Gitleaks, Trivy) must pass before
+# reaching this stage, ensuring only verified, scanned code is deployed.
 
 trigger-deploy:
   stage: deploy
@@ -1235,5 +1234,3 @@ trigger-deploy:
       "${DEPLOY_REPO_TRIGGER_URL}"
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
-      when: manual
-      allow_failure: false

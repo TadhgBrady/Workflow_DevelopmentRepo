@@ -383,7 +383,8 @@ async def list_settings(
         All platform settings with their current values.
     """
     items = await service_client.list_platform_settings()
-    return PlatformSettingsListResponse(items=items, total=len(items))
+    settings_list = [PlatformSettingResponse(**item) for item in items]
+    return PlatformSettingsListResponse(items=settings_list, total=len(settings_list))
 
 
 @router.get("/admin/settings/{key}", response_model=PlatformSettingResponse)

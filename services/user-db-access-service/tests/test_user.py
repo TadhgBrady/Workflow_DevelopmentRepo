@@ -92,7 +92,7 @@ class TestUserCRUD:
     ) -> None:
         user = await create_user(db_session, UserCreate(**sample_user_data))
         updated = await update_user(
-            db_session, user.id, UserUpdate(first_name="Updated", phone="5555555555")
+            db_session, user.id, UserUpdate(first_name="Updated", phone="5555555555")  # type: ignore[call-arg]
         )
         assert updated is not None
         assert updated.first_name == "Updated"
@@ -373,7 +373,8 @@ class TestUserLifecycleManagement:
     ) -> None:
         user = await create_user(db_session, UserCreate(**sample_user_data))
         await delete_user(db_session, user.id)
-        reactivated = await update_user(db_session, user.id, UserUpdate(is_active=True))
+        reactivated = await update_user(db_session, user.id, UserUpdate(is_active=True))  # type: ignore[call-arg]
+        assert reactivated is not None
         assert reactivated.is_active is True
 
 
@@ -491,7 +492,7 @@ class TestCompanyCRUD:
 
         company = await create_company(
             db_session,
-            CompanyCreate(
+            CompanyCreate(  # type: ignore[call-arg]
                 name="Acme Plumbing", phone="0851234567", email="info@acme.ie"
             ),
         )
@@ -505,7 +506,7 @@ class TestCompanyCRUD:
         from app.crud import create_company, get_company
         from app.schemas import CompanyCreate
 
-        created = await create_company(db_session, CompanyCreate(name="Test Co"))
+        created = await create_company(db_session, CompanyCreate(name="Test Co"))  # type: ignore[call-arg]
         retrieved = await get_company(db_session, created.id)
         assert retrieved is not None
         assert retrieved.id == created.id
@@ -525,10 +526,10 @@ class TestCompanyCRUD:
         from app.schemas import CompanyCreate, CompanyUpdate
 
         company = await create_company(
-            db_session, CompanyCreate(name="Old Name", phone="111")
+            db_session, CompanyCreate(name="Old Name", phone="111")  # type: ignore[call-arg]
         )
         updated = await update_company(
-            db_session, company.id, CompanyUpdate(name="New Name", phone="222")
+            db_session, company.id, CompanyUpdate(name="New Name", phone="222")  # type: ignore[call-arg]
         )
         assert updated is not None
         assert updated.name == "New Name"
@@ -541,7 +542,7 @@ class TestCompanyCRUD:
         from app.crud import update_company
         from app.schemas import CompanyUpdate
 
-        assert await update_company(db_session, 99999, CompanyUpdate(name="X")) is None
+        assert await update_company(db_session, 99999, CompanyUpdate(name="X")) is None  # type: ignore[call-arg]
 
 
 # ==============================================================================
