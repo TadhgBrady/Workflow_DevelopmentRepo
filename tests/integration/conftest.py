@@ -3,7 +3,7 @@ Integration test fixtures — self-contained data provisioning.
 
 All test data (organisations, companies, users, employee records) is
 provisioned via API calls at session start.  The **only** prerequisite
-from ``init-db.sql`` is:
+from the Alembic migration is:
 
 * Database schema (tables, indexes, triggers)
 * The ``superadmin`` bootstrap user (superadmin@system.local)

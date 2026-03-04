@@ -102,6 +102,6 @@ Imported by every backend service:
 - **Impersonation**: Superadmins can `POST /api/v1/auth/impersonate` to create a 15-min shadow token. The shadow JWT includes `acting_as` and `impersonator_id` claims for audit trail.
 - **Field translation**: BL services translate between public field names (`first_name`, `last_name`) and DB field names (`name`) in `service_client.py` via `_to_db_payload` / `_from_db_response`.
 - **Inter-service HTTP**: `httpx.AsyncClient` with 10 s timeout. Connection errors raise 503.
-- **Database**: PostgreSQL 15, 8 tables with `updated_at` triggers, `init-db.sql` seed script. No Alembic migrations yet — tables created via `async_init_db()` on startup.
+- **Database**: PostgreSQL 15, 12 tables with `updated_at` triggers. Schema managed by Alembic migrations via `migration-runner` init-container. Demo data seeded from `scripts/seed-demo-data.sql`.
 - **Redis**: DB0 auth, DB1 user-bl, DB2 job-bl, DB3 customer-bl. 128 MB max, LRU eviction, AOF persistence.
 - **Frontend interactivity**: HTMX for partial-page swaps (e.g., calendar month navigation), Alpine.js for lightweight state (modals, sidebars). No build step — Tailwind and Alpine loaded from CDN.

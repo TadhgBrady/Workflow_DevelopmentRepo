@@ -9,11 +9,6 @@ All admin endpoints should use ``require_superadmin`` to enforce
 that only platform-level administrators can access them.
 """
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "shared"))
-
 from common.auth import (  # noqa: F401 — re-exported
     ROLE_HIERARCHY,
     CurrentUser,

@@ -18,14 +18,11 @@ Every function raises ``HTTPException`` on failure so that callers
 """
 
 import logging
-import sys
-from pathlib import Path
 from typing import Any
 
 import httpx
 from fastapi import HTTPException, status
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "shared"))
 from common.config import settings
 
 logger = logging.getLogger(__name__)

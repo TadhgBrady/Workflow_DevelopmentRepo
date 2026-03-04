@@ -733,7 +733,7 @@ The BL layer presents a user-friendly API with readable field names, while the D
 ## Database Schema
 
 PostgreSQL 15 with **12 tables**, automatic `updated_at` triggers, and demo seed data.
-All tables are created by [`scripts/init-db.sql`](scripts/init-db.sql) on first launch.
+Schema is managed by Alembic migrations via the `migration-runner` init-container on first launch.
 
 ### Entity Relationship Diagram
 
@@ -1064,7 +1064,7 @@ Key-value store for system-wide configuration. Superadmins can read/write these 
 
 ### Seed Data
 
-The database is pre-loaded with demo data by [`scripts/init-db.sql`](scripts/init-db.sql) on first launch. This provides a fully functional environment for immediate testing without needing to create any data manually.
+The database is pre-loaded with demo data by the `migration-runner` service on first launch. This provides a fully functional environment for immediate testing without needing to create any data manually.
 
 #### Organizations
 
@@ -1568,7 +1568,6 @@ In the GitLab CI pipeline, integration tests run as **Stage 6** (on `main` branc
 yr4-projectdevelopmentrepo/
 ├── .gitlab-ci.yml                  # 7-stage CI/CD pipeline definition
 ├── .gitignore                      # Git ignore rules
-├── .gitleaks.toml                  # Gitleaks secret scanner allowlist config
 ├── docker-compose.yml              # Orchestrates all 11 application services
 ├── pyproject.toml                  # Unified config: Ruff, Bandit, mypy, pytest
 ├── requirements-dev.txt            # Local dev tools (ruff, bandit, mypy)
@@ -1576,9 +1575,10 @@ yr4-projectdevelopmentrepo/
 ├── README.md                       # This file
 │
 ├── ci/                             # CI/CD configuration files
+│   ├── .gitleaks.toml              # Gitleaks secret scanner allowlist config
 │   ├── .trivy.yaml                 # Trivy scanner configuration
 │   ├── docker-compose.ci.yml       # CI override (no host ports, deterministic env)
-│   ├── docker-compose.ci-prebuilt.yml # Pre-built image overrides (reference only)
+│   ├── scan-images.ps1             # Trivy image vulnerability scanner script
 │   └── sonar-project.properties    # SonarCloud scanner settings
 │
 ├── docs/                           # Project documentation
@@ -1594,7 +1594,6 @@ yr4-projectdevelopmentrepo/
 │   └── logo.png
 │
 ├── scripts/
-│   ├── init-db.sql                 # DB schema, triggers, seed data
 │   ├── seed-demo-data.sql          # Demo data for local development
 │   ├── test-all.sh                 # Run all unit tests (Linux/macOS)
 │   └── run-all-tests.ps1           # Run all unit tests (Windows)
@@ -1708,7 +1707,7 @@ main branch — full pipeline (~15-20 min):
 | **2. Test** | `test:<service>` ×9 | pytest + pytest-xdist | 9 parallel unit test jobs (one per service). DB-access services spin up Postgres service containers. Produces Cobertura coverage XML. Enforces 80% minimum coverage. | All branches | **HARD** — any failure or <80% coverage |
 | **2. Test** | `trivy-code-scan` | [Trivy](https://trivy.dev/) | Filesystem scan: checks `requirements.txt` files and Python source for known CVEs. CRITICAL severity blocks; HIGH reported in artifact. | All branches | **HARD** — CRITICAL CVEs |
 | **2. Test** | `bandit-scan` | [Bandit](https://bandit.readthedocs.io/) | Python-specific SAST. Finds SQL injection, `eval()`/`exec()`, hardcoded passwords, weak crypto, insecure subprocess calls. HIGH+CRITICAL severity, medium+ confidence. | All branches | **HARD** — security issues |
-| **2. Test** | `gitleaks-scan` | [Gitleaks](https://gitleaks.io/) | Scans entire git history for accidentally committed secrets, API keys, and credentials. Allowlist for known test secrets in `.gitleaks.toml`. | All branches | **HARD** — leaked secrets |
+| **2. Test** | `gitleaks-scan` | [Gitleaks](https://gitleaks.io/) | Scans entire git history for accidentally committed secrets, API keys, and credentials. Allowlist for known test secrets in `ci/.gitleaks.toml`. | All branches | **HARD** — leaked secrets |
 | **3. Integration** | `integration-tests` | Docker Compose + pytest | Builds and starts the full 11-service stack locally. Tests hit real endpoints through NGINX. Pairwise + E2E smoke tests. JUnit XML report for GitLab test widget. | All branches | **HARD** — any failure |
 | **4. Quality** | `sonarcloud-analysis` | [SonarCloud](https://sonarcloud.io/) | Dashboard analysis: bugs, code smells, duplication, coverage trends. Consumes coverage XMLs from unit tests. Does NOT block the pipeline. | `main` only | **SOFT** — dashboard only |
 | **5. Build** | `build-scan-push` | Docker-in-Docker + Trivy | Builds 10 service images in parallel, scans each with Trivy for OS-level CVEs, pushes to registry ONLY if all scans pass. No vulnerable images reach the registry. | `main` only | **HARD** — CRITICAL CVEs |
@@ -1916,24 +1915,24 @@ Gitleaks fills this gap by scanning every branch on every push, including the fu
 
 ### Configuration
 
-Gitleaks is configured via `.gitleaks.toml` at the project root. Known test secrets are allowlisted:
+Gitleaks is configured via `ci/.gitleaks.toml`. Known test secrets are allowlisted:
 
 - `ci-test-secret-key-not-for-production` (CI environment variable)
 - `crm_password` / `crm_user` (test database credentials)
 - `testuser` / `testpass` (unit test database credentials)
-- Paths: `scripts/seed-demo-data.sql`, `scripts/init-db.sql`
+- Paths: `scripts/seed-demo-data.sql`
 
 ### Running Locally
 
 ```bash
 # Scan current checkout
-gitleaks detect --source . --config .gitleaks.toml
+gitleaks detect --source . --config ci/.gitleaks.toml
 
 # Scan with verbose output
-gitleaks detect --source . --config .gitleaks.toml --verbose
+gitleaks detect --source . --config ci/.gitleaks.toml --verbose
 
 # Generate JSON report
-gitleaks detect --source . --config .gitleaks.toml --report-format json --report-path gitleaks-report.json
+gitleaks detect --source . --config ci/.gitleaks.toml --report-format json --report-path gitleaks-report.json
 ```
 
 ---
@@ -2051,7 +2050,7 @@ Aikido is configured via a single GitLab CI/CD variable:
 - **Soft-failed SonarCloud and Aikido** (`allow_failure: true`) — dashboards still run but free-tier quota never blocks builds
 - **Removed dev tools** (black, isort, mypy) from service `requirements.txt` files — centralised to `requirements-dev.txt` at project root, shrinking Docker production images by ~50MB+
 - **Added `pyproject.toml`** for unified Ruff, Bandit, mypy, and pytest configuration
-- **Added `.gitleaks.toml`** allowlist for known test/CI secrets
+- **Added `ci/.gitleaks.toml`** allowlist for known test/CI secrets
 - All CI jobs now print **formatted summary blocks** at the bottom of output with `✅`/`❌` indicators
 
 **February 15, 2026** — Comprehensive test audit and improvements:

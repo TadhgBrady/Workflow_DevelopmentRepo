@@ -16,7 +16,6 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from common.database import async_init_db
 from common.exceptions import BaseServiceException
 from common.redis import close_redis
 
@@ -78,10 +77,8 @@ async def startup_event() -> None:
     """
     Application startup handler.
 
-    Initialises database tables for refresh tokens and blacklist.
-    In production, use Alembic migrations instead.
+    Schema is managed by Alembic via the migration-runner container.
     """
-    await async_init_db()
     await init_http_client()
     print("Auth Service started successfully")
 

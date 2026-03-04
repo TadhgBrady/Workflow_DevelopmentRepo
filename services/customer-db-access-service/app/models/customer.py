@@ -26,7 +26,7 @@ class Customer(Base):
     """
     Customer model representing clients of business owners.
 
-    Maps to the ``customers`` table defined in ``init-db.sql``.
+    Maps to the ``customers`` table managed by Alembic migrations.
 
     Attributes:
         id: Primary key
@@ -91,7 +91,7 @@ class CustomerNote(Base):
     """
     Customer notes model for storing communication and internal notes.
 
-    Maps to the ``customer_notes`` table defined in ``init-db.sql``.
+    Maps to the ``customer_notes`` table managed by Alembic migrations.
 
     Attributes:
         id: Primary key

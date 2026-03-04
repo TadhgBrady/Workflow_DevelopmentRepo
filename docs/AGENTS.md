@@ -554,7 +554,7 @@ Dockerfiles set `PYTHONPATH=/app:/app/shared` as a fallback.
 
 ### Database Schema
 
-9 tables defined in `scripts/init-db.sql`. Key relationships:
+12 tables managed by Alembic migrations. Key relationships:
 
 ```
 companies ──1:N──► users ──1:N──► employees
@@ -615,7 +615,7 @@ Refresh tokens are opaque strings (`secrets.token_urlsafe(48)`), stored as SHA-2
 
 **Role definitions are in:**
 - **Python enum** — `services/user-db-access-service/app/models/user.py` (`UserRole`)
-- **SQL constraint** — `scripts/init-db.sql` (`CONSTRAINT valid_role`)
+- **SQL constraint** — Alembic migration `0001` (`CONSTRAINT valid_role`)
 - **Hierarchy** — `services/shared/common/auth.py` (`ROLE_HIERARCHY`)
 - **BL/Auth schemas** — `services/user-bl-service/app/schemas.py` and `services/auth-service/app/schemas/auth.py`
 
@@ -907,7 +907,7 @@ For testing and development:
 | Redis cache helpers | `services/shared/common/redis.py` |
 | Shared auth dependencies | `services/shared/common/auth.py` |
 | Audit trail helper | `services/shared/common/audit.py` |
-| Database schema & seed data | `scripts/init-db.sql` |
+| Database schema & migrations | `services/shared/migrations/versions/` |
 | JWT helper (frontend) | `services/frontend/app/templates/base.html:306-329` |
 | Frontend API proxy routing | `services/frontend/app/routes/api_proxy.py` |
 | NGINX routing & security | `services/nginx/nginx.conf` |

@@ -3,7 +3,7 @@ User, Employee, Organization, and AuditLog database models.
 
 Defines SQLAlchemy ORM models for users, employees, organizations,
 and the platform audit trail.  These models map directly to
-PostgreSQL tables defined in ``scripts/init-db.sql``.
+PostgreSQL tables managed by Alembic migrations.
 """
 
 import enum

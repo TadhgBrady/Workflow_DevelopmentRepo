@@ -183,8 +183,11 @@ async def async_init_db() -> None:
     """
     Initialize database tables (asynchronous).
 
-    Creates all tables defined in the models using the async engine.
-    Preferred for services that only have asyncpg installed.
+    .. deprecated::
+        Schema is now managed by Alembic migrations via the migration-runner
+        container. This function is kept for backward compatibility with
+        unit tests that use in-memory SQLite. Application services should
+        NOT call this on startup.
     """
     async with async_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
