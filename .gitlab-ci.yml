@@ -40,6 +40,9 @@ variables:
   DOCKER_DRIVER: overlay2
   DOCKER_TLS_CERTDIR: "/certs"
   PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  # Fresh clone avoids shallow.lock race conditions when concurrent jobs
+  # share the same runner build directory (GIT_DEPTH keeps it shallow/fast).
+  GIT_STRATEGY: clone
   # Container registry — works with GitLab CR or Docker Hub
   # For Docker Hub: Set CI_REGISTRY_IMAGE = username/repository
   IMAGE_TAG: "$CI_REGISTRY_IMAGE"
@@ -241,10 +244,15 @@ mypy-check:
 test:auth-service:
   stage: test
   needs: []
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
   script:
     - cd services/auth-service
     - pip install -r requirements.txt
-    - pytest app/tests/ -n auto --cov=app --cov-report=xml:../../services/auth-service/coverage.xml --cov-fail-under=80
+    - pytest app/tests/ -n auto --cov=app --cov-branch --cov-report=xml:../../services/auth-service/coverage.xml --cov-fail-under=80
   coverage: '/TOTAL.*\s+(\d+%)$/'
   artifacts:
     reports:
@@ -260,6 +268,11 @@ test:auth-service:
 test:admin-bl-service:
   stage: test
   needs: []
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
   script:
     - cd services/admin-bl-service
     - pip install -r requirements.txt
@@ -279,6 +292,11 @@ test:admin-bl-service:
 test:customer-db-access-service:
   stage: test
   needs: []
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
   services:
     - name: postgres:15-alpine
       alias: postgres
@@ -306,6 +324,11 @@ test:customer-db-access-service:
 test:customer-bl-service:
   stage: test
   needs: []
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
   script:
     - cd services/customer-bl-service
     - pip install -r requirements.txt
@@ -325,6 +348,11 @@ test:customer-bl-service:
 test:job-db-access-service:
   stage: test
   needs: []
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
   services:
     - name: postgres:15-alpine
       alias: postgres
@@ -352,6 +380,11 @@ test:job-db-access-service:
 test:job-bl-service:
   stage: test
   needs: []
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
   script:
     - cd services/job-bl-service
     - pip install -r requirements.txt
@@ -371,6 +404,11 @@ test:job-bl-service:
 test:user-db-access-service:
   stage: test
   needs: []
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
   services:
     - name: postgres:15-alpine
       alias: postgres
@@ -398,6 +436,11 @@ test:user-db-access-service:
 test:user-bl-service:
   stage: test
   needs: []
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
   script:
     - cd services/user-bl-service
     - pip install -r requirements.txt
@@ -417,6 +460,11 @@ test:user-bl-service:
 test:frontend:
   stage: test
   needs: []
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
   script:
     - cd services/frontend
     - pip install -r requirements.txt
@@ -650,7 +698,7 @@ bandit-scan:
 #   A developer could accidentally commit an API key to a feature branch,
 #   merge it, and only discover it when Aikido scans main — too late.
 #
-# Configuration: .gitleaks.toml at the project root allowlists known
+# Configuration: ci/.gitleaks.toml allowlists known
 # test/CI secrets (e.g., ci-test-secret-key-not-for-production).
 
 gitleaks-scan:
@@ -671,10 +719,10 @@ gitleaks-scan:
 
       # Run Gitleaks with JSON report output
       # --source . scans the current checkout
-      # --config uses .gitleaks.toml for allowlisting known test secrets
+      # --config uses ci/.gitleaks.toml for allowlisting known test secrets
       if gitleaks detect \
         --source . \
-        --config .gitleaks.toml \
+        --config ci/.gitleaks.toml \
         --report-format json \
         --report-path gitleaks-report.json \
         --verbose 2>&1; then
@@ -688,7 +736,7 @@ gitleaks-scan:
         echo "Scan scope:"
         echo "  ✓ Full git history (all commits)"
         echo "  ✓ All file types"
-        echo "  ✓ Known test secrets allowlisted via .gitleaks.toml"
+        echo "  ✓ Known test secrets allowlisted via ci/.gitleaks.toml"
       else
         # Count findings from report
         FINDING_COUNT=$(cat gitleaks-report.json 2>/dev/null | grep -c '"RuleID"' || echo "0")
@@ -712,7 +760,7 @@ gitleaks-scan:
         echo "ACTION REQUIRED:"
         echo "  1. Review the findings above — secrets in git history are permanent"
         echo "  2. ROTATE any real credentials immediately"
-        echo "  3. If false positive, add pattern to .gitleaks.toml allowlist"
+        echo "  3. If false positive, add pattern to ci/.gitleaks.toml allowlist"
         echo "  4. Download gitleaks-report.json artifact for full details"
         echo "  5. Consider using git-filter-repo to remove secrets from history"
         echo ""
@@ -750,24 +798,24 @@ gitleaks-scan:
 
 integration-tests:
   stage: integration
-  image: docker:24
+  image: docker:27
   needs: []
-  services:
-    - name: docker:24-dind
-      alias: docker
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
   variables:
-    DOCKER_TLS_CERTDIR: "/certs"
-    DOCKER_HOST: tcp://docker:2376
-    DOCKER_CERT_PATH: "/certs/client"
-    DOCKER_TLS_VERIFY: "1"
+    DOCKER_HOST: unix:///var/run/docker.sock
+    DOCKER_TLS_CERTDIR: ""
     DOCKER_BUILDKIT: "1"
     COMPOSE_DOCKER_CLI_BUILD: "1"
     COMPOSE_PARALLEL_LIMIT: "10"  # Build all services in parallel
     BUILDKIT_PROGRESS: "plain"
   before_script: []
   script:
-    # Install docker compose plugin
-    - apk add --no-cache docker-compose || true
+    # docker:27 ships with Compose v2.32+ (includes `docker compose wait`)
+    - docker compose version
 
     # OPTIMIZATION: Pull previously built images to use as build cache
     - |
@@ -780,17 +828,27 @@ integration-tests:
         docker pull "$IMAGE_TAG:$SERVICE-latest" 2>/dev/null || echo "  ⚠️  No cached image for $SERVICE (first build)"
       done
 
-    # Build and start the full stack from Dockerfiles
+    # Build and start the full stack in detached mode.
+    # Using -d avoids --abort-on-container-exit which was killing the stack
+    # when one-shot init containers (migration-runner) exited with code 0.
     - >
       docker compose
       -f docker-compose.yml
       -f ci/docker-compose.ci.yml
-      up --build
-      --exit-code-from integration-runner
+      up --build -d
+
+    # Block until integration-runner finishes; exit code is propagated.
+    # `docker compose wait` (Compose v2.29+) is purpose-built for CI:
+    # it waits for a specific service to exit and returns its exit code.
+    - >
+      docker compose
+      -f docker-compose.yml
+      -f ci/docker-compose.ci.yml
+      wait integration-runner
 
   after_script:
     # Copy JUnit XML from the integration-runner container for GitLab test reporting
-    - docker cp crm_integration_runner:/tests/results/integration-junit.xml ./integration-junit.xml || true
+    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml cp integration-runner:/tests/results/integration-junit.xml ./integration-junit.xml || true
     # Always collect logs for debugging, even on failure
     - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml logs --tail=100 > integration-logs.txt 2>&1 || true
     - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml down -v || true
@@ -902,9 +960,9 @@ sonarcloud-analysis:
 
 build-scan-push:
   stage: build
-  image: docker:24
+  image: docker:27
   services:
-    - name: docker:24-dind
+    - name: docker:27-dind
       alias: docker
   variables:
     DOCKER_TLS_CERTDIR: "/certs"

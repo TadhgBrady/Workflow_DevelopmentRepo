@@ -9,8 +9,9 @@ Async functions (DB persistence, revocation) tested with async fixtures.
 """
 
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -1299,3 +1300,1040 @@ class TestHTTPClientLifecycle:
 
         # Cleanup
         await routes.close_http_client()
+
+
+# ==============================================================================
+# Login — Service Error Branches
+# ==============================================================================
+
+
+class TestLoginServiceErrors:
+    """Cover error-handling branches in the login endpoint."""
+
+    @pytest.mark.asyncio
+    async def test_login_user_service_non_200(self, client: AsyncClient) -> None:
+        """Non-200 from user service returns 503 ('unexpected status')."""
+        from app.api import routes as routes_mod
+
+        mock_resp = MagicMock(spec=httpx.Response)
+        mock_resp.status_code = 500
+        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client.post.return_value = mock_resp
+
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            response = await client.post(
+                "/api/v1/auth/login",
+                json={"email": "test@demo.com", "password": "pw12345678"},
+            )
+            assert response.status_code == 503
+            assert "unexpected status" in response.json()["detail"].lower()
+        finally:
+            routes_mod._http_client = original
+
+    @pytest.mark.asyncio
+    async def test_login_owner_id_none_for_owner_role(
+        self, client: AsyncClient
+    ) -> None:
+        """When owner_id is NULL and role is owner, owner_id defaults to user_id."""
+        from app.api import routes as routes_mod
+
+        mock_resp = MagicMock(spec=httpx.Response)
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {
+            "authenticated": True,
+            "user_id": 10,
+            "email": "owner@demo.com",
+            "role": "owner",
+            "owner_id": None,
+            "id": 10,
+        }
+        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client.post.return_value = mock_resp
+
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            response = await client.post(
+                "/api/v1/auth/login",
+                json={"email": "owner@demo.com", "password": "password123"},
+            )
+            assert response.status_code == 200
+            data = response.json()
+            # owner_id should fall back to user_id for owner role
+            assert data["owner_id"] == 10
+        finally:
+            routes_mod._http_client = original
+
+    @pytest.mark.asyncio
+    async def test_login_owner_id_none_for_superadmin(
+        self, client: AsyncClient
+    ) -> None:
+        """When owner_id is NULL and role is superadmin, owner_id stays None."""
+        from app.api import routes as routes_mod
+
+        mock_resp = MagicMock(spec=httpx.Response)
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {
+            "authenticated": True,
+            "user_id": 999,
+            "email": "sa@system.local",
+            "role": "superadmin",
+            "owner_id": None,
+            "id": 999,
+        }
+        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client.post.return_value = mock_resp
+
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            response = await client.post(
+                "/api/v1/auth/login",
+                json={"email": "sa@system.local", "password": "password123"},
+            )
+            assert response.status_code == 200
+            data = response.json()
+            assert data["owner_id"] is None
+        finally:
+            routes_mod._http_client = original
+
+
+# ==============================================================================
+# Refresh — Degraded Mode (user service errors)
+# ==============================================================================
+
+
+class TestRefreshDegradedMode:
+    """Cover the refresh endpoint when user-fetch fails gracefully."""
+
+    @pytest.mark.asyncio
+    async def test_refresh_user_service_non_200(
+        self,
+        client: AsyncClient,
+        stored_refresh_token: tuple,
+    ) -> None:
+        """Non-200 from user service during refresh still succeeds (degraded)."""
+        from app.api import routes as routes_mod
+
+        raw_token, _ = stored_refresh_token
+
+        mock_resp = MagicMock(spec=httpx.Response)
+        mock_resp.status_code = 500
+        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client.get.return_value = mock_resp
+
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            response = await client.post(
+                "/api/v1/auth/refresh",
+                json={"refresh_token": raw_token},
+            )
+            # Refresh should still succeed; token is issued with empty
+            # email/role since user-fetch failed
+            assert response.status_code == 200
+            assert "access_token" in response.json()
+        finally:
+            routes_mod._http_client = original
+
+    @pytest.mark.asyncio
+    async def test_refresh_user_service_unreachable(
+        self,
+        client: AsyncClient,
+        stored_refresh_token: tuple,
+    ) -> None:
+        """Network error during user-fetch still allows refresh (degraded)."""
+        from app.api import routes as routes_mod
+
+        raw_token, _ = stored_refresh_token
+
+        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client.get.side_effect = httpx.ConnectError("Connection refused")
+
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            response = await client.post(
+                "/api/v1/auth/refresh",
+                json={"refresh_token": raw_token},
+            )
+            assert response.status_code == 200
+            assert "access_token" in response.json()
+        finally:
+            routes_mod._http_client = original
+
+
+# ==============================================================================
+# Logout — Access Token Blacklisting Branches
+# ==============================================================================
+
+
+class TestLogoutAccessTokenBlacklisting:
+    """Cover logout branches that handle optional access_token blacklisting."""
+
+    @pytest.mark.asyncio
+    async def test_logout_with_valid_access_token_blacklists_it(
+        self,
+        client: AsyncClient,
+        db_session: AsyncSession,
+        stored_refresh_token: tuple,
+        access_token_for_owner: tuple,
+    ) -> None:
+        """Logout with an access_token should blacklist it."""
+        raw_refresh, _ = stored_refresh_token
+        access_tok, jti, _ = access_token_for_owner
+
+        response = await client.post(
+            "/api/v1/auth/logout",
+            json={
+                "refresh_token": raw_refresh,
+                "access_token": access_tok,
+            },
+        )
+        assert response.status_code == 204
+
+        # JTI should now be blacklisted
+        assert await is_token_blacklisted(jti, db_session) is True
+
+    @pytest.mark.asyncio
+    async def test_logout_with_invalid_access_token_still_revokes_refresh(
+        self,
+        client: AsyncClient,
+        stored_refresh_token: tuple,
+    ) -> None:
+        """Logout with an invalid access_token should still revoke refresh."""
+        raw_refresh, _ = stored_refresh_token
+
+        response = await client.post(
+            "/api/v1/auth/logout",
+            json={
+                "refresh_token": raw_refresh,
+                "access_token": "invalid.jwt.token",
+            },
+        )
+        assert response.status_code == 204
+
+        # Verify the refresh token was actually revoked
+        refresh_resp = await client.post(
+            "/api/v1/auth/refresh",
+            json={"refresh_token": raw_refresh},
+        )
+        assert refresh_resp.status_code == 401
+
+
+# ==============================================================================
+# Revoke-All — Cross-Tenant & Error Branches
+# ==============================================================================
+
+
+class TestRevokeAllCrossTenant:
+    """Cover cross-tenant protection and error branches in revoke-all."""
+
+    @pytest.mark.asyncio
+    async def test_owner_revoke_cross_tenant_blocked(
+        self,
+        client: AsyncClient,
+        access_token_for_owner: tuple,
+    ) -> None:
+        """Owner revoking sessions for a user in a different tenant returns 403."""
+        from app.api import routes as routes_mod
+
+        token, _, _ = access_token_for_owner
+
+        # Target user has owner_id=99 (different tenant)
+        mock_resp = MagicMock(spec=httpx.Response)
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {"id": 50, "owner_id": 99, "email": "x@y.com"}
+        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client.get.return_value = mock_resp
+
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            response = await client.post(
+                "/api/v1/auth/revoke-all",
+                json={"user_id": 50},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            assert response.status_code == 403
+            assert "different tenant" in response.json()["detail"].lower()
+        finally:
+            routes_mod._http_client = original
+
+    @pytest.mark.asyncio
+    async def test_owner_revoke_target_not_found(
+        self,
+        client: AsyncClient,
+        access_token_for_owner: tuple,
+    ) -> None:
+        """Owner revoking for non-existent user returns 404."""
+        from app.api import routes as routes_mod
+
+        token, _, _ = access_token_for_owner
+
+        mock_resp = MagicMock(spec=httpx.Response)
+        mock_resp.status_code = 404
+        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client.get.return_value = mock_resp
+
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            response = await client.post(
+                "/api/v1/auth/revoke-all",
+                json={"user_id": 99999},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            assert response.status_code == 404
+        finally:
+            routes_mod._http_client = original
+
+    @pytest.mark.asyncio
+    async def test_owner_revoke_user_service_down(
+        self,
+        client: AsyncClient,
+        access_token_for_owner: tuple,
+    ) -> None:
+        """Owner revoking when user service is down returns 503."""
+        from app.api import routes as routes_mod
+
+        token, _, _ = access_token_for_owner
+
+        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client.get.side_effect = httpx.ConnectError("Connection refused")
+
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            response = await client.post(
+                "/api/v1/auth/revoke-all",
+                json={"user_id": 50},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            assert response.status_code == 503
+        finally:
+            routes_mod._http_client = original
+
+    @pytest.mark.asyncio
+    async def test_superadmin_revoke_skips_tenant_check(
+        self,
+        client: AsyncClient,
+        access_token_for_superadmin: tuple,
+    ) -> None:
+        """Superadmin can revoke sessions for any user without tenant check."""
+        token, _, _ = access_token_for_superadmin
+        response = await client.post(
+            "/api/v1/auth/revoke-all",
+            json={"user_id": 999},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 200
+
+
+# ==============================================================================
+# Change-Password — Error Branches
+# ==============================================================================
+
+
+class TestChangePasswordErrors:
+    """Cover error-handling branches in change-password."""
+
+    @pytest.mark.asyncio
+    async def test_change_password_auth_non_200(
+        self,
+        client: AsyncClient,
+        access_token_for_employee: tuple,
+    ) -> None:
+        """Non-200 from authenticate endpoint returns 401."""
+        from app.api import routes as routes_mod
+
+        token, _, _ = access_token_for_employee
+
+        mock_resp = MagicMock(spec=httpx.Response)
+        mock_resp.status_code = 500
+        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client.post.return_value = mock_resp
+
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            response = await client.post(
+                "/api/v1/auth/change-password",
+                headers={"Authorization": f"Bearer {token}"},
+                json={
+                    "current_password": "password123",
+                    "new_password": "newpassword456",
+                },
+            )
+            assert response.status_code == 401
+        finally:
+            routes_mod._http_client = original
+
+    @pytest.mark.asyncio
+    async def test_change_password_update_non_200(
+        self,
+        client: AsyncClient,
+        access_token_for_employee: tuple,
+    ) -> None:
+        """Non-200 from password update endpoint propagates that status."""
+        from app.api import routes as routes_mod
+
+        token, _, _ = access_token_for_employee
+
+        auth_resp = MagicMock(spec=httpx.Response)
+        auth_resp.status_code = 200
+        auth_resp.json.return_value = {"authenticated": True, "user_id": 2}
+
+        update_resp = MagicMock(spec=httpx.Response)
+        update_resp.status_code = 400
+        update_resp.json.return_value = {"detail": "Password too weak"}
+
+        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client.post.return_value = auth_resp
+        mock_client.put.return_value = update_resp
+
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            response = await client.post(
+                "/api/v1/auth/change-password",
+                headers={"Authorization": f"Bearer {token}"},
+                json={
+                    "current_password": "password123",
+                    "new_password": "newpassword456",
+                },
+            )
+            assert response.status_code == 400
+            assert "Password too weak" in response.json()["detail"]
+        finally:
+            routes_mod._http_client = original
+
+    @pytest.mark.asyncio
+    async def test_change_password_update_service_down(
+        self,
+        client: AsyncClient,
+        access_token_for_employee: tuple,
+    ) -> None:
+        """Password update fails with 503 when user service is unreachable."""
+        from app.api import routes as routes_mod
+
+        token, _, _ = access_token_for_employee
+
+        auth_resp = MagicMock(spec=httpx.Response)
+        auth_resp.status_code = 200
+        auth_resp.json.return_value = {"authenticated": True, "user_id": 2}
+
+        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client.post.return_value = auth_resp
+        mock_client.put.side_effect = httpx.ConnectError("Connection refused")
+
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            response = await client.post(
+                "/api/v1/auth/change-password",
+                headers={"Authorization": f"Bearer {token}"},
+                json={
+                    "current_password": "password123",
+                    "new_password": "newpassword456",
+                },
+            )
+            assert response.status_code == 503
+        finally:
+            routes_mod._http_client = original
+
+    @pytest.mark.asyncio
+    async def test_change_password_update_500_uses_fallback_detail(
+        self,
+        client: AsyncClient,
+        access_token_for_employee: tuple,
+    ) -> None:
+        """Server error (>=500) from update endpoint uses fallback detail."""
+        from app.api import routes as routes_mod
+
+        token, _, _ = access_token_for_employee
+
+        auth_resp = MagicMock(spec=httpx.Response)
+        auth_resp.status_code = 200
+        auth_resp.json.return_value = {"authenticated": True, "user_id": 2}
+
+        update_resp = MagicMock(spec=httpx.Response)
+        update_resp.status_code = 500
+
+        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client.post.return_value = auth_resp
+        mock_client.put.return_value = update_resp
+
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            response = await client.post(
+                "/api/v1/auth/change-password",
+                headers={"Authorization": f"Bearer {token}"},
+                json={
+                    "current_password": "password123",
+                    "new_password": "newpassword456",
+                },
+            )
+            assert response.status_code == 500
+            assert "Failed to update password" in response.json()["detail"]
+        finally:
+            routes_mod._http_client = original
+
+
+# ==============================================================================
+# Reset-Password — Error Branches
+# ==============================================================================
+
+
+class TestResetPasswordErrors:
+    """Cover additional error-handling branches in reset-password."""
+
+    @pytest.mark.asyncio
+    async def test_reset_password_user_service_non_200_non_404(
+        self,
+        client: AsyncClient,
+        access_token_for_owner: tuple,
+    ) -> None:
+        """Non-200/non-404 from user-fetch returns 503."""
+        from app.api import routes as routes_mod
+
+        token, _, _ = access_token_for_owner
+
+        mock_resp = MagicMock(spec=httpx.Response)
+        mock_resp.status_code = 500
+        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client.get.return_value = mock_resp
+
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            response = await client.post(
+                "/api/v1/auth/reset-password",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"user_id": 5, "new_password": "newpassword456"},
+            )
+            assert response.status_code == 503
+        finally:
+            routes_mod._http_client = original
+
+    @pytest.mark.asyncio
+    async def test_reset_password_user_service_unreachable(
+        self,
+        client: AsyncClient,
+        access_token_for_owner: tuple,
+    ) -> None:
+        """Network error during user-fetch returns 503."""
+        from app.api import routes as routes_mod
+
+        token, _, _ = access_token_for_owner
+
+        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client.get.side_effect = httpx.ConnectError("Connection refused")
+
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            response = await client.post(
+                "/api/v1/auth/reset-password",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"user_id": 5, "new_password": "newpassword456"},
+            )
+            assert response.status_code == 503
+        finally:
+            routes_mod._http_client = original
+
+    @pytest.mark.asyncio
+    async def test_reset_password_update_non_200(
+        self,
+        client: AsyncClient,
+        access_token_for_owner: tuple,
+    ) -> None:
+        """Non-200 from password update propagates status."""
+        from app.api import routes as routes_mod
+
+        token, _, _ = access_token_for_owner
+
+        user_resp = MagicMock(spec=httpx.Response)
+        user_resp.status_code = 200
+        user_resp.json.return_value = {"id": 2, "owner_id": 1, "email": "e@d.com"}
+
+        update_resp = MagicMock(spec=httpx.Response)
+        update_resp.status_code = 400
+        update_resp.json.return_value = {"detail": "Password too weak"}
+
+        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client.get.return_value = user_resp
+        mock_client.put.return_value = update_resp
+
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            response = await client.post(
+                "/api/v1/auth/reset-password",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"user_id": 2, "new_password": "newpassword456"},
+            )
+            assert response.status_code == 400
+        finally:
+            routes_mod._http_client = original
+
+    @pytest.mark.asyncio
+    async def test_reset_password_update_service_down(
+        self,
+        client: AsyncClient,
+        access_token_for_owner: tuple,
+    ) -> None:
+        """Password update network error returns 503."""
+        from app.api import routes as routes_mod
+
+        token, _, _ = access_token_for_owner
+
+        user_resp = MagicMock(spec=httpx.Response)
+        user_resp.status_code = 200
+        user_resp.json.return_value = {"id": 2, "owner_id": 1, "email": "e@d.com"}
+
+        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client.get.return_value = user_resp
+        mock_client.put.side_effect = httpx.ConnectError("Connection refused")
+
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            response = await client.post(
+                "/api/v1/auth/reset-password",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"user_id": 2, "new_password": "newpassword456"},
+            )
+            assert response.status_code == 503
+        finally:
+            routes_mod._http_client = original
+
+    @pytest.mark.asyncio
+    async def test_reset_password_update_500_uses_fallback_detail(
+        self,
+        client: AsyncClient,
+        access_token_for_owner: tuple,
+    ) -> None:
+        """Server error (>=500) from update endpoint uses fallback detail."""
+        from app.api import routes as routes_mod
+
+        token, _, _ = access_token_for_owner
+
+        user_resp = MagicMock(spec=httpx.Response)
+        user_resp.status_code = 200
+        user_resp.json.return_value = {"id": 2, "owner_id": 1, "email": "e@d.com"}
+
+        update_resp = MagicMock(spec=httpx.Response)
+        update_resp.status_code = 500
+
+        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client.get.return_value = user_resp
+        mock_client.put.return_value = update_resp
+
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            response = await client.post(
+                "/api/v1/auth/reset-password",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"user_id": 2, "new_password": "newpassword456"},
+            )
+            assert response.status_code == 500
+            assert "Failed to reset password" in response.json()["detail"]
+        finally:
+            routes_mod._http_client = original
+
+
+# ==============================================================================
+# Impersonate — Additional Error Branches
+# ==============================================================================
+
+
+class TestImpersonateServiceErrors:
+    """Cover additional error branches in the impersonate endpoint."""
+
+    @pytest.mark.asyncio
+    async def test_impersonate_non_superadmin_blocked(
+        self,
+        client: AsyncClient,
+        access_token_for_owner: tuple,
+    ) -> None:
+        """Non-superadmin user is forbidden from impersonating."""
+        token, _, _ = access_token_for_owner
+        response = await client.post(
+            "/api/v1/auth/impersonate",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"target_user_id": 2, "reason": "testing"},
+        )
+        assert response.status_code == 403
+        assert "Only superadmins" in response.json()["detail"]
+
+    @pytest.mark.asyncio
+    async def test_impersonate_superadmin_target_blocked(
+        self,
+        client: AsyncClient,
+        access_token_for_superadmin: tuple,
+    ) -> None:
+        """Impersonating another superadmin is forbidden."""
+        from app.api import routes as routes_mod
+
+        token, _, _ = access_token_for_superadmin
+
+        mock_resp = MagicMock(spec=httpx.Response)
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {
+            "id": 888,
+            "email": "other-sa@system.local",
+            "role": "superadmin",
+            "owner_id": None,
+        }
+        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client.get.return_value = mock_resp
+
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            response = await client.post(
+                "/api/v1/auth/impersonate",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"target_user_id": 888, "reason": "testing"},
+            )
+            assert response.status_code == 403
+            assert "Cannot impersonate another superadmin" in response.json()["detail"]
+        finally:
+            routes_mod._http_client = original
+
+    @pytest.mark.asyncio
+    async def test_impersonate_user_service_non_200_non_404(
+        self,
+        client: AsyncClient,
+        access_token_for_superadmin: tuple,
+    ) -> None:
+        """Non-200/non-404 from user service returns 503."""
+        from app.api import routes as routes_mod
+
+        token, _, _ = access_token_for_superadmin
+
+        mock_resp = MagicMock(spec=httpx.Response)
+        mock_resp.status_code = 500
+        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client.get.return_value = mock_resp
+
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            response = await client.post(
+                "/api/v1/auth/impersonate",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"target_user_id": 5, "reason": "testing"},
+            )
+            assert response.status_code == 503
+            assert "unexpected status" in response.json()["detail"].lower()
+        finally:
+            routes_mod._http_client = original
+
+    @pytest.mark.asyncio
+    async def test_impersonate_success_returns_shadow_token(
+        self,
+        client: AsyncClient,
+        access_token_for_superadmin: tuple,
+    ) -> None:
+        """Successful impersonation returns a shadow token with impersonator_id."""
+        from app.api import routes as routes_mod
+
+        token, _, _ = access_token_for_superadmin
+
+        mock_resp = MagicMock(spec=httpx.Response)
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {
+            "id": 5,
+            "email": "target@demo.com",
+            "role": "employee",
+            "owner_id": 1,
+            "company_id": 1,
+            "organization_id": 1,
+        }
+        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client.get.return_value = mock_resp
+
+        original = routes_mod._http_client
+        routes_mod._http_client = mock_client
+        try:
+            response = await client.post(
+                "/api/v1/auth/impersonate",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"target_user_id": 5, "reason": "support ticket #42"},
+            )
+            assert response.status_code == 200
+            data = response.json()
+            assert "access_token" in data
+            assert data["impersonating"] == 5
+            assert data["impersonator_id"] == 999
+
+            # Decode shadow token to check impersonator_id claim
+            payload = decode_access_token(data["access_token"])
+            assert payload is not None
+            assert payload.impersonator_id == 999
+            assert int(payload.sub) == 5
+        finally:
+            routes_mod._http_client = original
+
+
+# ==============================================================================
+# Redis Blacklist — Fast-Path Tests
+# ==============================================================================
+
+
+class TestRedisBlacklistPaths:
+    """Test Redis fast-path for blacklisting (FakeRedis is active by default)."""
+
+    @pytest.mark.asyncio
+    async def test_blacklist_writes_to_redis_and_db(
+        self,
+        db_session: AsyncSession,
+        _mock_redis,
+    ) -> None:
+        """blacklist_access_token writes to both Redis and Postgres."""
+        jti = "redis-test-jti"
+        await blacklist_access_token(
+            db=db_session,
+            jti=jti,
+            user_id=1,
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+        # Redis fast-path should find it
+        assert await _mock_redis.exists(f"bl:{jti}") is True
+        # DB should also have it
+        assert await is_token_blacklisted(jti, db_session) is True
+
+    @pytest.mark.asyncio
+    async def test_is_blacklisted_redis_fast_path(
+        self,
+        db_session: AsyncSession,
+        _mock_redis,
+    ) -> None:
+        """is_token_blacklisted returns True from Redis without DB query."""
+        _mock_redis.store["bl:fast-jti"] = "1"
+        assert await is_token_blacklisted("fast-jti", db_session) is True
+
+    @pytest.mark.asyncio
+    async def test_is_blacklisted_falls_back_to_db_when_redis_down(
+        self,
+        db_session: AsyncSession,
+        redis_unavailable,
+    ) -> None:
+        """When Redis is down, falls back to Postgres."""
+        # Insert directly into DB
+        from app.models.auth import TokenBlacklist
+
+        entry = TokenBlacklist(
+            jti="db-only-jti",
+            user_id=1,
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+        db_session.add(entry)
+        await db_session.commit()
+
+        assert await is_token_blacklisted("db-only-jti", db_session) is True
+
+    @pytest.mark.asyncio
+    async def test_is_blacklisted_no_db_returns_false(self) -> None:
+        """is_token_blacklisted with db=None and nothing in Redis returns False."""
+        assert await is_token_blacklisted("nonexistent-jti", db=None) is False
+
+    @pytest.mark.asyncio
+    async def test_blacklist_expired_token_skips_redis(
+        self,
+        db_session: AsyncSession,
+        _mock_redis,
+    ) -> None:
+        """Blacklisting an already-expired token skips Redis (ttl <= 0)."""
+        jti = "expired-jti"
+        await blacklist_access_token(
+            db=db_session,
+            jti=jti,
+            user_id=1,
+            expires_at=datetime.now(UTC) - timedelta(hours=1),
+        )
+        # Redis should NOT have it (TTL was negative)
+        assert await _mock_redis.exists(f"bl:{jti}") is False
+        # DB should still have it
+        assert await is_token_blacklisted(jti, db_session) is True
+
+
+# ==============================================================================
+# Client IP Extraction
+# ==============================================================================
+
+
+class TestClientIPExtraction:
+    """Cover get_client_ip branches."""
+
+    def test_x_forwarded_for_header(self) -> None:
+        """X-Forwarded-For header is preferred over client.host."""
+        from app.api.dependencies import get_client_ip
+
+        request = MagicMock()
+        request.headers = {"x-forwarded-for": "1.2.3.4, 5.6.7.8"}
+        request.client = MagicMock(host="127.0.0.1")
+        assert get_client_ip(request) == "1.2.3.4"
+
+    def test_fallback_to_client_host(self) -> None:
+        """Without X-Forwarded-For, falls back to request.client.host."""
+        from app.api.dependencies import get_client_ip
+
+        request = MagicMock()
+        request.headers = {}
+        request.client = MagicMock(host="10.0.0.1")
+        assert get_client_ip(request) == "10.0.0.1"
+
+    def test_no_client_returns_none(self) -> None:
+        """When request.client is None, returns None."""
+        from app.api.dependencies import get_client_ip
+
+        request = MagicMock()
+        request.headers = {}
+        request.client = None
+        assert get_client_ip(request) is None
+
+
+# ==============================================================================
+# Impersonation Token Creation (sync)
+# ==============================================================================
+
+
+class TestImpersonationToken:
+    """Verify impersonation token creation."""
+
+    def test_impersonation_token_has_acting_as_claim(self) -> None:
+        """Shadow token carries acting_as and impersonator_id claims."""
+        from app.crud.auth import create_impersonation_token
+
+        token, jti, expires = create_impersonation_token(
+            target_user_id=5,
+            target_email="emp@demo.com",
+            target_role="employee",
+            target_owner_id=1,
+            target_company_id=1,
+            target_organization_id=1,
+            impersonator_id=999,
+        )
+        payload = decode_access_token(token)
+        assert payload is not None
+        assert int(payload.sub) == 5
+        assert payload.acting_as == 1
+        assert payload.impersonator_id == 999
+
+    def test_impersonation_token_short_lifetime(self) -> None:
+        """Shadow tokens have ~15 min lifetime."""
+        from app.crud.auth import create_impersonation_token
+
+        _, _, expires = create_impersonation_token(
+            target_user_id=5,
+            target_email="emp@demo.com",
+            target_role="employee",
+            target_owner_id=1,
+            target_company_id=None,
+            target_organization_id=None,
+            impersonator_id=999,
+        )
+        expected = datetime.now(UTC) + timedelta(minutes=15)
+        if expires.tzinfo is None:
+            expected = expected.replace(tzinfo=None)
+        assert abs((expires - expected).total_seconds()) < 5
+
+
+# ==============================================================================
+# Verify Endpoint — Additional Branches
+# ==============================================================================
+
+
+class TestVerifyEndpointEdgeCases:
+    """Cover additional branches in the verify endpoint."""
+
+    @pytest.mark.asyncio
+    async def test_verify_returns_impersonation_claims(
+        self,
+        client: AsyncClient,
+    ) -> None:
+        """Verify endpoint includes acting_as and impersonator_id in response."""
+        from app.crud.auth import create_impersonation_token
+
+        token, _, _ = create_impersonation_token(
+            target_user_id=5,
+            target_email="emp@demo.com",
+            target_role="employee",
+            target_owner_id=1,
+            target_company_id=1,
+            target_organization_id=1,
+            impersonator_id=999,
+        )
+        response = await client.post(
+            "/api/v1/auth/verify",
+            json={"access_token": token},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["valid"] is True
+        assert data["acting_as"] == 1
+        assert data["impersonator_id"] == 999
+
+
+# ==============================================================================
+# Dependencies — Role Hierarchy
+# ==============================================================================
+
+
+class TestRoleHierarchy:
+    """Test the require_role dependency with various role levels."""
+
+    @pytest.mark.asyncio
+    async def test_manager_can_access_employee_level(
+        self,
+        client: AsyncClient,
+    ) -> None:
+        """Manager (level 40) passes require_role('employee') check."""
+        token, _, _ = create_access_token(
+            user_id=50,
+            email="mgr@demo.com",
+            role="manager",
+            owner_id=1,
+        )
+        # /auth/me only requires get_current_user (any role)
+        response = await client.get(
+            "/api/v1/auth/me",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 200
+        assert response.json()["role"] == "manager"
+
+    @pytest.mark.asyncio
+    async def test_missing_bearer_token_returns_401(
+        self,
+        client: AsyncClient,
+    ) -> None:
+        """Request without Authorization header returns 401."""
+        response = await client.get("/api/v1/auth/me")
+        assert response.status_code == 401
+
+    @pytest.mark.asyncio
+    async def test_blacklisted_token_returns_401_on_protected_endpoint(
+        self,
+        client: AsyncClient,
+        db_session: AsyncSession,
+        access_token_for_owner: tuple,
+    ) -> None:
+        """A blacklisted token should be rejected by get_current_user."""
+        token, jti, expires = access_token_for_owner
+        await blacklist_access_token(
+            db=db_session, jti=jti, user_id=1, expires_at=expires
+        )
+        response = await client.get(
+            "/api/v1/auth/me",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 401
+        assert "revoked" in response.json()["detail"].lower()

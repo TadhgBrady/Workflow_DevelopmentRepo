@@ -1,7 +1,7 @@
 -- ============================================
 -- CRM Calendar — Demo Seed Data (Local Development)
 -- ============================================
--- This file is loaded AFTER init-db.sql (schema + superadmin).
+-- This file is loaded AFTER Alembic migrations (schema + superadmin).
 -- It provides sample organizations, companies, and users for
 -- local development and manual testing.
 --

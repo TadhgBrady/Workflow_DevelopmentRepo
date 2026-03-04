@@ -49,17 +49,62 @@ TestingAsyncSession = async_sessionmaker(
 
 
 # ---------------------------------------------------------------------------
-# Auto-patch Redis for ALL tests (no real Redis needed)
+# FakeRedis — in-memory dict-backed async Redis substitute
 # ---------------------------------------------------------------------------
+
+
+class FakeRedis:
+    """Minimal async Redis substitute backed by a plain ``dict``.
+
+    Supports the subset of commands used by the auth CRUD layer:
+    ``setex``, ``exists``, and ``get``.  TTL is ignored (tests are
+    short-lived so expiry is irrelevant).
+    """
+
+    def __init__(self) -> None:
+        self.store: dict[str, str] = {}
+
+    async def setex(self, key: str, ttl: int, value: str) -> None:  # noqa: ARG002
+        self.store[key] = value
+
+    async def exists(self, key: str) -> bool:
+        return key in self.store
+
+    async def get(self, key: str) -> str | None:
+        return self.store.get(key)
+
+
+_fake_redis_instance = FakeRedis()
 
 
 @pytest.fixture(autouse=True)
 def _mock_redis():
-    """Patch ``get_redis`` so every Redis call raises immediately.
+    """Patch ``get_redis`` with a FakeRedis instance.
 
-    The auth CRUD code catches Redis exceptions and falls back to
-    the Postgres (SQLite in tests) blacklist table, so this is safe.
+    This allows tests to exercise the Redis fast-path in
+    ``is_token_blacklisted`` and ``blacklist_access_token`` without
+    a real Redis server.  The store is cleared between tests.
     """
+    _fake_redis_instance.store.clear()
+
+    async def _get_fake_redis():
+        return _fake_redis_instance
+
+    with patch("app.crud.auth.get_redis", new=_get_fake_redis):
+        yield _fake_redis_instance
+
+
+@pytest.fixture()
+def redis_unavailable():
+    """Override ``_mock_redis`` to simulate Redis being down.
+
+    Use this fixture in tests that must verify the Postgres fallback
+    path.  Import it explicitly in the test parameter list.
+    """
+
+    async def _fail():
+        raise Exception("Redis unavailable in tests")
+
     with patch(
         "app.crud.auth.get_redis",
         new_callable=AsyncMock,

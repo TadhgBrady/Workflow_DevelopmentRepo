@@ -49,8 +49,6 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-crm_calendar}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/01-init-db.sql:ro
-      - ./scripts/seed-demo-data.sql:/docker-entrypoint-initdb.d/02-seed-demo-data.sql:ro
     ports:
       - "5432:5432"
     healthcheck:
@@ -84,6 +82,25 @@ services:
       - crm_network
 
   # ===========================================================================
+  # Alembic Migration Runner — runs before any app service starts
+  # ===========================================================================
+  migration-runner:
+    build:
+      context: ./services
+      dockerfile: migration-runner/Dockerfile
+    container_name: crm_migration_runner
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-crm_user}:${POSTGRES_PASSWORD:-crm_password}@db:5432/${POSTGRES_DB:-crm_calendar}
+    volumes:
+      - ./scripts/seed-demo-data.sql:/app/seed-demo-data.sql:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - crm_network
+
+  # ===========================================================================
   # DB Access Layer (internal only — no external ports)
   # ===========================================================================
 
@@ -102,6 +119,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migration-runner:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
       interval: 5s
@@ -126,6 +145,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migration-runner:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')"]
       interval: 5s
@@ -150,6 +171,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migration-runner:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8003/health')"]
       interval: 5s
@@ -180,6 +203,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migration-runner:
+        condition: service_completed_successfully
       user-db-access-service:
         condition: service_started
       redis:

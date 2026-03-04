@@ -11,7 +11,6 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from common.database import async_init_db
 from common.exceptions import BaseServiceException
 
 from .api.routes import router
@@ -46,8 +45,7 @@ async def service_exception_handler(
 
 @app.on_event("startup")
 async def startup_event() -> None:
-    """Application startup handler."""
-    await async_init_db()
+    """Application startup handler. Schema managed by Alembic."""
     print("Job Service started successfully")
 
 

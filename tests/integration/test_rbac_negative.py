@@ -5,7 +5,7 @@ Role-Based Access Control (RBAC) Negative Integration Tests
 Systematically tests that lower-privilege roles are denied access to
 operations reserved for higher-privilege roles.
 
-Role hierarchy (from init-db.sql)::
+Role hierarchy (from ``common/auth.py``)::
 
     superadmin = 100
     owner      = 80

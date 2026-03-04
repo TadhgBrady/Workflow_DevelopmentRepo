@@ -14,7 +14,6 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from common.database import async_init_db
 from common.exceptions import BaseServiceException
 
 from .api.routes import router
@@ -68,11 +67,8 @@ async def startup_event() -> None:
     """
     Application startup handler.
 
-    Initializes database tables and any other required resources.
+    Schema is managed by Alembic via the migration-runner container.
     """
-    # Initialize database tables
-    # Note: In production, use Alembic migrations instead
-    await async_init_db()
     print("User Service started successfully")
 
 

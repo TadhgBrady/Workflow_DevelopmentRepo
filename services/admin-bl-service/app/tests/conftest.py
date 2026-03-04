@@ -13,9 +13,7 @@ Provides:
 All fixtures are function-scoped so tests stay isolated.
 """
 
-import sys
 from collections.abc import AsyncGenerator
-from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -23,7 +21,6 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
 from app.dependencies import get_current_user
 from app.main import app
 from common.auth import CurrentUser

@@ -51,6 +51,14 @@ services:
       start_period: 3s
 
   # ---------------------------------------------------------------------------
+  # Override: Migration runner — fail fast, deterministic env
+  # ---------------------------------------------------------------------------
+  migration-runner:
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://crm_user:crm_password@db:5432/crm_calendar
+
+  # ---------------------------------------------------------------------------
   # Override: All application services — fail fast, deterministic env
   # ---------------------------------------------------------------------------
   user-db-access-service:

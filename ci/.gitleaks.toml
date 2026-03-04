@@ -51,11 +51,9 @@ regexes = [
 paths = [
     # Database seed scripts contain demo account passwords (bcrypt hashes)
     '''scripts/seed-demo-data\.sql''',
-    '''scripts/init-db\.sql''',
 
     # CI configuration files contain test environment variables
     '''ci/docker-compose\.ci\.yml''',
-    '''ci/docker-compose\.ci-prebuilt\.yml''',
 
     # Documentation may reference example tokens
     '''docs/.*\.md''',

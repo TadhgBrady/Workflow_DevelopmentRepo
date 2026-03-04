@@ -492,7 +492,7 @@ trivy fs --severity HIGH,CRITICAL --format json --output report.json ./services/
 | Symptom | Fix |
 |---------|-----|
 | "Cannot connect to http://nginx-gateway" | Services aren't healthy yet. Increase the wait timeout in the CI job (currently 120s). |
-| Login fails (401/500) | The database might not have seed data. Check that `scripts/init-db.sql` runs during `docker compose up`. |
+| Login fails (401/500) | The database might not have seed data. Check that the `migration-runner` service ran successfully during `docker compose up`. |
 | Tests pass locally but fail in CI | CI uses `ci/docker-compose.ci.yml` overrides. Check the environment variables there match what the app expects. |
 
 ### Deploy stage
@@ -531,7 +531,6 @@ Complete list of all variables used by the pipeline:
 | `.gitlab-ci.yml` | The pipeline definition — 6 stages, all job configurations, rules |
 | `docker-compose.yml` | Main application stack (11 services + Postgres + Redis) |
 | `ci/docker-compose.ci.yml` | CI overrides — removes ports, pins env vars, adds integration-runner |
-| `ci/docker-compose.ci-prebuilt.yml` | Pre-built image overrides (kept for reference, not used in pipeline) |
 | `ci/sonar-project.properties` | SonarCloud scanner config — project key, organization, sources, exclusions, coverage paths |
 | `ci/.trivy.yaml` | Trivy scanner config — severity policy, skip-dirs, timeout |
 | `.gitignore` | Keeps build artifacts, caches, and secrets out of Git |
