@@ -1431,13 +1431,13 @@ update-manifests:
         # Commit with descriptive message including commit info
         COMMIT_MSG="chore: update image tags to $IMAGE_VERSION
 
-Triggered by build-scan-push job (commit: ${CI_COMMIT_SHA:0:8})
-Source branch: $CI_COMMIT_BRANCH
-Updated environments:
-  - kubernetes/overlays/dev/kustomization.yaml
-  - kubernetes/overlays/staging/kustomization.yaml
+        Triggered by build-scan-push job (commit: ${CI_COMMIT_SHA:0:8})
+        Source branch: $CI_COMMIT_BRANCH
+        Updated environments:
+          - kubernetes/overlays/dev/kustomization.yaml
+          - kubernetes/overlays/staging/kustomization.yaml
 
-Production remains unchanged and requires manual promotion."
+        Production remains unchanged and requires manual promotion."
 
         git commit -m "$COMMIT_MSG"
 

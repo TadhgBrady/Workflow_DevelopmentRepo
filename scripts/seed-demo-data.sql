@@ -304,6 +304,9 @@ FROM users WHERE email = 'owner@demo.com';
 
 -- Clear existing demo jobs to prevent duplicates on re-seed.
 -- Must delete child records first (FK constraints).
+DELETE FROM job_employees WHERE job_id IN (
+    SELECT id FROM jobs WHERE owner_id = (SELECT id FROM users WHERE email = 'owner@demo.com')
+);
 DELETE FROM job_history WHERE job_id IN (
     SELECT id FROM jobs WHERE owner_id = (SELECT id FROM users WHERE email = 'owner@demo.com')
 );
@@ -315,56 +318,50 @@ DELETE FROM jobs WHERE owner_id = (SELECT id FROM users WHERE email = 'owner@dem
 -- ──────────────────────────────────────────
 
 -- Job 1: Mon 12 Jan - morning (assigned to employee@demo.com)
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Kitchen Renovation Consultation',
     'Initial site visit and measurements for kitchen renovation project. Discuss layout options and budget.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'high',
     '2026-01-12 09:00:00+00'::timestamptz,
     '2026-01-12 11:00:00+00'::timestamptz,
     '123 Main Street, Dublin 2', 'D02 XY45', 120, '#3B82F6'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'john.smith@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Job 2: Mon 12 Jan - midday (assigned to manager@demo.com)
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Bathroom Plumbing Repair',
     'Fix leaking shower valve and replace corroded pipes under bathroom sink.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'urgent',
     '2026-01-12 12:00:00+00'::timestamptz,
     '2026-01-12 14:30:00+00'::timestamptz,
     '45 Grafton Street, Dublin 2', 'D02 VF25', 150, '#EF4444'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'sarah.obrien@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'manager@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Job 3: Mon 12 Jan - afternoon (assigned to admin@demo.com)
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Office Wiring Inspection',
     'Annual safety inspection of office electrical wiring and fuse board.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-01-12 15:00:00+00'::timestamptz,
     '2026-01-12 17:00:00+00'::timestamptz,
     '8 Patrick Street, Cork', 'T12 W8KP', 120, '#F59E0B'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'michael.byrne@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'admin@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
@@ -372,20 +369,18 @@ ON CONFLICT DO NOTHING;
 -- Multi-day job: Wed 14 – Fri 16 Jan 2026
 -- ──────────────────────────────────────────
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Full House Rewiring - Phase 1',
     'Complete rewiring of a 4-bed detached house. Phase 1 covers ground floor and kitchen circuits.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'high',
     '2026-01-14 08:00:00+00'::timestamptz,
     '2026-01-16 17:00:00+00'::timestamptz,
     '12 O''Connell Street, Limerick', 'V94 T28R', 1440, '#8B5CF6'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'emma.kelly@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
@@ -393,37 +388,33 @@ ON CONFLICT DO NOTHING;
 -- Week of 19 Jan - completed and in-progress jobs
 -- ──────────────────────────────────────────
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'Boiler Service',
     'Annual boiler service and carbon monoxide check.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'completed', 'normal',
     '2026-01-19 10:00:00+00'::timestamptz,
     '2026-01-19 11:30:00+00'::timestamptz,
     '123 Main Street, Dublin 2', 'D02 XY45', 90
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'john.smith@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, estimated_duration)
 SELECT
     'Garden Lighting Installation',
     'Install 8 low-voltage LED lights along driveway and patio area.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'in_progress', 'normal',
     '2026-01-20 09:00:00+00'::timestamptz,
     '2026-01-20 16:00:00+00'::timestamptz,
     '45 Grafton Street, Dublin 2', 420
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'sarah.obrien@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'manager@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
@@ -446,20 +437,18 @@ JOIN customers c ON c.owner_id = o.id AND c.email = 'michael.byrne@example.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, estimated_duration, color)
 SELECT
     'Underfloor Heating Consultation',
     'On hold - waiting for architect drawings before proceeding.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'on_hold', 'normal',
     '2026-01-26 10:00:00+00'::timestamptz,
     '2026-01-26 12:00:00+00'::timestamptz,
     '12 O''Connell Street, Limerick', 120, '#6B7280'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'emma.kelly@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
@@ -467,55 +456,49 @@ ON CONFLICT DO NOTHING;
 -- February 2026 - spread across the month
 -- ──────────────────────────────────────────
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Emergency Pipe Burst Repair',
     'Emergency callout - frozen pipe burst in utility room. Water damage containment required.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'completed', 'urgent',
     '2026-02-02 07:30:00+00'::timestamptz,
     '2026-02-02 12:00:00+00'::timestamptz,
     '123 Main Street, Dublin 2', 'D02 XY45', 270, '#DC2626'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'john.smith@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Multi-day: Mon 9 – Wed 11 Feb
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Shop Fit-Out - Electrical',
     'Complete electrical fit-out for new retail unit. Lighting, sockets, and alarm system wiring.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'high',
     '2026-02-09 08:00:00+00'::timestamptz,
     '2026-02-11 17:00:00+00'::timestamptz,
     '8 Patrick Street, Cork', 'T12 W8KP', 1500, '#8B5CF6'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'michael.byrne@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, estimated_duration)
 SELECT
     'Smart Home Setup',
     'Install smart thermostat, doorbell camera, and 4 smart light switches.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-02-16 10:00:00+00'::timestamptz,
     '2026-02-16 15:00:00+00'::timestamptz,
     '45 Grafton Street, Dublin 2', 300
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'sarah.obrien@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'manager@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
@@ -539,72 +522,64 @@ ON CONFLICT DO NOTHING;
 -- ──────────────────────────────────────────
 
 -- Triple-booked Wed 4 Mar
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Fire Alarm Certification',
     'Annual fire alarm test and certification for commercial premises.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'high',
     '2026-03-04 08:30:00+00'::timestamptz,
     '2026-03-04 10:30:00+00'::timestamptz,
     '8 Patrick Street, Cork', 'T12 W8KP', 120, '#F59E0B'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'michael.byrne@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'Security Camera Installation',
     'Install 4 outdoor IP cameras and configure NVR system.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-03-04 11:00:00+00'::timestamptz,
     '2026-03-04 15:00:00+00'::timestamptz,
     '123 Main Street, Dublin 2', 'D02 XY45', 240
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'john.smith@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'manager@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, estimated_duration, color)
 SELECT
     'Outdoor Socket Installation',
     'Install 2 weatherproof outdoor sockets in rear garden.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'low',
     '2026-03-04 15:30:00+00'::timestamptz,
     '2026-03-04 17:00:00+00'::timestamptz,
     '45 Grafton Street, Dublin 2', 90, '#10B981'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'sarah.obrien@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'admin@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Multi-day: Mon 16 – Thu 19 Mar
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Full House Rewiring - Phase 2',
     'Phase 2: First floor and attic circuits. Includes new consumer unit and RECI cert.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'high',
     '2026-03-16 08:00:00+00'::timestamptz,
     '2026-03-19 17:00:00+00'::timestamptz,
     '12 O''Connell Street, Limerick', 'V94 T28R', 1920, '#8B5CF6'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'emma.kelly@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
@@ -617,509 +592,451 @@ ON CONFLICT DO NOTHING;
 -- ── Week 1: Mar 1–7 ──
 
 -- Mar 1 (Sun): Weekend emergency callout
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Emergency Boiler Breakdown',
     'Weekend callout - boiler stopped producing hot water. Diagnosed faulty diverter valve.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'completed', 'urgent',
     '2026-03-01 10:00:00+00'::timestamptz,
     '2026-03-01 13:00:00+00'::timestamptz,
     '123 Main Street, Dublin 2', 'D02 XY45', 180, '#DC2626'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'john.smith@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Mar 2 (Mon): Three different employees, three different customers
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Smoke Detector Battery Replacement',
     'Replace batteries and test all smoke detectors across 6-unit apartment building.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'completed', 'low',
     '2026-03-02 09:00:00+00'::timestamptz,
     '2026-03-02 10:30:00+00'::timestamptz,
     '67 Eyre Square, Galway', 'H91 KT23', 90, '#10B981'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'tom.murphy@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee3@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'Dishwasher Electrical Connection',
     'Run dedicated 20A circuit from consumer unit for new integrated dishwasher.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'completed', 'normal',
     '2026-03-02 11:00:00+00'::timestamptz,
     '2026-03-02 13:00:00+00'::timestamptz,
     '45 Grafton Street, Dublin 2', 'D02 VF25', 120
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'sarah.obrien@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee2@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Heat Pump Annual Service',
     'Annual inspection and performance test of air-source heat pump system.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'completed', 'normal',
     '2026-03-02 14:00:00+00'::timestamptz,
     '2026-03-02 16:30:00+00'::timestamptz,
     '33 The Quay, Waterford', 'X91 PK12', 150, '#3B82F6'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'aoife.doyle@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Mar 3 (Tue): Same employee doing two jobs in one day + another employee
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Commercial Kitchen Extractor Wiring',
     'Replace wiring for industrial extractor hood. Isolate, rewire, and test three-phase motor.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'completed', 'high',
     '2026-03-03 08:00:00+00'::timestamptz,
     '2026-03-03 12:00:00+00'::timestamptz,
     '8 Patrick Street, Cork', 'T12 W8KP', 240, '#F59E0B'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'michael.byrne@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Data Cabling - Small Office',
     'Install Cat6a cabling for 12 desk points and 2 server rack connections.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'completed', 'normal',
     '2026-03-03 09:00:00+00'::timestamptz,
     '2026-03-03 13:00:00+00'::timestamptz,
     '33 The Quay, Waterford', 'X91 PK12', 240, '#3B82F6'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'aoife.doyle@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'admin@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'Immersion Heater Replacement',
     'Remove faulty immersion element and thermostat. Fit new 3kW element and test.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'completed', 'normal',
     '2026-03-03 14:00:00+00'::timestamptz,
     '2026-03-03 16:00:00+00'::timestamptz,
     '12 O''Connell Street, Limerick', 'V94 T28R', 120
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'emma.kelly@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee2@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Mar 4 (Wed): Already has 3 jobs - add 2 more (5 total, busiest day)
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Parking Lot Floodlight Repair',
     'Two of eight parking lot floodlights failed. Replace LED drivers and re-aim units.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'low',
     '2026-03-04 11:00:00+00'::timestamptz,
     '2026-03-04 13:30:00+00'::timestamptz,
     '67 Eyre Square, Galway', 'H91 KT23', 150, '#10B981'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'tom.murphy@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee2@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'Apprentice Shadowing - Fire Alarm Cert',
     'Apprentice shadows senior tech during fire alarm certification at commercial premises.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-03-04 08:30:00+00'::timestamptz,
     '2026-03-04 10:30:00+00'::timestamptz,
     '8 Patrick Street, Cork', 'T12 W8KP', 120
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'michael.byrne@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee3@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Mar 5 (Thu): Active day - in_progress + scheduled
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Thermostat Wiring Fault Diagnosis',
     'Central heating thermostat not communicating with boiler. Trace wiring fault and repair.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'in_progress', 'high',
     '2026-03-05 08:00:00+00'::timestamptz,
     '2026-03-05 10:30:00+00'::timestamptz,
     '123 Main Street, Dublin 2', 'D02 XY45', 150, '#EF4444'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'john.smith@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'Commercial CCTV Maintenance',
     'Quarterly maintenance of 8-camera CCTV system. Clean lenses, check recording, update firmware.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'in_progress', 'normal',
     '2026-03-05 09:30:00+00'::timestamptz,
     '2026-03-05 12:30:00+00'::timestamptz,
     '8 Patrick Street, Cork', 'T12 W8KP', 180
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'michael.byrne@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'manager@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'Domestic Rewire Quotation',
     'Survey 3-bed semi-detached for full rewire. Measure, photograph, and prepare quotation.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-03-05 14:00:00+00'::timestamptz,
     '2026-03-05 15:30:00+00'::timestamptz,
     '12 O''Connell Street, Limerick', 'V94 T28R', 90
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'emma.kelly@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'admin@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Intercom System Upgrade',
     'Replace old wired intercom with video intercom system. Run new cabling and configure app.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'high',
     '2026-03-05 13:00:00+00'::timestamptz,
     '2026-03-05 16:00:00+00'::timestamptz,
     '45 Grafton Street, Dublin 2', 'D02 VF25', 180, '#F59E0B'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'sarah.obrien@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee2@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Mar 6 (Fri): Three jobs, different employees
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'Air Conditioning Unit Service',
     'Annual service of split-unit AC system. Clean filters, check refrigerant, test operation.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-03-06 09:00:00+00'::timestamptz,
     '2026-03-06 11:30:00+00'::timestamptz,
     '33 The Quay, Waterford', 'X91 PK12', 150
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'aoife.doyle@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Server Room UPS Installation',
     'Install 3kVA UPS for server rack. Wire dedicated circuit and configure auto-shutdown.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'high',
     '2026-03-06 08:00:00+00'::timestamptz,
     '2026-03-06 13:00:00+00'::timestamptz,
     '67 Eyre Square, Galway', 'H91 KT23', 300, '#8B5CF6'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'tom.murphy@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'manager@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'Cooker Circuit Installation',
     'Run new 32A cooker circuit from consumer unit. Install cooker switch and connection unit.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-03-06 10:00:00+00'::timestamptz,
     '2026-03-06 12:30:00+00'::timestamptz,
     '123 Main Street, Dublin 2', 'D02 XY45', 150
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'john.smith@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee2@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Mar 7 (Sat): Weekend urgent job
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Emergency Power Outage Investigation',
     'Customer reports complete power loss to property. Investigate mains supply and consumer unit.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'urgent',
     '2026-03-07 08:00:00+00'::timestamptz,
     '2026-03-07 12:00:00+00'::timestamptz,
     '12 O''Connell Street, Limerick', 'V94 T28R', 240, '#DC2626'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'emma.kelly@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- ── Week 2: Mar 9–14 ──
 
 -- Mar 9 (Mon): Three jobs across different employees and customers
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Electric Gate Motor Repair',
     'Sliding gate motor jammed. Strip motor, replace worn gear, re-align track, and test limits.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'high',
     '2026-03-09 09:00:00+00'::timestamptz,
     '2026-03-09 12:00:00+00'::timestamptz,
     '8 Patrick Street, Cork', 'T12 W8KP', 180, '#F59E0B'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'michael.byrne@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Office LED Lighting Retrofit',
     'Replace 24 fluorescent fittings with LED panels. Rewire and dispose of old ballasts.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'low',
     '2026-03-09 10:00:00+00'::timestamptz,
     '2026-03-09 13:00:00+00'::timestamptz,
     '67 Eyre Square, Galway', 'H91 KT23', 180, '#10B981'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'tom.murphy@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'admin@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'Earthing System Test',
     'Earth resistance testing using fall-of-potential method. Issue test report.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-03-09 09:00:00+00'::timestamptz,
     '2026-03-09 11:00:00+00'::timestamptz,
     '12 O''Connell Street, Limerick', 'V94 T28R', 120
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'emma.kelly@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee2@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Mar 10–12 (Tue–Thu): Multi-day apartment rewire + daily jobs
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Apartment Block Rewire - Block A',
     'Full rewire of 4 apartments in Block A. Replace all circuits, fit new consumer units and test.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'high',
     '2026-03-10 08:00:00+00'::timestamptz,
     '2026-03-12 17:00:00+00'::timestamptz,
     '67 Eyre Square, Galway', 'H91 KT23', 1500, '#8B5CF6'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'tom.murphy@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'Cable Trunking Installation',
     'Install 30m of PVC trunking along office perimeter for new desktop sockets.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-03-10 09:00:00+00'::timestamptz,
     '2026-03-10 12:00:00+00'::timestamptz,
     '123 Main Street, Dublin 2', 'D02 XY45', 180
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'john.smith@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'admin@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'PAT Testing - Office Equipment',
     'Portable appliance testing for 80 items across two office floors. Label and log results.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'low',
     '2026-03-10 13:00:00+00'::timestamptz,
     '2026-03-10 16:00:00+00'::timestamptz,
     '33 The Quay, Waterford', 'X91 PK12', 180, '#10B981'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'aoife.doyle@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee3@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Mar 11 (Wed)
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Doorbell Camera Installation',
     'Install Ring Video Doorbell Pro. Run low-voltage wiring and configure WiFi app.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'low',
     '2026-03-11 10:00:00+00'::timestamptz,
     '2026-03-11 11:30:00+00'::timestamptz,
     '12 O''Connell Street, Limerick', 'V94 T28R', 90, '#10B981'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'emma.kelly@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'manager@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'Immersion Timer Replacement',
     'Replace mechanical immersion timer with digital 7-day programmer.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-03-11 14:00:00+00'::timestamptz,
     '2026-03-11 15:30:00+00'::timestamptz,
     '45 Grafton Street, Dublin 2', 'D02 VF25', 90
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'sarah.obrien@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee2@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Mar 12 (Thu): Busy day - 3 jobs
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Distribution Board Upgrade',
     'Replace old rewireable fuse board with modern 18-way RCBO consumer unit. RECI cert required.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'urgent',
     '2026-03-12 08:00:00+00'::timestamptz,
     '2026-03-12 12:00:00+00'::timestamptz,
     '8 Patrick Street, Cork', 'T12 W8KP', 240, '#DC2626'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'michael.byrne@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee2@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'Dimmer Switch Installation x6',
     'Replace 6 standard light switches with LED-compatible dimmer switches throughout house.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'low',
     '2026-03-12 09:00:00+00'::timestamptz,
     '2026-03-12 11:00:00+00'::timestamptz,
     '123 Main Street, Dublin 2', 'D02 XY45', 120
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'john.smith@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'manager@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Garden Floodlight Setup',
     'Install 4 adjustable LED floodlights around garden perimeter with dusk-to-dawn sensors.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-03-12 13:00:00+00'::timestamptz,
     '2026-03-12 15:30:00+00'::timestamptz,
     '33 The Quay, Waterford', 'X91 PK12', 150, '#3B82F6'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'aoife.doyle@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee3@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Mar 13 (Fri): Mixed statuses - on_hold + cancelled + scheduled
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Sauna Electrical Hookup',
     'On hold - waiting for building control sign-off before proceeding with sauna power supply.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'on_hold', 'normal',
     '2026-03-13 09:00:00+00'::timestamptz,
     '2026-03-13 12:00:00+00'::timestamptz,
     '45 Grafton Street, Dublin 2', 'D02 VF25', 180, '#6B7280'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'sarah.obrien@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
@@ -1138,245 +1055,219 @@ JOIN customers c ON c.owner_id = o.id AND c.email = 'michael.byrne@example.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'Electric Shower Installation',
     'Install 10.5kW electric shower. Run 10mm² cable from consumer unit and fit MCB.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-03-13 10:00:00+00'::timestamptz,
     '2026-03-13 12:30:00+00'::timestamptz,
     '67 Eyre Square, Galway', 'H91 KT23', 150
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'tom.murphy@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee2@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Mar 14 (Sat): Weekend high-priority job
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Shopping Centre Emergency Lighting Test',
     'Six-monthly emergency lighting test. Activate all 48 units, log results, replace failed bulbs.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'high',
     '2026-03-14 07:00:00+00'::timestamptz,
     '2026-03-14 11:00:00+00'::timestamptz,
     '8 Patrick Street, Cork', 'T12 W8KP', 240, '#F59E0B'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'michael.byrne@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- ── Week 3: Mar 16–21 (Phase 2 rewiring already seeded for employee@demo.com) ──
 
 -- Mar 16 (Mon): Other employees work while Phase 2 runs
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'Underfloor Heating Wiring',
     'Wire UFH manifold and thermostat zones for 4 rooms. Connect to existing boiler controls.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-03-16 09:00:00+00'::timestamptz,
     '2026-03-16 17:00:00+00'::timestamptz,
     '123 Main Street, Dublin 2', 'D02 XY45', 480
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'john.smith@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'manager@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Mar 17 (Tue)
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Retail LED Lighting Upgrade',
     'Replace all display lighting with dimmable LED track lights. 3 zones with separate controls.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'high',
     '2026-03-17 08:00:00+00'::timestamptz,
     '2026-03-17 16:00:00+00'::timestamptz,
     '67 Eyre Square, Galway', 'H91 KT23', 480, '#F59E0B'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'tom.murphy@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee2@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Mar 18 (Wed)
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'EV Charger Installation',
     'Install 7.4kW Type 2 EV charger in driveway. Dedicated circuit from consumer unit, SEAI grant.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-03-18 10:00:00+00'::timestamptz,
     '2026-03-18 15:00:00+00'::timestamptz,
     '45 Grafton Street, Dublin 2', 'D02 VF25', 300, '#3B82F6'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'sarah.obrien@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee2@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Mar 19 (Thu)
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'Temporary Site Power Setup',
     'Install temporary DB and 3 socket outlets for building contractor. 30m armoured cable run.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-03-19 09:00:00+00'::timestamptz,
     '2026-03-19 13:00:00+00'::timestamptz,
     '33 The Quay, Waterford', 'X91 PK12', 240
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'aoife.doyle@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee3@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Mar 20 (Fri): Three jobs
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'BER Energy Assessment',
     'Full Building Energy Rating assessment for sale of property. Inspect insulation, heating, lighting.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'low',
     '2026-03-20 09:00:00+00'::timestamptz,
     '2026-03-20 11:00:00+00'::timestamptz,
     '67 Eyre Square, Galway', 'H91 KT23', 120, '#10B981'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'tom.murphy@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'admin@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Industrial Motor Starter Replacement',
     'Replace burned-out DOL starter on warehouse conveyor motor. Source part, wire in, and test.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'urgent',
     '2026-03-20 08:00:00+00'::timestamptz,
     '2026-03-20 15:00:00+00'::timestamptz,
     '8 Patrick Street, Cork', 'T12 W8KP', 420, '#DC2626'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'michael.byrne@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'Smart Meter Upgrade',
     'Upgrade traditional electricity meter to smart meter. Test communications and verify readings.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-03-20 14:00:00+00'::timestamptz,
     '2026-03-20 16:00:00+00'::timestamptz,
     '123 Main Street, Dublin 2', 'D02 XY45', 120
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'john.smith@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'manager@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Mar 21 (Sat): Weekend job
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Marquee Lighting Setup',
     'Install festoon and uplighting in garden marquee for wedding. Temporary supply from house DB.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'low',
     '2026-03-21 10:00:00+00'::timestamptz,
     '2026-03-21 13:00:00+00'::timestamptz,
     '45 Grafton Street, Dublin 2', 'D02 VF25', 180, '#EC4899'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'sarah.obrien@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee3@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- ── Week 4: Mar 23–28 ──
 
 -- Mar 23 (Mon): 3 regular + 1 all-day event
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Backup Generator Service',
     'Annual service of 20kVA diesel generator. Oil change, filter, battery test, load bank test.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'high',
     '2026-03-23 08:00:00+00'::timestamptz,
     '2026-03-23 12:00:00+00'::timestamptz,
     '8 Patrick Street, Cork', 'T12 W8KP', 240, '#F59E0B'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'michael.byrne@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'Bathroom Heated Towel Rail Wiring',
     'Wire fused spur for new electric heated towel rail in en-suite bathroom.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'low',
     '2026-03-23 09:00:00+00'::timestamptz,
     '2026-03-23 10:30:00+00'::timestamptz,
     '123 Main Street, Dublin 2', 'D02 XY45', 90
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'john.smith@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'manager@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Office Network Patch Panel',
     'Install 24-port patch panel in comms cabinet. Terminate and test all Cat6a connections.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-03-23 10:00:00+00'::timestamptz,
     '2026-03-23 15:00:00+00'::timestamptz,
     '33 The Quay, Waterford', 'X91 PK12', 300, '#3B82F6'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'aoife.doyle@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'admin@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, all_day, location, eircode, estimated_duration, color)
 SELECT
     'Fire Safety Compliance Audit',
     'Full-day audit of fire alarm, emergency lighting, and extinguisher compliance across all units.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'high',
     '2026-03-23 00:00:00+00'::timestamptz,
     '2026-03-23 23:59:59+00'::timestamptz,
@@ -1384,18 +1275,16 @@ SELECT
     '67 Eyre Square, Galway', 'H91 KT23', 480, '#EF4444'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'tom.murphy@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee2@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Mar 24 (Tue): 1 all-day + 2 regular
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, all_day, location, eircode, estimated_duration, color)
 SELECT
     'Warehouse Full Electrical Audit',
     'Comprehensive audit of warehouse electrical systems per ETCI rules. Full report and cert.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'high',
     '2026-03-24 00:00:00+00'::timestamptz,
     '2026-03-24 23:59:59+00'::timestamptz,
@@ -1403,270 +1292,238 @@ SELECT
     '8 Patrick Street, Cork', 'T12 W8KP', 480, '#F59E0B'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'michael.byrne@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'manager@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'Motion Sensor Light Installation',
     'Install PIR motion sensor floodlights at front and rear of property. Wire to existing circuits.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-03-24 13:00:00+00'::timestamptz,
     '2026-03-24 15:00:00+00'::timestamptz,
     '123 Main Street, Dublin 2', 'D02 XY45', 120
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'john.smith@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'Garage Consumer Unit Upgrade',
     'Upgrade single-way fusebox in detached garage to 6-way consumer unit with RCD protection.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-03-24 09:00:00+00'::timestamptz,
     '2026-03-24 12:00:00+00'::timestamptz,
     '33 The Quay, Waterford', 'X91 PK12', 180
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'aoife.doyle@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee3@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Mar 25–27: Multi-day job + regular daily jobs
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'New Build Pre-Wire - Phase 1',
     'First-fix electrical for 3-bed new build. Lay all cables, back boxes, and conduit before plastering.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'high',
     '2026-03-25 08:00:00+00'::timestamptz,
     '2026-03-27 17:00:00+00'::timestamptz,
     '67 Eyre Square, Galway', 'H91 KT23', 1440, '#8B5CF6'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'tom.murphy@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'CCTV Hard Drive Replacement',
     'Replace failed 4TB HDD in NVR. Reconfigure recording schedule and verify all camera feeds.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-03-25 09:00:00+00'::timestamptz,
     '2026-03-25 11:00:00+00'::timestamptz,
     '123 Main Street, Dublin 2', 'D02 XY45', 120
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'john.smith@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'admin@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Mar 26 (Thu)
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'Staircase LED Strip Lighting',
     'Install LED strip lighting under staircase nosings with motion sensor control. 14 treads.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-03-26 10:00:00+00'::timestamptz,
     '2026-03-26 14:00:00+00'::timestamptz,
     '45 Grafton Street, Dublin 2', 'D02 VF25', 240
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'sarah.obrien@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'manager@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Emergency Light Battery Swap',
     'Replace NiCd batteries in 12 emergency light fittings. Test 3-hour duration compliance.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'low',
     '2026-03-26 15:00:00+00'::timestamptz,
     '2026-03-26 16:30:00+00'::timestamptz,
     '12 O''Connell Street, Limerick', 'V94 T28R', 90, '#10B981'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'emma.kelly@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee2@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Mar 27 (Fri)
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Hot Tub Electrical Connection',
     'Install dedicated 32A supply for outdoor hot tub. IP65 isolator, armoured cable, RCD protection.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'high',
     '2026-03-27 13:00:00+00'::timestamptz,
     '2026-03-27 16:00:00+00'::timestamptz,
     '45 Grafton Street, Dublin 2', 'D02 VF25', 180, '#F59E0B'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'sarah.obrien@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee2@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'Kitchen Socket Repositioning',
     'Move 4 double sockets above new worktop height. Chase walls, re-route cables, make good.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-03-27 09:00:00+00'::timestamptz,
     '2026-03-27 12:00:00+00'::timestamptz,
     '33 The Quay, Waterford', 'X91 PK12', 180
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'aoife.doyle@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'manager@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Mar 28 (Sat): Weekend emergency
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Weekend Emergency - Tripped RCD',
     'Customer RCD keeps tripping. Isolate circuits one by one to find fault. Likely outdoor socket.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'urgent',
     '2026-03-28 11:00:00+00'::timestamptz,
     '2026-03-28 12:30:00+00'::timestamptz,
     '12 O''Connell Street, Limerick', 'V94 T28R', 90, '#DC2626'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'emma.kelly@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- ── Week 5: Mar 30–31 ──
 
 -- Mar 30 (Mon): End of month - 3 jobs
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Annual Electrical Safety Cert',
     'Full RECI periodic inspection and testing for commercial premises. Issue Completion Cert.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'high',
     '2026-03-30 08:00:00+00'::timestamptz,
     '2026-03-30 17:00:00+00'::timestamptz,
     '8 Patrick Street, Cork', 'T12 W8KP', 540, '#F59E0B'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'michael.byrne@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Conference Room AV Wiring',
     'Run HDMI, USB-C, and network cables to conference table. Install floor box and wall plates.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-03-30 10:00:00+00'::timestamptz,
     '2026-03-30 14:00:00+00'::timestamptz,
     '33 The Quay, Waterford', 'X91 PK12', 240, '#3B82F6'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'aoife.doyle@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'admin@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'Outdoor Security Lighting',
     'Install 6 PIR security lights around property perimeter. Dusk-to-dawn with override switch.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-03-30 13:00:00+00'::timestamptz,
     '2026-03-30 16:00:00+00'::timestamptz,
     '67 Eyre Square, Galway', 'H91 KT23', 180
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'tom.murphy@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee2@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Mar 31 (Tue): Last day of month - 3 jobs
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'End-of-Quarter Equipment Inspection',
     'Inspect all power tools and test equipment. PAT test, calibrate, log serial numbers.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'high',
     '2026-03-31 09:00:00+00'::timestamptz,
     '2026-03-31 12:00:00+00'::timestamptz,
     '8 Patrick Street, Cork', 'T12 W8KP', 180, '#8B5CF6'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'michael.byrne@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'manager@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration)
 SELECT
     'Electric Fence Controller Repair',
     'Energiser unit not producing output. Test transformer, capacitor, and fence line. Replace unit if needed.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-03-31 13:00:00+00'::timestamptz,
     '2026-03-31 15:00:00+00'::timestamptz,
     '12 O''Connell Street, Limerick', 'V94 T28R', 120
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'emma.kelly@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO jobs (title, description, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, estimated_duration, color)
 SELECT
     'Month-End Timesheet & Invoice Review',
     'Review all March timesheets, prepare invoices for completed jobs, update job costings.',
-    emp.id, o.id, o.id,
+    o.id, o.id,
     'scheduled', 'low',
     '2026-03-31 15:00:00+00'::timestamptz,
     '2026-03-31 17:00:00+00'::timestamptz,
     'Office - 456 Business Park, Dublin', 120, '#6B7280'
 FROM users o
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'admin@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
@@ -1675,66 +1532,60 @@ ON CONFLICT DO NOTHING;
 -- ──────────────────────────────────────────
 
 -- Overlaps with "Full House Rewiring - Phase 2" (Mar 16–19, employee@demo.com)
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Commercial Fit-Out - Electrical Package',
     'Full electrical fit-out for new office suite. Lighting, power, data cabling across 3 floors.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'high',
     '2026-03-16 08:30:00+00'::timestamptz,
     '2026-03-18 17:00:00+00'::timestamptz,
     '22 Grafton Street, Dublin 2', 'D02 VF25', 1440, '#10B981'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'sarah.obrien@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee2@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Also overlaps Mar 16–19 range (employee3 / Liam Murphy)
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'School Summer Works - Rewire Block B',
     'Full rewire of 8 classrooms and corridors in Block B. First-fix before summer end.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'in_progress', 'urgent',
     '2026-03-17 07:30:00+00'::timestamptz,
     '2026-03-20 16:30:00+00'::timestamptz,
     '15 Seatown Road, Dundalk', 'A91 X2T7', 1800, '#EF4444'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'aoife.doyle@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee3@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Overlaps with "New Build Pre-Wire - Phase 1" (Mar 25–27, employee@demo.com)
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, location, eircode, estimated_duration, color)
 SELECT
     'Hotel Ballroom Lighting Refit',
     'Replace chandeliers and install DMX dimming system in main ballroom and foyer.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'high',
     '2026-03-25 09:00:00+00'::timestamptz,
     '2026-03-27 18:00:00+00'::timestamptz,
     '5 Eyre Square, Galway', 'H91 RD45', 1440, '#F59E0B'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'tom.murphy@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee2@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Second all-day event on Mar 23 (overlaps with "Fire Safety Compliance Audit", employee2)
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, all_day, location, eircode, estimated_duration, color)
 SELECT
     'Annual PAT Testing - Full Site',
     'Portable appliance testing for all equipment across warehouse and offices. Full day on-site.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'normal',
     '2026-03-23 00:00:00+00'::timestamptz,
     '2026-03-23 23:59:59+00'::timestamptz,
@@ -1742,18 +1593,16 @@ SELECT
     '8 Patrick Street, Cork', 'T12 W8KP', 480, '#3B82F6'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'michael.byrne@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'employee3@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- Third all-day event on Mar 23 (tests 3-lane stacking in week view)
-INSERT INTO jobs (title, description, customer_id, assigned_employee_id, owner_id, created_by_id,
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
                   status, priority, start_time, end_time, all_day, location, eircode, estimated_duration, color)
 SELECT
     'Emergency Lighting Certification - All Buildings',
     'Annual emergency lighting duration test and certification across all tenant buildings.',
-    c.id, emp.id, o.id, o.id,
+    c.id, o.id, o.id,
     'scheduled', 'high',
     '2026-03-23 00:00:00+00'::timestamptz,
     '2026-03-23 23:59:59+00'::timestamptz,
@@ -1761,8 +1610,6 @@ SELECT
     '33 The Quay, Waterford', 'X91 PK12', 480, '#8B5CF6'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'aoife.doyle@example.com'
-JOIN employees emp ON emp.owner_id = o.id
-JOIN users eu ON eu.id = emp.user_id AND eu.email = 'manager@demo.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
@@ -1818,6 +1665,98 @@ FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'michael.byrne@example.com'
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
+
+
+-- ──────────────────────────────────────────
+-- Assign employees to jobs via junction table
+-- ──────────────────────────────────────────
+INSERT INTO job_employees (job_id, employee_id, owner_id)
+SELECT j.id, emp.id, j.owner_id
+FROM (VALUES
+    ('Kitchen Renovation Consultation', 'employee@demo.com'),
+    ('Bathroom Plumbing Repair', 'manager@demo.com'),
+    ('Office Wiring Inspection', 'admin@demo.com'),
+    ('Full House Rewiring - Phase 1', 'employee@demo.com'),
+    ('Boiler Service', 'employee@demo.com'),
+    ('Garden Lighting Installation', 'manager@demo.com'),
+    ('Underfloor Heating Consultation', 'employee@demo.com'),
+    ('Emergency Pipe Burst Repair', 'employee@demo.com'),
+    ('Shop Fit-Out - Electrical', 'employee@demo.com'),
+    ('Smart Home Setup', 'manager@demo.com'),
+    ('Fire Alarm Certification', 'employee@demo.com'),
+    ('Security Camera Installation', 'manager@demo.com'),
+    ('Outdoor Socket Installation', 'admin@demo.com'),
+    ('Full House Rewiring - Phase 2', 'employee@demo.com'),
+    ('Emergency Boiler Breakdown', 'employee@demo.com'),
+    ('Smoke Detector Battery Replacement', 'employee3@demo.com'),
+    ('Dishwasher Electrical Connection', 'employee2@demo.com'),
+    ('Heat Pump Annual Service', 'employee@demo.com'),
+    ('Commercial Kitchen Extractor Wiring', 'employee@demo.com'),
+    ('Data Cabling - Small Office', 'admin@demo.com'),
+    ('Immersion Heater Replacement', 'employee2@demo.com'),
+    ('Parking Lot Floodlight Repair', 'employee2@demo.com'),
+    ('Apprentice Shadowing - Fire Alarm Cert', 'employee3@demo.com'),
+    ('Thermostat Wiring Fault Diagnosis', 'employee@demo.com'),
+    ('Commercial CCTV Maintenance', 'manager@demo.com'),
+    ('Domestic Rewire Quotation', 'admin@demo.com'),
+    ('Intercom System Upgrade', 'employee2@demo.com'),
+    ('Air Conditioning Unit Service', 'employee@demo.com'),
+    ('Server Room UPS Installation', 'manager@demo.com'),
+    ('Cooker Circuit Installation', 'employee2@demo.com'),
+    ('Emergency Power Outage Investigation', 'employee@demo.com'),
+    ('Electric Gate Motor Repair', 'employee@demo.com'),
+    ('Office LED Lighting Retrofit', 'admin@demo.com'),
+    ('Earthing System Test', 'employee2@demo.com'),
+    ('Apartment Block Rewire - Block A', 'employee@demo.com'),
+    ('Cable Trunking Installation', 'admin@demo.com'),
+    ('PAT Testing - Office Equipment', 'employee3@demo.com'),
+    ('Doorbell Camera Installation', 'manager@demo.com'),
+    ('Immersion Timer Replacement', 'employee2@demo.com'),
+    ('Distribution Board Upgrade', 'employee2@demo.com'),
+    ('Dimmer Switch Installation x6', 'manager@demo.com'),
+    ('Garden Floodlight Setup', 'employee3@demo.com'),
+    ('Sauna Electrical Hookup', 'employee@demo.com'),
+    ('Electric Shower Installation', 'employee2@demo.com'),
+    ('Shopping Centre Emergency Lighting Test', 'employee@demo.com'),
+    ('Underfloor Heating Wiring', 'manager@demo.com'),
+    ('Retail LED Lighting Upgrade', 'employee2@demo.com'),
+    ('EV Charger Installation', 'employee2@demo.com'),
+    ('Temporary Site Power Setup', 'employee3@demo.com'),
+    ('BER Energy Assessment', 'admin@demo.com'),
+    ('Industrial Motor Starter Replacement', 'employee@demo.com'),
+    ('Smart Meter Upgrade', 'manager@demo.com'),
+    ('Marquee Lighting Setup', 'employee3@demo.com'),
+    ('Backup Generator Service', 'employee@demo.com'),
+    ('Bathroom Heated Towel Rail Wiring', 'manager@demo.com'),
+    ('Office Network Patch Panel', 'admin@demo.com'),
+    ('Fire Safety Compliance Audit', 'employee2@demo.com'),
+    ('Warehouse Full Electrical Audit', 'manager@demo.com'),
+    ('Motion Sensor Light Installation', 'employee@demo.com'),
+    ('Garage Consumer Unit Upgrade', 'employee3@demo.com'),
+    ('New Build Pre-Wire - Phase 1', 'employee@demo.com'),
+    ('CCTV Hard Drive Replacement', 'admin@demo.com'),
+    ('Staircase LED Strip Lighting', 'manager@demo.com'),
+    ('Emergency Light Battery Swap', 'employee2@demo.com'),
+    ('Hot Tub Electrical Connection', 'employee2@demo.com'),
+    ('Kitchen Socket Repositioning', 'manager@demo.com'),
+    ('Weekend Emergency - Tripped RCD', 'employee@demo.com'),
+    ('Annual Electrical Safety Cert', 'employee@demo.com'),
+    ('Conference Room AV Wiring', 'admin@demo.com'),
+    ('Outdoor Security Lighting', 'employee2@demo.com'),
+    ('End-of-Quarter Equipment Inspection', 'manager@demo.com'),
+    ('Electric Fence Controller Repair', 'employee@demo.com'),
+    ('Month-End Timesheet & Invoice Review', 'admin@demo.com'),
+    ('Commercial Fit-Out - Electrical Package', 'employee2@demo.com'),
+    ('School Summer Works - Rewire Block B', 'employee3@demo.com'),
+    ('Hotel Ballroom Lighting Refit', 'employee2@demo.com'),
+    ('Annual PAT Testing - Full Site', 'employee3@demo.com'),
+    ('Emergency Lighting Certification - All Buildings', 'manager@demo.com')
+) AS mapping(job_title, emp_email)
+JOIN users o ON o.email = 'owner@demo.com'
+JOIN jobs j ON j.title = mapping.job_title AND j.owner_id = o.id
+JOIN employees emp ON emp.owner_id = o.id
+JOIN users eu ON eu.id = emp.user_id AND eu.email = mapping.emp_email
+ON CONFLICT ON CONSTRAINT unique_job_employee_assignment DO NOTHING;
 
 -- ==========================================================================
 -- DEFAULT ROLE-BASED PERMISSIONS
