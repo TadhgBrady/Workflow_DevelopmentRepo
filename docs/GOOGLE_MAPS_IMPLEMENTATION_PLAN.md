@@ -75,7 +75,7 @@ maps-access-service follows the **exact same isolation pattern** as DB-access se
   - Uses `httpx.AsyncClient` with `settings.google_maps_server_key`
   - Ireland region bias (`region=ie`) for all geocoding calls
   - All calls wrapped in try/except — returns `None`/error response on failure
-  - Redis DB4 cache for geocode results (avoids duplicate API calls, persists across deploys). Key pattern: `maps:geocode:{sha256(address)}`. Falls back to in-memory `functools.lru_cache` if Redis is unavailable — same resilience pattern as all other services.
+  - Redis DB5 cache for geocode results (avoids duplicate API calls, persists across deploys). Key pattern: `maps:geocode:{sha256(address)}`. Falls back to in-memory `functools.lru_cache` if Redis is unavailable — same resilience pattern as all other services. (DB0=auth, DB1=user-bl, DB2=job-bl, DB3=customer-bl, DB4=admin-bl — DB5 is the next available.)
   - If server key is empty, all endpoints return graceful "service unavailable" responses (HTTP 200 with `{ "available": false }`)
 
 ### Step 1.3 — Dockerfile
@@ -499,7 +499,7 @@ maps-access-service follows the **exact same isolation pattern** as DB-access se
 | **No NGINX upstream for maps-access-service** | DB-access services (8001-8003) are protected by having **zero** NGINX upstream blocks — NGINX simply has no route to them. maps-access-service follows the same pattern. Adding an upstream would create an unnecessary attack surface. |
 | **No maps-bl-service** | BL services (job-bl, customer-bl) already have the business context needed to decide when/how to geocode. Adding another BL service would be unnecessary indirection. |
 | **Two API keys** | Browser key (HTTP referrer restricted) for frontend JS API; server key (IP restricted) for maps-access-service only. Keys never cross layers. |
-| **Redis DB4 geocode cache** | Persists across container restarts (unlike in-memory LRU), consistent with the project's existing Redis caching strategy (DB0=auth, DB1=user-bl, DB2=job-bl, DB3=customer-bl). Falls back to in-memory cache if Redis is unavailable — same resilience pattern. |
+| **Redis DB5 geocode cache** | Persists across container restarts (unlike in-memory LRU), consistent with the project's existing Redis caching strategy (DB0=auth, DB1=user-bl, DB2=job-bl, DB3=customer-bl, DB4=admin-bl). Falls back to in-memory cache if Redis is unavailable — same resilience pattern. |
 | **Graceful degradation** | If no Google Maps keys are configured (or API is down), everything works as before — plain text address/eircode fields, no maps. Follows the same resilience pattern as Redis. |
 | **On-demand Maps JS API loading** | Only loaded on pages that need it (via `{% block head_maps %}`), not globally in `base.html`. Avoids ~200KB overhead on login, customer list, and other pages with no map features. |
 | **`maps-utils.js` not `maps.js`** | Distinct from `map-page.js` — avoids confusion between the shared utility library and the map page component. |
@@ -583,7 +583,7 @@ Phase 10 is optional and can be deferred indefinitely.
 - Job BL `service_client.py`: has `_job_client`, `_customer_client`, `_user_client` — no `_maps_client`
 - Customer BL `service_client.py`: has `_customer_client`, `_job_client` — no `_maps_client`
 - Field translation: BL `address` ↔ DB `location` is already handled — new `latitude`/`longitude` fields use the same name in both layers (no translation needed)
-- Redis cache key prefixes: job-bl uses `job:bl:*`, customer-bl uses `customer:bl:*` — maps-access-service would use Redis DB4 with `maps:geocode:*` prefix
+- Redis cache key prefixes: job-bl uses `job:bl:*`, customer-bl uses `customer:bl:*` — maps-access-service would use Redis DB5 with `maps:geocode:*` prefix (DB4 is used by admin-bl)
 
 ### Frontend JS/Routes State
 - No maps-related JS files exist (`maps-utils.js`, `map-page.js` — both need creation)
