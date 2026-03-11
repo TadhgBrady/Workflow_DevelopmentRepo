@@ -209,28 +209,36 @@ def verify_tenant_access(
 
 def create_auth_dependencies(
     auth_service_url: str,
-) -> tuple[Callable, Callable, Callable]:
+    user_service_url: str | None = None,
+) -> tuple[Callable, Callable, Callable, Callable]:
     """
     Factory that creates FastAPI auth dependencies bound to a specific
     auth-service URL.
 
     Each BL service calls this once at import time to obtain its own
-    ``get_current_user``, ``require_role``, and ``require_superadmin``
-    dependency callables.
+    ``get_current_user``, ``require_role``, ``require_superadmin``, and
+    ``require_permission`` dependency callables.
 
     Args:
-        auth_service_url: Base URL of the auth-service instance
-                          (e.g. ``"http://auth-service:8005"``).
+        auth_service_url:  Base URL of the auth-service instance
+                           (e.g. ``"http://auth-service:8005"``).
+        user_service_url:  Base URL of the user-db-access-service
+                           (e.g. ``"http://user-db-access-service:8001"``).
+                           Required for ``require_permission`` to work.
 
     Returns:
-        A tuple of ``(get_current_user, require_role, require_superadmin)``
-        dependency callables ready for use in FastAPI ``Depends()``.
+        A tuple of ``(get_current_user, require_role, require_superadmin,
+        require_permission)`` dependency callables ready for use in
+        FastAPI ``Depends()``.
 
     Example::
 
         from common.auth import create_auth_dependencies
-        get_current_user, require_role, require_superadmin = (
-            create_auth_dependencies("http://auth-service:8005")
+        get_current_user, require_role, require_superadmin, require_permission = (
+            create_auth_dependencies(
+                "http://auth-service:8005",
+                "http://user-db-access-service:8001",
+            )
         )
     """
 
@@ -411,4 +419,93 @@ def create_auth_dependencies(
             )
         return current_user
 
-    return get_current_user, require_role, require_superadmin
+    # Security: roles that always have all permissions (bypass check)
+    _PRIVILEGED_ROLES: frozenset[str] = frozenset({"superadmin", "owner", "admin"})
+
+    def require_permission(*permissions: str) -> Callable:
+        """
+        Dependency factory that enforces fine-grained permission checks
+        for subordinate users (manager, employee, viewer).
+
+        Privileged roles (superadmin, owner, admin) automatically pass
+        without a database lookup.  For all other roles the permission
+        is checked by calling the user-db-access-service.
+
+        Security:
+            Requires ``user_service_url`` to be configured.  If it was
+            not provided to ``create_auth_dependencies``, the first call
+            to the returned dependency will raise a 500 error.
+
+        Args:
+            permissions: One or more permission names.  The user must
+                         have **all** of them granted.
+
+        Returns:
+            A FastAPI dependency callable that returns ``CurrentUser``
+            or raises ``HTTPException 403``.
+
+        Example::
+
+            @router.post("/jobs")
+            async def create_job(
+                current_user: CurrentUser = Depends(
+                    require_permission("jobs.create")
+                ),
+            ) -> dict:
+                ...
+        """
+        if not permissions:
+            raise ValueError("require_permission() requires at least one permission")
+
+        async def _checker(
+            current_user: CurrentUser = Depends(get_current_user),
+        ) -> CurrentUser:
+            """Inner dependency that performs the permission check."""
+            # Security: privileged roles bypass permission table
+            if current_user.role in _PRIVILEGED_ROLES:
+                return current_user
+
+            if user_service_url is None:
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail="Permission checking is not configured",
+                )
+
+            effective_oid = current_user.effective_owner_id
+            if effective_oid is None:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Cannot determine tenant context",
+                )
+
+            for perm in permissions:
+                try:
+                    resp = await _auth_client.get(
+                        f"{user_service_url}/api/v1/permissions"
+                        f"/{effective_oid}/{current_user.user_id}"
+                        f"/check/{perm}",
+                    )
+                except httpx.RequestError:
+                    raise HTTPException(
+                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        detail="Permission service is unavailable",
+                    )
+
+                if resp.status_code != 200:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail=f"Permission '{perm}' denied",
+                    )
+
+                data = resp.json()
+                if not data.get("granted"):
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail=f"Permission '{perm}' denied",
+                    )
+
+            return current_user
+
+        return _checker
+
+    return get_current_user, require_role, require_superadmin, require_permission

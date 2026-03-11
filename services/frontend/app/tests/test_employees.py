@@ -87,9 +87,14 @@ class TestEmployeesJavaScript:
         response = client.get("/employees")
         assert response.status_code == 200
 
-        # Verify authFetch is used (NOT regular fetch for auth endpoints)
-        assert "authFetch" in response.text
-        assert "authFetch('/api/employees/'" in response.text
+        # Verify the external employees.js is loaded
+        assert "/static/js/employees.js" in response.text
+
+        # Verify authFetch is used in the external JS file
+        js_response = client.get("/static/js/employees.js")
+        assert js_response.status_code == 200
+        assert "authFetch" in js_response.text
+        assert "/api/employees/?" in js_response.text
 
     def test_employees_js_has_load_function(self, client: TestClient) -> None:
         """
@@ -99,7 +104,11 @@ class TestEmployeesJavaScript:
         """
         response = client.get("/employees")
         assert response.status_code == 200
-        assert "loadEmployees" in response.text
+
+        # loadEmployees is now in the external JS file
+        js_response = client.get("/static/js/employees.js")
+        assert js_response.status_code == 200
+        assert "loadEmployees" in js_response.text
 
     def test_employees_js_has_error_handling(self, client: TestClient) -> None:
         """
@@ -113,10 +122,12 @@ class TestEmployeesJavaScript:
         response = client.get("/employees")
         assert response.status_code == 200
 
-        # Check for error handling patterns
-        assert "catch" in response.text
-        assert "this.error" in response.text
-        assert "resp.status" in response.text or "response.ok" in response.text
+        # Error handling is in the external JS file
+        js_response = client.get("/static/js/employees.js")
+        assert js_response.status_code == 200
+        assert "catch" in js_response.text
+        assert "this.error" in js_response.text
+        assert "resp.status" in js_response.text or "response.ok" in js_response.text
 
     def test_employees_js_has_loading_state(self, client: TestClient) -> None:
         """
@@ -224,7 +235,10 @@ class TestEmployeesAuthentication:
         response = client.get("/employees")
         assert response.status_code == 200
 
-        # Check for actual 403 handling code — status check in JS
+        # 403 handling is in the external JS file
+        js_response = client.get("/static/js/employees.js")
+        assert js_response.status_code == 200
         assert (
-            "resp.status === 403" in response.text or "status === 403" in response.text
+            "resp.status === 403" in js_response.text
+            or "status === 403" in js_response.text
         )

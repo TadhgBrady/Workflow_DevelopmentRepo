@@ -149,6 +149,16 @@ class UserListResponse(BaseModel):
     pages: int
 
 
+class EmployeeListResponse(BaseModel):
+    """Paginated employee list response."""
+
+    items: list[EmployeeResponse]
+    total: int
+    page: int
+    per_page: int
+    pages: int
+
+
 # ==============================================================================
 # Company Schemas
 # ==============================================================================
@@ -193,3 +203,48 @@ class CompanyResponse(BaseModel):
     is_active: bool
     created_at: datetime
     updated_at: datetime
+
+
+# ==============================================================================
+# Permission Schemas
+# ==============================================================================
+
+
+class PermissionUpdateRequest(BaseModel):
+    """Bulk upsert permission grants for a user."""
+
+    permissions: dict[str, bool] = Field(
+        ..., description="Map of permission key → granted (true/false)"
+    )
+
+
+# ==============================================================================
+# Audit Log Schemas
+# ==============================================================================
+
+
+class AuditLogResponse(BaseModel):
+    """Tenant-scoped audit log response schema."""
+
+    id: int
+    timestamp: datetime
+    actor_id: int | None = None
+    actor_email: str | None = None
+    actor_role: str | None = None
+    impersonator_id: int | None = None
+    organization_id: int | None = None
+    action: str
+    resource_type: str | None = None
+    resource_id: str | None = None
+    details: dict | None = None
+    ip_address: str | None = None
+
+
+class AuditLogListResponse(BaseModel):
+    """Paginated list of audit log entries."""
+
+    items: list[AuditLogResponse]
+    total: int
+    page: int
+    per_page: int
+    pages: int

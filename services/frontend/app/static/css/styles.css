@@ -3,7 +3,9 @@
  * Extends Tailwind CSS with app-specific styling
  */
 
-/* Calendar Day Cell Styling */
+/* ═══════════════════════════════════════════════════════════════════════
+   Calendar Day Cell (Month View)
+   ═══════════════════════════════════════════════════════════════════════ */
 .calendar-day {
     min-height: 100px;
     transition: all 0.15s ease;
@@ -13,7 +15,42 @@
     background-color: #f9fafb;
 }
 
-/* Priority Color Indicators */
+/* ═══════════════════════════════════════════════════════════════════════
+   Event Chip – shared base for all views
+   ═══════════════════════════════════════════════════════════════════════ */
+.event-chip {
+    transition: box-shadow 0.1s ease, transform 0.1s ease;
+}
+
+.event-chip:hover {
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+    transform: translateY(-1px);
+}
+
+/* ── Multi-day spanning bar ──────────────────────────────────────────── */
+.event-multiday {
+    border-left: 3px solid currentColor;
+    position: relative;
+    z-index: 1;           /* stack above single-day chips */
+}
+
+.event-multiday.rounded-none {
+    border-left: none;    /* continuation days have no left border */
+}
+
+/* ── Week view events ────────────────────────────────────────────────── */
+.week-event {
+    margin-bottom: 2px;
+}
+
+/* ── Day timeline events ─────────────────────────────────────────────── */
+.day-event {
+    margin-bottom: 4px;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   Priority Color Indicators
+   ═══════════════════════════════════════════════════════════════════════ */
 .priority-urgent {
     border-left: 3px solid #ef4444; /* Red */
 }
@@ -196,17 +233,45 @@
     border: 1px solid #93c5fd;
 }
 
+/* ═══════════════════════════════════════════════════════════════════════
+   Week View Grid
+   ═══════════════════════════════════════════════════════════════════════ */
+.week-grid {
+    scrollbar-width: thin;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   Month View — Day cell scroll
+   ═══════════════════════════════════════════════════════════════════════ */
+.calendar-day-events {
+    scrollbar-width: none;         /* Firefox */
+}
+.calendar-day-events::-webkit-scrollbar {
+    width: 0;                       /* Chrome/Safari — invisible scrollbar */
+}
+
+.week-cell {
+    transition: background-color 0.1s ease;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   Day Timeline
+   ═══════════════════════════════════════════════════════════════════════ */
+.day-timeline {
+    scrollbar-width: thin;
+}
+
 /* Responsive Adjustments */
 @media (max-width: 768px) {
     .calendar-day {
         min-height: 60px;
         padding: 4px;
     }
-    
+
     .calendar-day .text-sm {
         font-size: 0.75rem;
     }
-    
+
     .job-queue-panel {
         display: none;
     }
@@ -217,7 +282,7 @@
     .no-print {
         display: none !important;
     }
-    
+
     .calendar-day {
         border: 1px solid #e5e7eb !important;
     }

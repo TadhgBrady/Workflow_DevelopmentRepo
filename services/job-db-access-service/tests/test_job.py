@@ -166,7 +166,7 @@ class TestJobAPI:
         assert response.status_code == 200
         data = response.json()
         assert data["status"] == "healthy"
-        assert data["service"] == "job-service"
+        assert data["service"] == "job-db-access-service"
 
     async def test_create_job_endpoint(
         self, client: AsyncClient, sample_job_data: dict

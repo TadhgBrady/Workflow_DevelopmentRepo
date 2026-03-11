@@ -2140,9 +2140,9 @@ class TestRedisBlacklistPaths:
         assert await is_token_blacklisted("db-only-jti", db_session) is True
 
     @pytest.mark.asyncio
-    async def test_is_blacklisted_no_db_returns_false(self) -> None:
-        """is_token_blacklisted with db=None and nothing in Redis returns False."""
-        assert await is_token_blacklisted("nonexistent-jti", db=None) is False
+    async def test_is_blacklisted_no_db_returns_true(self) -> None:
+        """When no backend is available, blacklist checks fail closed (True)."""
+        assert await is_token_blacklisted("nonexistent-jti", db=None) is True
 
     @pytest.mark.asyncio
     async def test_blacklist_expired_token_skips_redis(

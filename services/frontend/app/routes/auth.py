@@ -1,14 +1,13 @@
 """Authentication page routes.
 
-Serves the login page (standalone HTML -- no navbar) and a simple
-``/logout`` redirect.  Actual token storage and removal is handled
-entirely client-side in ``localStorage``; these routes just serve
-the appropriate HTML / redirect.
+Serves the login page (standalone HTML -- no navbar) and a logout
+endpoint that clears auth cookies. Token lifecycle is managed by the
+frontend API proxy using HttpOnly cookies.
 
 Routes
 ------
-GET /login  -- Render the sign-in form.
-GET /logout -- Redirect to ``/login`` (client clears tokens).
+GET  /login  -- Render the sign-in form.
+POST /logout -- Clear auth cookies and redirect to ``/login``.
 """
 
 from __future__ import annotations
@@ -18,6 +17,14 @@ from pathlib import Path
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
+
+from app.routes.api_proxy import (
+    _ACCESS_COOKIE,
+    _ADMIN_ORIGINAL_ACCESS_COOKIE,
+    _ADMIN_ORIGINAL_REFRESH_COOKIE,
+    _REFRESH_COOKIE,
+    _delete_cookie,
+)
 
 # -- Template engine -----------------------------------------------------------
 _templates_path: Path = Path(__file__).parent.parent / "templates"
@@ -49,15 +56,28 @@ async def login_page(
     )
 
 
-@router.get("/logout")
-async def logout() -> RedirectResponse:
+@router.post("/logout")
+async def logout(request: Request) -> RedirectResponse:
     """Log the user out by redirecting to the login page.
 
-    Token removal is handled client-side -- a ``click`` listener in
-    ``base.html`` calls ``localStorage.clear()`` before this redirect
-    fires.
+    Uses POST to prevent CSRF — a GET endpoint could be triggered
+    by a malicious ``<img src="/logout">`` on an external page.
+
+    Cookie attributes (secure, httponly, samesite) are matched to
+    the values used at creation so browsers reliably delete them.
+
+    Args:
+        request: Incoming HTTP request (needed for secure-flag check).
 
     Returns:
         302 redirect to ``/login``.
     """
-    return RedirectResponse(url="/login", status_code=302)
+    response = RedirectResponse(url="/login", status_code=302)
+    for cookie_name in (
+        _ACCESS_COOKIE,
+        _REFRESH_COOKIE,
+        _ADMIN_ORIGINAL_ACCESS_COOKIE,
+        _ADMIN_ORIGINAL_REFRESH_COOKIE,
+    ):
+        _delete_cookie(response, request, cookie_name)
+    return response

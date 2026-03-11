@@ -89,6 +89,18 @@
             </div>
         </div>
 
+        <!-- Success message -->
+        <div x-show="successMessage" x-cloak
+             class="rounded-md bg-green-50 p-4 mb-6">
+            <div class="flex">
+                <svg class="h-5 w-5 text-green-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                          d="M5 13l4 4L19 7" />
+                </svg>
+                <p class="ml-3 text-sm text-green-700" x-text="successMessage"></p>
+            </div>
+        </div>
+
         <!-- ============================================================ -->
         <!-- Organizations Tab -->
         <!-- ============================================================ -->
@@ -401,7 +413,7 @@
                                x-text="'Last updated by user #' + getSettingUpdatedBy('maintenance_mode')"></p>
                         </div>
                         <div class="flex items-center space-x-3">
-                            <span class="text-sm font-medium text-gray-700" 
+                            <span class="text-sm font-medium text-gray-700"
                                   :class="getSettingValue('maintenance_mode', 'enabled') ? 'text-red-600' : 'text-green-600'"
                                   x-text="getSettingValue('maintenance_mode', 'enabled') ? 'Platform Locked' : 'Operational'"></span>
                             <button @click="toggleMaintenanceMode()" type="button" role="switch"
@@ -473,6 +485,43 @@
             </div>
         </div>
 
+    </div>
+
+    <!-- ============================================================ -->
+    <!-- Reason Modal (for suspend / impersonate) -->
+    <!-- ============================================================ -->
+    <div x-show="reasonModalOpen" x-cloak
+         class="fixed inset-0 z-50 overflow-y-auto"
+         @keydown.escape.window="closeReasonModal()">
+        <div class="flex min-h-full items-end justify-center p-4 text-center sm:items-center sm:p-0">
+            <div class="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity"
+                 @click="closeReasonModal()"></div>
+
+            <div class="relative transform rounded-lg bg-white px-4 pb-4 pt-5 text-left shadow-xl sm:my-8 sm:w-full sm:max-w-md sm:p-6">
+                <h3 class="text-lg font-semibold text-gray-900 mb-2" x-text="reasonModalTitle"></h3>
+                <p class="text-sm text-gray-600 mb-4" x-text="reasonModalDescription"></p>
+
+                <form @submit.prevent="submitReasonModal()">
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Reason</label>
+                    <textarea x-model="reasonText"
+                              rows="4"
+                              required
+                              class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 sm:text-sm border px-3 py-2"
+                              placeholder="Enter reason..."></textarea>
+
+                    <div class="mt-6 flex justify-end space-x-3">
+                        <button type="button" @click="closeReasonModal()"
+                                class="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
+                            Cancel
+                        </button>
+                        <button type="submit"
+                                class="px-4 py-2 bg-teal-500 text-white rounded-md text-sm font-medium hover:bg-teal-600 transition-colors">
+                            Continue
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
     </div>
 
     <!-- ============================================================ -->
@@ -617,517 +666,5 @@
 
 </div>
 
-<!-- ============================================================ -->
-<!-- Admin App Script -->
-<!-- ============================================================ -->
-<script>
-/**
- * Alpine.js application for the admin portal.
- *
- * Handles organization CRUD, user listing, audit log viewing,
- * platform settings, and user impersonation.
- *
- * @returns {Object} Alpine.js component data
- */
-function adminApp() {
-    return {
-        /** @type {boolean} Whether the current user lacks superadmin access */
-        accessDenied: false,
-        /** @type {string} Active tab identifier */
-        activeTab: 'organizations',
-        /** @type {boolean} Loading state */
-        loading: true,
-        /** @type {boolean} Whether a mutation is in flight (prevents double-submit) */
-        submitting: false,
-        /** @type {string|null} Error message */
-        error: null,
-
-        /** @type {Array<Object>} Organizations list */
-        organizations: [],
-        /** @type {Array<Object>} Users list (cross-tenant) */
-        users: [],
-        /** @type {Array<Object>} Audit log entries */
-        auditLogs: [],
-        /** @type {string} Search query for audit logs */
-        auditSearch: '',
-        /** @type {string} Filter by action type */
-        auditActionFilter: '',
-        /** @type {string} Filter by resource type */
-        auditResourceFilter: '',
-        /** @type {number|null} Currently expanded log entry ID */
-        expandedLogId: null,
-        /** @type {Array<Object>} Platform settings */
-        platformSettings: [],
-
-        /** @type {boolean} Create org modal visibility */
-        showCreateOrgModal: false,
-        /** @type {Object} New organization form data */
-        newOrg: {
-            name: '',
-            slug: '',
-            billing_email: '',
-            billing_plan: 'free',
-            max_users: 50,
-            max_customers: 500,
-        },
-
-        /** @type {boolean} Reset password modal visibility */
-        showResetPasswordModal: false,
-        /** @type {boolean} Submitting password reset */
-        submittingReset: false,
-        /** @type {Object|null} User whose password is being reset */
-        resetPasswordUser: null,
-        /** @type {Object} Reset password form data */
-        resetPasswordForm: {
-            newPassword: '',
-            confirmPassword: '',
-        },
-
-        /**
-         * Initialise the admin app — check role, load orgs.
-         * @returns {Promise<void>}
-         */
-        async init() {
-            // Check if user is superadmin by calling /api/auth/me
-            try {
-                const resp = await authFetch('/api/auth/me');
-                if (!resp.ok) {
-                    this.accessDenied = true;
-                    this.loading = false;
-                    return;
-                }
-                const data = await resp.json();
-                if (data.role !== 'superadmin') {
-                    this.accessDenied = true;
-                    this.loading = false;
-                    return;
-                }
-            } catch (e) {
-                this.accessDenied = true;
-                this.loading = false;
-                return;
-            }
-
-            await this.loadOrganizations();
-        },
-
-        /**
-         * Load organizations from the admin API.
-         * @returns {Promise<void>}
-         */
-        async loadOrganizations() {
-            this.loading = true;
-            this.error = null;
-            try {
-                const resp = await authFetch('/api/admin/organizations');
-                if (!resp.ok) throw new Error(`Failed to load organizations (${resp.status})`);
-                const data = await resp.json();
-                this.organizations = data.items || [];
-            } catch (err) {
-                this.error = err.message || 'Failed to load organizations';
-            } finally {
-                this.loading = false;
-            }
-        },
-
-        /**
-         * Load users from the admin API.
-         * @returns {Promise<void>}
-         */
-        async loadUsers() {
-            this.loading = true;
-            this.error = null;
-            try {
-                const resp = await authFetch('/api/admin/users');
-                if (!resp.ok) throw new Error(`Failed to load users (${resp.status})`);
-                const data = await resp.json();
-                this.users = data.items || [];
-            } catch (err) {
-                this.error = err.message || 'Failed to load users';
-            } finally {
-                this.loading = false;
-            }
-        },
-
-        /**
-         * Load audit logs from the admin API.
-         * @returns {Promise<void>}
-         */
-        async loadAuditLogs() {
-            this.loading = true;
-            this.error = null;
-            this.expandedLogId = null;
-            try {
-                const resp = await authFetch('/api/admin/audit-logs?per_page=100');
-                if (!resp.ok) throw new Error(`Failed to load audit logs (${resp.status})`);
-                const data = await resp.json();
-                this.auditLogs = data.items || [];
-            } catch (err) {
-                this.error = err.message || 'Failed to load audit logs';
-            } finally {
-                this.loading = false;
-            }
-        },
-
-        /**
-         * Unique action values from loaded audit logs for the filter dropdown.
-         * @returns {Array<string>}
-         */
-        get auditActionOptions() {
-            return [...new Set(this.auditLogs.map(l => l.action).filter(Boolean))].sort();
-        },
-
-        /**
-         * Unique resource_type values from loaded audit logs for the filter dropdown.
-         * @returns {Array<string>}
-         */
-        get auditResourceOptions() {
-            return [...new Set(this.auditLogs.map(l => l.resource_type).filter(Boolean))].sort();
-        },
-
-        /**
-         * Audit logs filtered by search text and dropdown filters.
-         * Searches across actor_email, action, resource_type, resource_id, and details.
-         * @returns {Array<Object>}
-         */
-        get filteredAuditLogs() {
-            let logs = this.auditLogs;
-
-            if (this.auditActionFilter) {
-                logs = logs.filter(l => l.action === this.auditActionFilter);
-            }
-            if (this.auditResourceFilter) {
-                logs = logs.filter(l => l.resource_type === this.auditResourceFilter);
-            }
-            if (this.auditSearch) {
-                const q = this.auditSearch.toLowerCase();
-                logs = logs.filter(l => {
-                    const haystack = [
-                        l.actor_email || '',
-                        l.actor_role || '',
-                        l.action || '',
-                        l.resource_type || '',
-                        l.resource_id ? String(l.resource_id) : '',
-                        l.details ? JSON.stringify(l.details) : '',
-                        l.ip_address || '',
-                    ].join(' ').toLowerCase();
-                    return haystack.includes(q);
-                });
-            }
-
-            return logs;
-        },
-
-        /**
-         * Load platform settings from the admin API.
-         * @returns {Promise<void>}
-         */
-        async loadSettings() {
-            this.loading = true;
-            this.error = null;
-            try {
-                const resp = await authFetch('/api/admin/settings');
-                if (!resp.ok) throw new Error(`Failed to load settings (${resp.status})`);
-                const data = await resp.json();
-                this.platformSettings = data.items || [];
-            } catch (err) {
-                this.error = err.message || 'Failed to load settings';
-            } finally {
-                this.loading = false;
-            }
-        },
-
-        /**
-         * Get a setting's value by key and property path.
-         * @param {string} key - Setting key (e.g., 'maintenance_mode')
-         * @param {string} prop - Property within the JSON value (e.g., 'enabled')
-         * @returns {*} The value or null
-         */
-        getSettingValue(key, prop) {
-            const setting = this.platformSettings.find(s => s.key === key);
-            if (!setting || !setting.value) return null;
-            try {
-                const parsed = typeof setting.value === 'string' 
-                    ? JSON.parse(setting.value) 
-                    : setting.value;
-                return parsed[prop] ?? null;
-            } catch {
-                return null;
-            }
-        },
-
-        /**
-         * Get a setting's description.
-         * @param {string} key - Setting key
-         * @returns {string} Description or empty string
-         */
-        getSettingDescription(key) {
-            const setting = this.platformSettings.find(s => s.key === key);
-            return setting?.description || '';
-        },
-
-        /**
-         * Get who last updated a setting.
-         * @param {string} key - Setting key
-         * @returns {number|null} User ID or null
-         */
-        getSettingUpdatedBy(key) {
-            const setting = this.platformSettings.find(s => s.key === key);
-            return setting?.updated_by || null;
-        },
-
-        /**
-         * Toggle maintenance mode on/off.
-         * @returns {Promise<void>}
-         */
-        async toggleMaintenanceMode() {
-            const currentValue = this.getSettingValue('maintenance_mode', 'enabled');
-            const newValue = !currentValue;
-            try {
-                const resp = await authFetch('/api/admin/settings/maintenance_mode', {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ value: { enabled: newValue } }),
-                });
-                if (!resp.ok) throw new Error('Failed to update maintenance mode');
-                await this.loadSettings(); // Reload to get updated timestamp
-            } catch (err) {
-                this.error = err.message || 'Failed to toggle maintenance mode';
-            }
-        },
-
-        /**
-         * Update a setting value.
-         * @param {string} key - Setting key
-         * @param {Object} value - New value object
-         * @param {HTMLElement} input - Input element (to restore on error)
-         * @returns {Promise<void>}
-         */
-        async updateSetting(key, value, input) {
-            const originalValue = input.value;
-            try {
-                const resp = await authFetch(`/api/admin/settings/${key}`, {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ value }),
-                });
-                if (!resp.ok) throw new Error(`Failed to update ${key}`);
-                await this.loadSettings(); // Reload to get updated setting
-            } catch (err) {
-                this.error = err.message || `Failed to update ${key}`;
-                input.value = originalValue; // Restore original on error
-            }
-        },
-
-        /** Open the create organization modal. */
-        openCreateOrgModal() {
-            this.newOrg = {
-                name: '',
-                slug: '',
-                billing_email: '',
-                billing_plan: 'free',
-                max_users: 50,
-                max_customers: 500,
-            };
-            this.showCreateOrgModal = true;
-        },
-
-        /**
-         * Create a new organization.
-         * @returns {Promise<void>}
-         */
-        async createOrganization() {
-            if (this.submitting) return;
-            this.submitting = true;
-            this.error = null;
-            try {
-                const resp = await authFetch('/api/admin/organizations', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(this.newOrg),
-                });
-                if (!resp.ok) {
-                    const data = await resp.json().catch(() => null);
-                    throw new Error(data?.detail || `Failed to create organization (${resp.status})`);
-                }
-                this.showCreateOrgModal = false;
-                await this.loadOrganizations();
-            } catch (err) {
-                this.error = err.message;
-            } finally {
-                this.submitting = false;
-            }
-        },
-
-        /**
-         * Suspend an organization.
-         * @param {number} orgId - Organization ID
-         * @returns {Promise<void>}
-         */
-        async suspendOrg(orgId) {
-            if (this.submitting) return;
-            const reason = prompt('Enter suspension reason:');
-            if (!reason || !reason.trim()) return;
-
-            this.submitting = true;
-            try {
-                const resp = await authFetch(`/api/admin/organizations/${orgId}/suspend`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ reason: reason.trim() }),
-                });
-                if (!resp.ok) throw new Error('Failed to suspend organization');
-                await this.loadOrganizations();
-            } catch (err) {
-                this.error = err.message;
-            } finally {
-                this.submitting = false;
-            }
-        },
-
-        /**
-         * Reactivate a suspended organization.
-         * @param {number} orgId - Organization ID
-         * @returns {Promise<void>}
-         */
-        async unsuspendOrg(orgId) {
-            if (this.submitting) return;
-            this.submitting = true;
-            try {
-                const resp = await authFetch(`/api/admin/organizations/${orgId}/unsuspend`, {
-                    method: 'POST',
-                });
-                if (!resp.ok) throw new Error('Failed to reactivate organization');
-                await this.loadOrganizations();
-            } catch (err) {
-                this.error = err.message;
-            } finally {
-                this.submitting = false;
-            }
-        },
-
-        /**
-         * Impersonate a user via the auth service.
-         *
-         * Creates a shadow token and stores it, replacing
-         * the current session temporarily.
-         *
-         * @param {number} userId - ID of the user to impersonate
-         * @returns {Promise<void>}
-         */
-        async impersonateUser(userId) {
-            const reason = prompt('Reason for impersonation (required for audit):');
-            if (reason === null) return; // cancelled
-            if (!reason.trim()) {
-                this.error = 'A reason is required for impersonation';
-                return;
-            }
-
-            if (this.submitting) return;
-            this.submitting = true;
-            try {
-                const resp = await authFetch('/api/auth/impersonate', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        target_user_id: userId,
-                        reason: reason.trim(),
-                    }),
-                });
-
-                if (!resp.ok) {
-                    const data = await resp.json().catch(() => null);
-                    throw new Error(data?.detail || 'Impersonation failed');
-                }
-
-                const data = await resp.json();
-
-                // Store original token for "return to admin" functionality
-                const currentToken = localStorage.getItem('access_token');
-                localStorage.setItem('admin_original_token', currentToken);
-                localStorage.setItem('access_token', data.access_token);
-                localStorage.setItem('impersonating', 'true');
-
-                // Redirect to calendar as the impersonated user
-                window.location.href = '/calendar';
-            } catch (err) {
-                this.error = err.message;
-            } finally {
-                this.submitting = false;
-            }
-        },
-
-        /**
-         * Open the reset password modal for a user.
-         *
-         * @param {Object} user - User object
-         * @returns {void}
-         */
-        openResetPasswordModal(user) {
-            this.resetPasswordUser = user;
-            this.resetPasswordForm = {
-                newPassword: '',
-                confirmPassword: '',
-            };
-            this.showResetPasswordModal = true;
-        },
-
-        /**
-         * Reset a user's password via the auth service.
-         *
-         * @returns {Promise<void>}
-         */
-        async resetUserPassword() {
-            // Validate passwords match
-            if (this.resetPasswordForm.newPassword !== this.resetPasswordForm.confirmPassword) {
-                this.error = 'Passwords do not match';
-                return;
-            }
-
-            // Validate minimum length
-            if (this.resetPasswordForm.newPassword.length < 8) {
-                this.error = 'Password must be at least 8 characters';
-                return;
-            }
-
-            if (this.submittingReset) return;
-            this.submittingReset = true;
-            this.error = null;
-
-            try {
-                const resp = await authFetch('/api/auth/reset-password', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        user_id: this.resetPasswordUser.id,
-                        new_password: this.resetPasswordForm.newPassword,
-                    }),
-                });
-
-                if (!resp.ok) {
-                    const data = await resp.json().catch(() => null);
-                    throw new Error(data?.detail || 'Password reset failed');
-                }
-
-                // Success!
-                this.showResetPasswordModal = false;
-                this.error = null;
-                
-                // Show success message briefly
-                const originalError = this.error;
-                this.error = `Password reset successfully for ${this.resetPasswordUser.first_name} ${this.resetPasswordUser.last_name}`;
-                setTimeout(() => {
-                    if (this.error === `Password reset successfully for ${this.resetPasswordUser.first_name} ${this.resetPasswordUser.last_name}`) {
-                        this.error = null;
-                    }
-                }, 3000);
-            } catch (err) {
-                this.error = err.message;
-            } finally {
-                this.submittingReset = false;
-            }
-        },
-    };
-}
-</script>
+<!-- Admin app script loaded globally from /static/js/admin.js -->
 {% endblock %}

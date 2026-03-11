@@ -446,7 +446,11 @@ async def is_token_blacklisted(
         )
         return result.scalar_one_or_none() is not None
 
-    return False
+    # Fail-closed: if neither Redis nor Postgres is reachable we must
+    # assume the token *could* be blacklisted.  Letting a revoked token
+    # through is far worse than temporarily rejecting a valid one.
+    logger.warning("Cannot verify blacklist for jti=%s — failing closed", jti)
+    return True
 
 
 # ==============================================================================

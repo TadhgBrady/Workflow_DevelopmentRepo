@@ -38,7 +38,9 @@ async def get_job(db: AsyncSession, job_id: int) -> Job | None:
     Returns:
         Optional[Job]: Job if found, None otherwise
     """
-    result = await db.execute(select(Job).filter(Job.id == job_id))
+    result = await db.execute(
+        select(Job).filter(Job.id == job_id, Job.is_active.is_(True))
+    )
     return result.scalar_one_or_none()
 
 
@@ -73,6 +75,7 @@ async def get_jobs(
         Tuple[List[Job], int]: List of jobs and total count
     """
     stmt = select(Job)
+    stmt = stmt.filter(Job.is_active.is_(True))
     if owner_id is not None:
         stmt = stmt.filter(Job.owner_id == owner_id)
 
@@ -125,7 +128,15 @@ async def get_jobs_for_calendar(
     """
     _start = _ensure_utc(start_date)
     _end = _ensure_utc(end_date)
+
+    # When callers pass a bare date (e.g. "2026-03-05") FastAPI parses it
+    # as midnight (00:00:00).  Extend to end-of-day so the range covers
+    # every job that falls on that date.
+    if _end is not None and _end.time() == _end.min.time():
+        _end = _end.replace(hour=23, minute=59, second=59, microsecond=999999)
+
     filters = [
+        Job.is_active.is_(True),
         Job.start_time.isnot(None),
         or_(
             and_(Job.start_time >= _start, Job.start_time <= _end),
@@ -164,6 +175,7 @@ async def get_unscheduled_jobs(
         Tuple[List[Job], int]: Unscheduled jobs and total count
     """
     filters = [
+        Job.is_active.is_(True),
         Job.start_time.is_(None),
         Job.status == JobStatus.PENDING,
     ]
@@ -237,19 +249,22 @@ async def create_job(db: AsyncSession, job_data: JobCreate) -> Job:
     )
 
     db.add(db_job)
+    await db.flush()
+
+    # Create history entry in the same transaction as the job insert.
+    db.add(
+        JobHistory(
+            job_id=db_job.id,
+            changed_by_id=job_data.created_by_id,
+            change_type="create",
+            field_changed=None,
+            old_value=None,
+            new_value=None,
+        )
+    )
+
     await db.commit()
     await db.refresh(db_job)
-
-    # Create history entry
-    await create_job_history(
-        db,
-        db_job.id,
-        job_data.created_by_id,
-        "create",
-        None,
-        None,
-        None,
-    )
 
     return db_job
 
@@ -334,16 +349,19 @@ async def update_job_status(
     if status_data.actual_duration is not None:
         db_job.actual_duration = status_data.actual_duration
 
-    await create_job_history(
-        db,
-        job_id,
-        changed_by_id,
-        "status_change",
-        "status",
-        old_status if isinstance(old_status, str) else old_status.value,
-        status_data.status.value
-        if hasattr(status_data.status, "value")
-        else str(status_data.status),
+    db.add(
+        JobHistory(
+            job_id=job_id,
+            changed_by_id=changed_by_id,
+            change_type="status_change",
+            field_changed="status",
+            old_value=old_status if isinstance(old_status, str) else old_status.value,
+            new_value=(
+                status_data.status.value
+                if hasattr(status_data.status, "value")
+                else str(status_data.status)
+            ),
+        )
     )
 
     await db.commit()
@@ -354,7 +372,7 @@ async def update_job_status(
 
 async def delete_job(db: AsyncSession, job_id: int) -> bool:
     """
-    Delete a job (hard delete).
+    Soft-delete a job.
 
     Args:
         db: Async database session
@@ -367,7 +385,7 @@ async def delete_job(db: AsyncSession, job_id: int) -> bool:
     if not db_job:
         return False
 
-    await db.delete(db_job)
+    db_job.is_active = False
     await db.commit()
 
     return True

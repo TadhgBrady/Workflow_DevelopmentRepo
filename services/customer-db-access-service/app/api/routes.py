@@ -5,13 +5,13 @@ Defines all **async** HTTP endpoints for customer operations.
 """
 
 import sys
-from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 sys.path.append("../../../shared")
 from common.database import get_async_db
+from common.health import HealthChecker
 from common.schemas import HealthResponse
 
 from ..crud import (
@@ -42,23 +42,34 @@ router = APIRouter(prefix="/api/v1", tags=["customers"])
 
 
 # ==============================================================================
-# Health Check
+# Health Check (Kubernetes Probes)
 # ==============================================================================
+
+_health_checker = HealthChecker("customer-db-access-service", "1.0.0")
 
 
 @router.get("/health", response_model=HealthResponse)
 async def health_check() -> HealthResponse:
     """
-    Health check endpoint.
+    Liveness probe — is the service running?
 
-    Returns service health status for monitoring and load balancers.
+    K8s uses this to determine if the container should be restarted.
+    Returns quickly without checking external dependencies.
     """
-    return HealthResponse(
-        status="healthy",
-        service="customer-service",
-        version="1.0.0",
-        timestamp=datetime.utcnow(),
-    )
+    return await _health_checker.liveness_probe()
+
+
+@router.get("/ready", response_model=HealthResponse)
+async def readiness_check(
+    db: AsyncSession = Depends(get_async_db),
+) -> HealthResponse:
+    """
+    Readiness probe — can the service handle traffic?
+
+    K8s uses this to determine if the pod should receive traffic.
+    Checks database connectivity.
+    """
+    return await _health_checker.readiness_probe(db=db, check_redis=False)
 
 
 # ==============================================================================

@@ -27,12 +27,14 @@ from datetime import UTC, datetime
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from slowapi import Limiter
 from sqlalchemy.ext.asyncio import AsyncSession
 
 sys.path.append("../../../shared")
 from common.audit import log_action
 from common.config import settings
 from common.database import get_async_db
+from common.health import HealthChecker
 from common.schemas import HealthResponse
 
 from ..crud.auth import (
@@ -66,6 +68,23 @@ from ..schemas.auth import (
 from .dependencies import get_client_ip, get_current_user, require_role
 
 logger = logging.getLogger(__name__)
+
+
+def _rate_limit_key(request: Request) -> str:
+    """Get client identity for rate limiting.
+
+    Uses X-Forwarded-For when present (NGINX), otherwise falls back
+    to the direct client host.
+    """
+    forwarded_for = request.headers.get("x-forwarded-for")
+    if forwarded_for:
+        return forwarded_for.split(",")[0].strip()
+    if request.client and request.client.host:
+        return request.client.host
+    return "unknown"
+
+
+limiter = Limiter(key_func=_rate_limit_key)
 
 # Create router with prefix
 router = APIRouter(prefix="/api/v1", tags=["auth"])
@@ -111,22 +130,39 @@ async def close_http_client() -> None:
 
 
 # ==============================================================================
-# Health Check
+# Health Check (Kubernetes Probes)
 # ==============================================================================
+
+_health_checker = HealthChecker("auth-service", "1.0.0")
 
 
 @router.get("/health", response_model=HealthResponse)
 async def health_check() -> HealthResponse:
     """
-    Health check endpoint.
+    Liveness probe — is the service running?
 
-    Returns service health status for monitoring and load balancers.
+    K8s uses this to determine if the container should be restarted.
+    Returns quickly without checking external dependencies.
     """
-    return HealthResponse(
-        status="healthy",
-        service="auth-service",
-        version="1.0.0",
-        timestamp=datetime.now(UTC),
+    return await _health_checker.liveness_probe()
+
+
+@router.get("/ready", response_model=HealthResponse)
+async def readiness_check(
+    db: AsyncSession = Depends(get_async_db),
+) -> HealthResponse:
+    """
+    Readiness probe — can the service handle traffic?
+
+    K8s uses this to determine if the pod should receive traffic.
+    Checks database and Redis availability.
+    """
+    return await _health_checker.readiness_probe(
+        db=db,
+        check_redis=True,
+        check_services={
+            "user-db-access": settings.user_db_access_url,
+        },
     )
 
 
@@ -136,6 +172,7 @@ async def health_check() -> HealthResponse:
 
 
 @router.post("/auth/login", response_model=LoginResponse)
+@limiter.limit("20/minute")
 async def login(
     body: LoginRequest,
     request: Request,
@@ -242,7 +279,9 @@ async def login(
 
 
 @router.post("/auth/refresh", response_model=TokenRefreshResponse)
+@limiter.limit("30/minute")
 async def refresh_token(
+    request: Request,
     body: TokenRefreshRequest,
     db: AsyncSession = Depends(get_async_db),
 ) -> TokenRefreshResponse:
@@ -316,7 +355,9 @@ async def refresh_token(
 
 
 @router.post("/auth/verify", response_model=TokenVerifyResponse)
+@limiter.limit("100/minute")
 async def verify_token(
+    request: Request,
     body: TokenVerifyRequest,
     db: AsyncSession = Depends(get_async_db),
 ) -> TokenVerifyResponse:
@@ -443,7 +484,12 @@ async def revoke_all_sessions(
             )
             if user_resp.status_code == 200:
                 target_user: dict = user_resp.json()
-                target_owner_id = target_user.get("owner_id") or target_user.get("id")
+                # Use 'is not None' instead of truthiness to handle
+                # owner_id=0 correctly (0 is falsy but valid).
+                raw_oid = target_user.get("owner_id")
+                target_owner_id = (
+                    raw_oid if raw_oid is not None else target_user.get("id")
+                )
                 if target_owner_id != current_user.owner_id:
                     raise HTTPException(
                         status_code=status.HTTP_403_FORBIDDEN,
@@ -632,9 +678,11 @@ async def reset_password(
 
         target_user = user_resp.json()
 
-        # Authorization check: non-superadmins can only reset passwords in their org
+        # Authorization check: non-superadmins can only reset passwords
+        # in their own org.  Use 'is not None' to handle owner_id=0.
         if not is_superadmin:
-            target_owner_id = target_user.get("owner_id") or target_user.get("id")
+            raw_oid = target_user.get("owner_id")
+            target_owner_id = raw_oid if raw_oid is not None else target_user.get("id")
             if target_owner_id != current_user.owner_id:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
@@ -746,7 +794,9 @@ async def impersonate_user(
         )
 
     # ---- Build the shadow token ----
-    target_owner_id: int | None = target.get("owner_id") or target.get("id")
+    # Use 'is not None' to handle owner_id=0 correctly.
+    raw_oid = target.get("owner_id")
+    target_owner_id: int | None = raw_oid if raw_oid is not None else target.get("id")
 
     shadow_token, jti, expires_at = create_impersonation_token(
         target_user_id=body.target_user_id,

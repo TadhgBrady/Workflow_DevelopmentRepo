@@ -95,7 +95,7 @@
                         <label for="current-password" class="block text-sm font-medium text-gray-700">
                             Current Password *
                         </label>
-                        <input type="password" 
+                        <input type="password"
                                id="current-password"
                                x-model="passwordForm.currentPassword"
                                required
@@ -107,7 +107,7 @@
                         <label for="new-password" class="block text-sm font-medium text-gray-700">
                             New Password *
                         </label>
-                        <input type="password" 
+                        <input type="password"
                                id="new-password"
                                x-model="passwordForm.newPassword"
                                required
@@ -120,7 +120,7 @@
                         <label for="confirm-password" class="block text-sm font-medium text-gray-700">
                             Confirm New Password *
                         </label>
-                        <input type="password" 
+                        <input type="password"
                                id="confirm-password"
                                x-model="passwordForm.confirmPassword"
                                required
@@ -130,7 +130,7 @@
                 </div>
 
                 <div class="mt-6 flex items-center justify-between">
-                    <a href="/calendar" 
+                    <a href="/calendar"
                        class="text-sm text-gray-500 hover:text-gray-700 transition-colors">
                         ← Back to Calendar
                     </a>
@@ -148,115 +148,5 @@
     </div>
 
 </div>
-
-<script>
-/**
- * Alpine.js component for the profile page.
- */
-function profileApp() {
-    return {
-        loading: true,
-        submitting: false,
-        error: null,
-        successMessage: null,
-        userInfo: {},
-        passwordForm: {
-            currentPassword: '',
-            newPassword: '',
-            confirmPassword: ''
-        },
-
-        /**
-         * Load current user information from the auth service.
-         */
-        async loadUserInfo() {
-            this.loading = true;
-            this.error = null;
-            try {
-                const resp = await authFetch('/api/auth/me');
-                if (!resp.ok) {
-                    throw new Error('Failed to load user information');
-                }
-                this.userInfo = await resp.json();
-            } catch (err) {
-                console.error('Failed to load user info:', err);
-                this.error = err.message || 'Failed to load user information';
-            } finally {
-                this.loading = false;
-            }
-        },
-
-        /**
-         * Change the user's password.
-         */
-        async changePassword() {
-            // Clear previous messages
-            this.error = null;
-            this.successMessage = null;
-
-            // Validate passwords match
-            if (this.passwordForm.newPassword !== this.passwordForm.confirmPassword) {
-                this.error = 'New passwords do not match';
-                return;
-            }
-
-            // Validate minimum length
-            if (this.passwordForm.newPassword.length < 8) {
-                this.error = 'Password must be at least 8 characters';
-                return;
-            }
-
-            // Validate current password is different from new
-            if (this.passwordForm.currentPassword === this.passwordForm.newPassword) {
-                this.error = 'New password must be different from current password';
-                return;
-            }
-
-            this.submitting = true;
-
-            try {
-                const resp = await authFetch('/api/auth/change-password', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        current_password: this.passwordForm.currentPassword,
-                        new_password: this.passwordForm.newPassword
-                    })
-                });
-
-                if (resp.status === 401) {
-                    throw new Error('Current password is incorrect');
-                }
-
-                if (!resp.ok) {
-                    const data = await resp.json().catch(() => null);
-                    throw new Error(data?.detail || `Failed to change password (${resp.status})`);
-                }
-
-                // Success!
-                this.successMessage = 'Password changed successfully';
-                
-                // Clear the form
-                this.passwordForm = {
-                    currentPassword: '',
-                    newPassword: '',
-                    confirmPassword: ''
-                };
-
-                // Auto-clear success message after 5 seconds
-                setTimeout(() => {
-                    this.successMessage = null;
-                }, 5000);
-
-            } catch (err) {
-                console.error('Password change error:', err);
-                this.error = err.message || 'Failed to change password';
-            } finally {
-                this.submitting = false;
-            }
-        }
-    };
-}
-</script>
 
 {% endblock %}

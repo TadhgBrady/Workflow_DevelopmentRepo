@@ -23,11 +23,8 @@ Industry-standard practices applied:
     - No cleanup needed — operations are expected to fail (no side-effects)
 """
 
-from typing import Dict
 
 import httpx
-import pytest
-
 
 # ==========================================================================
 # Viewer Restrictions (role=10 — lowest privilege)
@@ -42,7 +39,7 @@ class TestViewerRestrictions:
     def test_viewer_cannot_create_customer(
         self,
         http_client: httpx.Client,
-        viewer_headers: Dict[str, str],
+        viewer_headers: dict[str, str],
     ) -> None:
         """
         Viewer cannot create a new customer.
@@ -67,7 +64,7 @@ class TestViewerRestrictions:
     def test_viewer_cannot_create_job(
         self,
         http_client: httpx.Client,
-        viewer_headers: Dict[str, str],
+        viewer_headers: dict[str, str],
     ) -> None:
         """
         Viewer cannot create a new job.
@@ -91,8 +88,8 @@ class TestViewerRestrictions:
     def test_viewer_cannot_delete_customer(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
-        viewer_headers: Dict[str, str],
+        owner_headers: dict[str, str],
+        viewer_headers: dict[str, str],
     ) -> None:
         """
         Viewer cannot delete an existing customer.
@@ -138,7 +135,7 @@ class TestViewerRestrictions:
     def test_viewer_cannot_create_user(
         self,
         http_client: httpx.Client,
-        viewer_headers: Dict[str, str],
+        viewer_headers: dict[str, str],
     ) -> None:
         """
         Viewer cannot create a new user.
@@ -164,7 +161,7 @@ class TestViewerRestrictions:
     def test_viewer_can_read_customers(
         self,
         http_client: httpx.Client,
-        viewer_headers: Dict[str, str],
+        viewer_headers: dict[str, str],
     ) -> None:
         """
         Viewer CAN read the customer list (read-only access).
@@ -183,7 +180,7 @@ class TestViewerRestrictions:
     def test_viewer_can_read_jobs(
         self,
         http_client: httpx.Client,
-        viewer_headers: Dict[str, str],
+        viewer_headers: dict[str, str],
     ) -> None:
         """
         Viewer CAN read the job list (read-only access).
@@ -213,7 +210,7 @@ class TestEmployeeRestrictions:
     def test_employee_cannot_deactivate_users(
         self,
         http_client: httpx.Client,
-        employee_headers: Dict[str, str],
+        employee_headers: dict[str, str],
         owner_user_id: int,
     ) -> None:
         """
@@ -233,7 +230,7 @@ class TestEmployeeRestrictions:
     def test_employee_cannot_invite_users(
         self,
         http_client: httpx.Client,
-        employee_headers: Dict[str, str],
+        employee_headers: dict[str, str],
     ) -> None:
         """
         Employee cannot invite new users (owner/admin only).
@@ -258,7 +255,7 @@ class TestEmployeeRestrictions:
     def test_employee_cannot_update_company_profile(
         self,
         http_client: httpx.Client,
-        employee_headers: Dict[str, str],
+        employee_headers: dict[str, str],
     ) -> None:
         """
         Employee cannot update the company profile (owner only).
@@ -278,7 +275,7 @@ class TestEmployeeRestrictions:
     def test_employee_cannot_access_admin_panel(
         self,
         http_client: httpx.Client,
-        employee_headers: Dict[str, str],
+        employee_headers: dict[str, str],
     ) -> None:
         """
         Employee cannot access the superadmin user listing.
@@ -308,7 +305,7 @@ class TestManagerRestrictions:
     def test_manager_cannot_create_users(
         self,
         http_client: httpx.Client,
-        manager_headers: Dict[str, str],
+        manager_headers: dict[str, str],
     ) -> None:
         """
         Manager cannot create new users (owner/admin only).
@@ -334,8 +331,8 @@ class TestManagerRestrictions:
     def test_manager_can_create_customer(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
-        manager_headers: Dict[str, str],
+        owner_headers: dict[str, str],
+        manager_headers: dict[str, str],
     ) -> None:
         """
         Manager CAN create customers (operational permission).
@@ -367,8 +364,8 @@ class TestManagerRestrictions:
     def test_manager_can_create_job(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
-        manager_headers: Dict[str, str],
+        owner_headers: dict[str, str],
+        manager_headers: dict[str, str],
     ) -> None:
         """
         Manager CAN create jobs (operational permission).
@@ -410,7 +407,7 @@ class TestOwnerAdminBoundary:
     def test_admin_cannot_access_superadmin_panel(
         self,
         http_client: httpx.Client,
-        admin_headers: Dict[str, str],
+        admin_headers: dict[str, str],
     ) -> None:
         """
         Admin cannot access the superadmin user listing.
@@ -429,7 +426,7 @@ class TestOwnerAdminBoundary:
     def test_owner_cannot_access_superadmin_panel(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Regular owner cannot access the superadmin panel.

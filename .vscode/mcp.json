@@ -1,0 +1,113 @@
+{
+    // MCP (Model Context Protocol) servers for enhanced AI assistance in VS Code.
+    // These give GitHub Copilot Chat live access to your infrastructure.
+    //
+    // Prerequisites:
+    //   - Node.js 18+ (for npx-based servers)
+    //   - Docker stack running (`docker-compose up -d`) for Postgres MCP
+    //
+    // HOW COPILOT USES THESE:
+    //   Copilot Chat auto-discovers all enabled MCP servers listed here.
+    //   When you ask a question, Copilot decides which MCP tools to call.
+    //   You can also explicitly ask: "use the postgres tool to show me the jobs table schema"
+    //   Tools appear under the 🔧 icon in Copilot Chat. You can toggle them on/off per-chat.
+
+    "servers": {
+        // ─── PostgreSQL MCP ──────────────────────────────────────────
+        // Query your dev database schema and data directly from Copilot Chat.
+        // Examples: "what columns does the jobs table have?", "show all tables",
+        //           "what's the relationship between users and employees?"
+        // Requires: docker-compose stack running (postgres on localhost:5432)
+        "postgres": {
+            "type": "stdio",
+            "command": "npx",
+            "args": [
+                "-y",
+                "@neverinfamous/postgres-mcp@latest",
+                "--postgres",
+                "postgresql://crm_user:crm_password@localhost:5432/crm_calendar"
+            ],
+            "disabled": false,
+            "env": {}
+        },
+
+        // ─── Context7 (Library Docs) ────────────────────────────────
+        // Fetches up-to-date documentation for FastAPI, SQLAlchemy, Pydantic,
+        // HTMX, Alpine.js, Redis, and other libraries on demand.
+        // Examples: "use context7 to look up FastAPI dependency injection",
+        //           "get SQLAlchemy 2.0 async session docs"
+        "context7": {
+            "type": "stdio",
+            "command": "npx",
+            "args": ["-y", "@upstash/context7-mcp@latest"],
+            "disabled": false,
+            "env": {}
+        },
+
+        // ─── Fetch MCP (Web Content) ────────────────────────────────
+        // Fetches web pages and converts to markdown for AI consumption.
+        // Examples: "fetch the HTMX docs on hx-swap", "get the Redis SCAN docs"
+        // Requires: uv installed (https://docs.astral.sh/uv/)
+        "fetch": {
+            "type": "stdio",
+            "command": "uvx",
+            "args": ["mcp-server-fetch"],
+            "disabled": false,
+            "env": {}
+        },
+
+        // ─── Filesystem MCP ─────────────────────────────────────────
+        // Enhanced file operations — search, glob, read/write across the
+        // workspace. Useful when Copilot needs to do bulk file operations.
+        "filesystem": {
+            "type": "stdio",
+            "command": "npx",
+            "args": [
+                "-y",
+                "@modelcontextprotocol/server-filesystem@latest",
+                "${workspaceFolder}"
+            ],
+            "disabled": false,
+            "env": {}
+        },
+
+        // ─── Sequential Thinking ────────────────────────────────────
+        // Helps Copilot break complex problems into step-by-step reasoning.
+        // Useful for debugging multi-service issues, planning refactors, etc.
+        "sequential-thinking": {
+            "type": "stdio",
+            "command": "npx",
+            "args": ["-y", "@modelcontextprotocol/server-sequential-thinking@latest"],
+            "disabled": false,
+            "env": {}
+        },
+
+        // ─── Playwright MCP (Browser Preview) ───────────────────────
+        // Gives Copilot a real browser to navigate, screenshot, and inspect
+        // your frontend. Enables visual feedback during design work.
+        // Examples: "take a screenshot of the calendar page",
+        //           "navigate to localhost and check the layout"
+        // Requires: Docker stack running for localhost preview, Node.js 18+
+        "playwright": {
+            "type": "stdio",
+            "command": "npx",
+            "args": ["-y", "@playwright/mcp@latest"],
+            "disabled": false,
+            "env": {}
+        },
+
+        // ─── GitHub MCP ─────────────────────────────────────────────
+        // Create issues, PRs, search repos, manage branches from Copilot Chat.
+        // Examples: "create an issue for the auth bug", "list open PRs"
+        // To enable: add your token below (needs `repo` scope) and set disabled=false
+        "github": {
+            "type": "stdio",
+            "command": "npx",
+            "args": ["-y", "@modelcontextprotocol/server-github@latest"],
+            "disabled": true,
+            "env": {
+                "GITHUB_PERSONAL_ACCESS_TOKEN": ""
+            }
+        }
+    }
+}

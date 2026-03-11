@@ -6,7 +6,7 @@ All database operations should go through these functions.
 """
 
 from passlib.context import CryptContext
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -129,6 +129,9 @@ async def get_users(
         stmt = stmt.filter(User.is_active == is_active)
     if role is not None:
         stmt = stmt.filter(User.role == role)
+
+    # Deterministic ordering prevents unstable pagination under writes.
+    stmt = stmt.order_by(User.created_at.desc(), User.id.asc())
 
     # Get total count
     count_stmt = select(func.count()).select_from(stmt.subquery())
@@ -294,6 +297,7 @@ async def get_employees_by_owner(
     owner_id: int,
     skip: int = 0,
     limit: int = 100,
+    search: str | None = None,
 ) -> tuple[list[Employee], int]:
     """
     Retrieve all employees under a specific owner with user data.
@@ -303,6 +307,7 @@ async def get_employees_by_owner(
         owner_id: Owner's user ID
         skip: Pagination offset
         limit: Maximum results
+        search: Optional search query across employee/user fields
 
     Returns:
         Tuple[List[Employee], int]: Employees (with user eager-loaded) and total count
@@ -313,6 +318,21 @@ async def get_employees_by_owner(
         .options(selectinload(Employee.user))
         .filter(Employee.owner_id == owner_id)
     )
+
+    if search:
+        term = f"%{search.strip()}%"
+        stmt = stmt.filter(
+            or_(
+                User.first_name.ilike(term),
+                User.last_name.ilike(term),
+                User.email.ilike(term),
+                Employee.position.ilike(term),
+                Employee.skills.ilike(term),
+            )
+        )
+
+    # Deterministic ordering for stable pagination.
+    stmt = stmt.order_by(User.last_name.asc(), User.first_name.asc(), Employee.id.asc())
 
     count_stmt = select(func.count()).select_from(stmt.subquery())
     total_result = await db.execute(count_stmt)

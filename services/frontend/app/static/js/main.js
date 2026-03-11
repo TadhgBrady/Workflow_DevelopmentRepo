@@ -12,7 +12,7 @@ document.body.addEventListener('htmx:configRequest', function(evt) {
     if (csrfToken) {
         evt.detail.headers['X-CSRF-Token'] = csrfToken;
     }
-    
+
     // Add JSON content type for API requests
     if (evt.detail.path.startsWith('/api/')) {
         evt.detail.headers['Content-Type'] = 'application/json';
@@ -28,22 +28,33 @@ document.body.addEventListener('htmx:responseError', function(evt) {
 });
 
 /**
- * Show notification toast
+ * Show notification toast.
+ *
+ * Uses textContent (not innerHTML) to prevent XSS when messages
+ * originate from server error responses or user input.
+ *
  * @param {string} message - Notification message
  * @param {string} type - Notification type (success, error, warning, info)
  */
 function showNotification(message, type = 'info') {
     const container = document.getElementById('notification-container') || createNotificationContainer();
-    
+
     const notification = document.createElement('div');
     notification.className = `alert alert-${type} flex items-center justify-between shadow-lg`;
-    notification.innerHTML = `
-        <span>${message}</span>
-        <button onclick="this.parentElement.remove()" class="ml-4 text-lg">&times;</button>
-    `;
-    
+
+    // Build child nodes safely — no innerHTML to avoid XSS.
+    const span = document.createElement('span');
+    span.textContent = message;
+
+    const closeBtn = document.createElement('button');
+    closeBtn.className = 'ml-4 text-lg';
+    closeBtn.textContent = '\u00d7'; // × character
+    closeBtn.addEventListener('click', () => notification.remove());
+
+    notification.appendChild(span);
+    notification.appendChild(closeBtn);
     container.appendChild(notification);
-    
+
     // Auto-remove after 5 seconds
     setTimeout(() => {
         notification.remove();
@@ -116,7 +127,7 @@ document.addEventListener('keydown', function(e) {
             document.getElementById('modal-container').innerHTML = '';
         }
     }
-    
+
     // Ctrl/Cmd + N for new job
     if ((e.ctrlKey || e.metaKey) && e.key === 'n') {
         e.preventDefault();
@@ -129,15 +140,46 @@ document.addEventListener('keydown', function(e) {
  */
 document.addEventListener('DOMContentLoaded', function() {
     console.log('CRM Calendar initialized');
-    
+
     // Register HTMX extensions if needed
     if (typeof htmx !== 'undefined') {
         htmx.logAll();  // Enable logging for development
     }
+
+    /**
+     * Global listener — refresh the calendar container whenever a
+     * calendarUpdated or jobQueueUpdated event is dispatched.
+     * This keeps the grid in sync after job creation, deletion, or
+     * drag-and-drop rescheduling even if the event originates outside
+     * the Alpine component (e.g. from an HTMX hx-on callback).
+     */
+    document.body.addEventListener('calendarUpdated', refreshCalendarContainer);
+    document.body.addEventListener('jobQueueUpdated', refreshCalendarContainer);
 });
+
+/**
+ * Trigger an HTMX re-fetch of the visible calendar container.
+ * Reads year/month from hidden inputs placed by the server-rendered
+ * grid partial so the correct month is refreshed.
+ */
+function refreshCalendarContainer() {
+    const container = document.getElementById('calendar-container');
+    if (!container) return;
+
+    const yearEl  = document.getElementById('current-year');
+    const monthEl = document.getElementById('current-month');
+    if (yearEl && monthEl) {
+        htmx.ajax(
+            'GET',
+            `/calendar/container?year=${yearEl.value}&month=${monthEl.value}`,
+            '#calendar-container'
+        );
+    }
+}
 
 // Export functions for use in templates
 window.showNotification = showNotification;
 window.formatDate = formatDate;
 window.formatTime = formatTime;
 window.debounce = debounce;
+window.refreshCalendarContainer = refreshCalendarContainer;

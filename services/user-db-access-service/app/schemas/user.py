@@ -340,6 +340,16 @@ class UserListResponse(BaseModel):
     pages: int
 
 
+class EmployeeListResponse(BaseModel):
+    """Paginated employee list response."""
+
+    items: list[EmployeeWithUserResponse]
+    total: int
+    page: int
+    per_page: int
+    pages: int
+
+
 # ==============================================================================
 # Internal Schemas (Service-to-Service)
 # ==============================================================================

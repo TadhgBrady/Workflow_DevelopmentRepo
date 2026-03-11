@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 sys.path.append("../../../shared")
 from common.database import get_async_db
+from common.health import HealthChecker
 from common.schemas import HealthResponse
 
 from ..crud import (
@@ -44,19 +45,34 @@ router = APIRouter(prefix="/api/v1", tags=["jobs"])
 
 
 # ==============================================================================
-# Health Check
+# Health Check (Kubernetes Probes)
 # ==============================================================================
+
+_health_checker = HealthChecker("job-db-access-service", "1.0.0")
 
 
 @router.get("/health", response_model=HealthResponse)
 async def health_check() -> HealthResponse:
-    """Health check endpoint."""
-    return HealthResponse(
-        status="healthy",
-        service="job-service",
-        version="1.0.0",
-        timestamp=datetime.utcnow(),
-    )
+    """
+    Liveness probe — is the service running?
+
+    K8s uses this to determine if the container should be restarted.
+    Returns quickly without checking external dependencies.
+    """
+    return await _health_checker.liveness_probe()
+
+
+@router.get("/ready", response_model=HealthResponse)
+async def readiness_check(
+    db: AsyncSession = Depends(get_async_db),
+) -> HealthResponse:
+    """
+    Readiness probe — can the service handle traffic?
+
+    K8s uses this to determine if the pod should receive traffic.
+    Checks database connectivity.
+    """
+    return await _health_checker.readiness_probe(db=db, check_redis=False)
 
 
 # ==============================================================================

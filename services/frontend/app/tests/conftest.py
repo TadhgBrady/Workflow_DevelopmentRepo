@@ -8,6 +8,7 @@ manual sys.path manipulation is needed here.
 
 from collections.abc import Generator
 from datetime import date, datetime
+from typing import Any
 from unittest.mock import AsyncMock
 
 import httpx
@@ -169,9 +170,13 @@ def app() -> FastAPI:
     a mock that immediately raises ``httpx.ConnectError`` so tests
     never attempt real network calls to backend services.
 
+    The ``service_client`` module is also patched so calendar routes
+    never reach the job-bl-service.
+
     Returns:
         FastAPI: Test application instance
     """
+    from app import service_client
     from app.main import app as main_app
     from app.routes import api_proxy
 
@@ -182,11 +187,90 @@ def app() -> FastAPI:
         "Backend service unavailable (mocked for tests)"
     )
 
-    # Patch the module-level client so proxy_request() picks it up.
-    original_client = api_proxy._http_client
+    # Also mock the service_client used by calendar routes.
+    # Raising ConnectError makes every fetch* function return its
+    # safe default (empty list / None) without network access.
+    mock_sc_client = AsyncMock(spec=httpx.AsyncClient)
+    mock_sc_client.get.side_effect = httpx.ConnectError(
+        "job-bl-service unavailable (mocked for tests)"
+    )
+
+    # Patch module-level clients.
+    original_api = api_proxy._http_client
+    original_sc = service_client._http_client
     api_proxy._http_client = mock_client
+    service_client._http_client = mock_sc_client
     yield main_app
-    api_proxy._http_client = original_client
+    api_proxy._http_client = original_api
+    service_client._http_client = original_sc
+
+
+# ── Multi-day / overlapping event fixtures ─────────────────────────────
+
+
+@pytest.fixture
+def multi_day_job() -> dict[str, Any]:
+    """A single job spanning three days (Jan 15 → Jan 17)."""
+    return {
+        "id": 10,
+        "title": "Bathroom Refit",
+        "description": "Multi-day bathroom renovation",
+        "customer_id": 1,
+        "owner_id": 1,
+        "assigned_to": 2,
+        "status": "scheduled",
+        "priority": "high",
+        "start_time": "2024-01-15T08:00:00",
+        "end_time": "2024-01-17T18:00:00",
+        "all_day": False,
+        "color": "#3b82f6",
+    }
+
+
+@pytest.fixture
+def overlapping_jobs() -> list[dict[str, Any]]:
+    """Two jobs on the same day at overlapping times."""
+    return [
+        {
+            "id": 20,
+            "title": "Morning Plumbing",
+            "status": "scheduled",
+            "priority": "normal",
+            "start_time": "2024-01-15T09:00:00",
+            "end_time": "2024-01-15T12:00:00",
+            "all_day": False,
+            "color": None,
+        },
+        {
+            "id": 21,
+            "title": "Afternoon Electrical",
+            "status": "pending",
+            "priority": "urgent",
+            "start_time": "2024-01-15T11:00:00",
+            "end_time": "2024-01-15T15:00:00",
+            "all_day": False,
+            "color": "#f97316",
+        },
+    ]
+
+
+@pytest.fixture
+def calendar_api_response(
+    multi_day_job: dict[str, Any],
+    overlapping_jobs: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Simulated /jobs/calendar API response for Jan 2024.
+
+    Contains a multi-day job (spans 15→17) and two overlapping same-day
+    jobs on Jan 15.  Useful for testing ``_expand_events_into_days``.
+    """
+    return [
+        {
+            "date": "2024-01-15",
+            "jobs": [multi_day_job, *overlapping_jobs],
+            "total_jobs": 3,
+        },
+    ]
 
 
 @pytest.fixture

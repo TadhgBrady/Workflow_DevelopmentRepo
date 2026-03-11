@@ -91,10 +91,15 @@ def _from_db_response(db_data: dict) -> dict:
     bl_data: dict = dict(db_data)
 
     # name → first_name + last_name
-    name: str = bl_data.pop("name", "")
-    parts = name.split(" ", 1)
-    bl_data["first_name"] = parts[0] if parts else ""
-    bl_data["last_name"] = parts[1] if len(parts) > 1 else ""
+    raw_name: str = str(bl_data.pop("name", "") or "")
+    name = raw_name.strip()
+    if not name:
+        bl_data["first_name"] = ""
+        bl_data["last_name"] = ""
+    else:
+        parts = name.split(" ", 1)
+        bl_data["first_name"] = parts[0]
+        bl_data["last_name"] = parts[1] if len(parts) > 1 else ""
 
     # company_name → company
     bl_data["company"] = bl_data.pop("company_name", None)

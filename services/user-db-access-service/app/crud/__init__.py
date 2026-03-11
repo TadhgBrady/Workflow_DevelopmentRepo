@@ -1,5 +1,12 @@
 """CRUD package for user-service."""
 
+from .permissions import (
+    check_user_permission,
+    delete_user_permissions,
+    get_user_permissions,
+    seed_default_permissions,
+    set_user_permissions,
+)
 from .user import (
     authenticate_user,
     create_audit_log,
@@ -62,4 +69,9 @@ __all__ = [
     "upsert_platform_setting",
     "get_password_hash",
     "verify_password",
+    "check_user_permission",
+    "delete_user_permissions",
+    "get_user_permissions",
+    "seed_default_permissions",
+    "set_user_permissions",
 ]

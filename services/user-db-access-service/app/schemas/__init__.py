@@ -1,5 +1,12 @@
 """Schemas package for user-service."""
 
+from .permission import (
+    PermissionCatalogResponse,
+    PermissionCheck,
+    PermissionResponse,
+    PermissionUpdate,
+    UserPermissionsResponse,
+)
 from .user import (
     AuditLogCreate,
     AuditLogListResponse,
@@ -8,6 +15,7 @@ from .user import (
     CompanyResponse,
     CompanyUpdate,
     EmployeeCreate,
+    EmployeeListResponse,
     EmployeeResponse,
     EmployeeUpdate,
     EmployeeWithUserResponse,
@@ -33,6 +41,7 @@ __all__ = [
     "UserResponse",
     "UserListResponse",
     "EmployeeCreate",
+    "EmployeeListResponse",
     "EmployeeUpdate",
     "EmployeeResponse",
     "UserWithEmployeeResponse",
@@ -52,4 +61,9 @@ __all__ = [
     "PlatformSettingUpdate",
     "PlatformSettingResponse",
     "PlatformSettingListResponse",
+    "PermissionCatalogResponse",
+    "PermissionCheck",
+    "PermissionResponse",
+    "PermissionUpdate",
+    "UserPermissionsResponse",
 ]

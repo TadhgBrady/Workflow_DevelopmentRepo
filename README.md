@@ -1,6 +1,6 @@
 # CRM Calendar — Multi-Tenant Workflow Platform
 
-A **multi-tenant workflow and calendar management platform** for small service businesses. Built as a layered microservices application with **12 Docker services**, **535 automated tests**, and enterprise-grade security including a **superadmin** role for platform-wide administration.
+A **multi-tenant workflow and calendar management platform** for small service businesses. Built as a layered microservices application with **12 Docker services**, **778 automated tests** (612 unit + 166 integration), and enterprise-grade security including a **superadmin** role for platform-wide administration.
 
 Business owners sign up, create their company workspace, invite employees, manage customers, and schedule jobs — all within an isolated tenant that is invisible to every other business on the platform.
 
@@ -12,6 +12,7 @@ Business owners sign up, create their company workspace, invite employees, manag
 - [Architecture Overview](#architecture-overview)
 - [How the Layers Work Together](#how-the-layers-work-together)
 - [Authentication & Login Flow](#authentication--login-flow)
+- [Rate Limiting](#rate-limiting)
 - [Multi-Tenancy — Data Isolation](#multi-tenancy--data-isolation)
 - [Superadmin — Platform Administration](#superadmin--platform-administration)
 - [Request Lifecycle — End to End](#request-lifecycle--end-to-end)
@@ -41,7 +42,7 @@ CRM Calendar is a platform for trades and service businesses (plumbers, electric
 
 | Feature | What It Does |
 |---------|-------------|
-| **Calendar** | Visual month-view calendar showing all scheduled jobs. Click a day to see details, drag to reschedule. |
+| **Calendar** | Interactive calendar with **month**, **week**, and **day** views. Multi-day jobs span across cells with visual bars. Click a day for details, drag jobs from the queue to schedule them. HTMX-powered navigation for instant month/week/day switching without full reloads. |
 | **Job Management** | Create, assign, and track jobs through their lifecycle: pending → scheduled → in progress → completed. |
 | **Employee Management** | Invite team members, assign roles, track skills and hourly rates. |
 | **Customer Records** | Store customer contact details, addresses, and company information. |
@@ -277,12 +278,29 @@ async def get_current_user(token: str) -> CurrentUser:
 
 ### Rate Limiting
 
-NGINX protects the auth endpoints from brute-force attacks:
+Rate limiting is enforced at two layers:
+
+1. **NGINX gateway** for global abuse controls.
+2. **Auth service (SlowAPI)** for auth-specific endpoint throttling.
+
+#### NGINX Gateway Limits
 
 | Endpoint | Rate Limit | Purpose |
 |----------|-----------|---------|
 | `/api/v1/auth/*` | 5 requests/second per IP | Prevents password guessing |
 | `/api/v1/*` (all other API) | 30 requests/second per IP | General abuse prevention |
+
+#### Auth-Service Limits (SlowAPI)
+
+| Endpoint | Limit | Purpose |
+|---------|-------|---------|
+| `POST /api/v1/auth/login` | `5/minute` | Brute-force protection for credential login |
+| `POST /api/v1/auth/refresh` | `30/minute` | Limit token refresh abuse |
+| `POST /api/v1/auth/verify` | `100/minute` | Protect service-to-service verification endpoint |
+
+- Keyed by client IP (`X-Forwarded-For` first hop, fallback to direct client host).
+- Returns standard headers such as `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset`.
+- Exceeded limits return `429 Too Many Requests`.
 
 ---
 
@@ -1365,10 +1383,13 @@ Authentication is handled entirely in the browser — no server-side sessions:
 
 | Route | What It Renders |
 |-------|----------------|
-| `/calendar/grid` | Calendar grid (month navigation) |
-| `/calendar/day/{date}` | Day detail panel |
+| `/calendar/container` | Calendar header + grid (HTMX month navigation) |
+| `/calendar/grid` | Bare calendar grid only (backwards compat) |
+| `/calendar/week` | 7-column × time-slot weekly view |
+| `/calendar/day-view/{date}` | Single-day timeline view |
+| `/calendar/day/{date}` | Day detail modal |
 | `/calendar/job-queue` | Unscheduled job sidebar |
-| `/calendar/job-modal` | Job create/edit modal |
+| `/calendar/job-modal` | Job create/edit modal (JSON-encoded) |
 | `/customers/create-modal` | New customer modal |
 | `/customers/edit-modal/{id}` | Edit customer modal |
 | `/customers/detail/{id}` | Customer detail side-panel |
@@ -1449,7 +1470,7 @@ uvicorn app.main:app --port 8005 --reload
 
 ## Running Tests
 
-The platform includes **535 automated tests** across 9 services. Tests are per-service following microservices best practices.
+The platform includes **612 unit tests** across 9 services plus **166 integration tests**. Tests are per-service following microservices best practices.
 
 ```bash
 # Run all unit tests via Docker (per-service)
@@ -1471,16 +1492,16 @@ docker-compose exec -T frontend pytest app/tests/ -v
 
 | Service | Tests | What's Tested |
 |---------|:-----:|---------------|
-| Auth Service | 88 | Login, JWT creation, token refresh, blacklisting, session revocation, impersonation, cleanup endpoint, security |
+| Auth Service | 126 | Login, JWT creation, token refresh, blacklisting, session revocation, impersonation, cleanup endpoint, password change, security |
 | User DB Access | 87 | User CRUD, employee profiles, company CRUD, organizations, audit logs, platform settings, internal auth, 404 paths |
 | Job DB Access | 44 | Job CRUD, calendar views, queue ordering, status history, include_history param, multi-tenant isolation, 404 paths |
 | Customer DB Access | 41 | Customer CRUD, search, notes CRUD, soft-delete, reactivation, include_notes param, pagination |
 | Job BL | 58 | Tenant isolation, scheduling conflicts, calendar endpoint, assign endpoint, data enrichment, role enforcement |
-| Frontend | 95 | Page rendering, HTMX partials, auth pages (login/logout), admin portal, API proxy, calendar navigation |
+| Frontend | 134 | Page rendering, HTMX calendar partials (month/week/day/container/grid), multi-day event expansion, auth pages, admin portal, API proxy, job modal |
 | User BL | 48 | Tenant scoping, role-based access, employee invitations, company management |
 | Customer BL | 43 | Tenant isolation, field translation, notes enrichment, note update/delete endpoints, cross-tenant protection |
 | Admin BL | 31 | Organization CRUD, user endpoints, security access control, platform settings, audit logging |
-| **Total** | **535** | |
+| **Total** | **612** | |
 
 ### Unit Testing Methodology
 
@@ -1513,24 +1534,36 @@ The integration test suite uses **two complementary strategies**:
 
 ```
 tests/integration/
-├── conftest.py              # Shared fixtures: HTTP client, auth tokens, health check
-├── test_auth_flow.py        # Pairwise: auth-service ↔ user-db-access
-├── test_user_flow.py        # Pairwise: user-bl ↔ user-db-access
-├── test_customer_flow.py    # Pairwise: customer-bl ↔ customer-db-access
-├── test_job_flow.py         # Pairwise: job-bl ↔ job-db-access
-├── test_e2e_smoke.py        # Full E2E: NGINX → BL → DB-access → Postgres
-└── requirements.txt         # httpx, pytest, pytest-ordering
+├── conftest.py                  # Shared fixtures: HTTP client, auth tokens, health check
+├── test_auth_flow.py            # Pairwise: auth-service ↔ user-db-access (21 tests)
+├── test_user_flow.py            # Pairwise: user-bl ↔ user-db-access (18 tests)
+├── test_customer_flow.py        # Pairwise: customer-bl ↔ customer-db-access (12 tests)
+├── test_job_flow.py             # Pairwise: job-bl ↔ job-db-access (17 tests)
+├── test_admin_flow.py           # Superadmin org/settings/audit (20 tests)
+├── test_admin_extended.py       # Admin user detail, shadow tokens (7 tests)
+├── test_frontend_pages.py       # Frontend HTMX partials & page rendering (22 tests)
+├── test_impersonation_e2e.py    # Impersonation flow & shadow tokens (14 tests)
+├── test_rbac_negative.py        # RBAC negative path enforcement (19 tests)
+├── test_cross_tenant_isolation.py # Cross-tenant data isolation (7 tests)
+├── test_e2e_smoke.py            # Full E2E: NGINX → BL → DB → Postgres (9 tests)
+└── requirements.txt             # httpx, pytest, pytest-ordering
 ```
 
 ### What's Covered
 
 | Test File | Tests | What's Validated |
 |-----------|:-----:|-----------------|
-| `test_auth_flow.py` | 10 | Login (valid/invalid), token verify, /auth/me, refresh, logout + blacklist |
-| `test_user_flow.py` | 5 | List users (tenant-scoped), get user by ID, list employees, auth required |
-| `test_customer_flow.py` | 6 | Customer CRUD (create, update, delete), customer notes, auth required |
-| `test_job_flow.py` | 8 | Job CRUD, calendar endpoint, queue endpoint, status update, auth required |
-| `test_e2e_smoke.py` | 8 | Health checks, NGINX routing to all services, internal routes blocked, full business workflow (create customer → create job → update status → verify calendar) |
+| `test_auth_flow.py` | 21 | Login (valid/invalid/missing), token verify, /auth/me, refresh, logout + blacklist, password change, session revocation |
+| `test_user_flow.py` | 18 | List users (tenant-scoped), get user by ID, list employees, create/update/deactivate user, invite employee, company CRUD, auth required |
+| `test_customer_flow.py` | 12 | Customer CRUD (create, update, delete), customer notes CRUD, search, auth required |
+| `test_job_flow.py` | 17 | Job CRUD, multi-day calendar spanning, calendar day structure, queue endpoint, status update, assignment, scheduling, conflict detection, RBAC enforcement |
+| `test_admin_flow.py` | 20 | Org CRUD, suspend/unsuspend, audit logs, platform settings, admin user listing, RBAC guards |
+| `test_admin_extended.py` | 7 | Admin user detail, shadow-token CRUD, impersonation audit entries |
+| `test_frontend_pages.py` | 22 | Calendar HTMX partials (container, grid, week, day-view, day, job-queue, job-modal), month navigation + year boundaries, page rendering (login, customers, employees, admin), static assets |
+| `test_impersonation_e2e.py` | 14 | Impersonation flow, shadow token access, superadmin-to-superadmin blocked |
+| `test_rbac_negative.py` | 19 | Viewer/employee/manager/admin role restrictions, unauthenticated access |
+| `test_cross_tenant_isolation.py` | 7 | Cross-tenant data isolation, deactivated user login blocked |
+| `test_e2e_smoke.py` | 9 | Health checks, NGINX routing to all services, internal routes blocked, full business workflow |
 
 ### Running Integration Tests Locally
 
@@ -1604,7 +1637,13 @@ yr4-projectdevelopmentrepo/
 │       ├── test_auth_flow.py       # Pairwise: auth ↔ user-db-access
 │       ├── test_user_flow.py       # Pairwise: user-bl ↔ user-db-access
 │       ├── test_customer_flow.py   # Pairwise: customer-bl ↔ customer-db-access
-│       ├── test_job_flow.py        # Pairwise: job-bl ↔ job-db-access
+│       ├── test_job_flow.py        # Pairwise: job-bl ↔ job-db-access + multi-day calendar
+│       ├── test_admin_flow.py      # Superadmin org/settings/audit
+│       ├── test_admin_extended.py  # Admin user detail, shadow tokens
+│       ├── test_frontend_pages.py  # Frontend page & HTMX partial rendering
+│       ├── test_impersonation_e2e.py # Impersonation flow & shadow tokens
+│       ├── test_rbac_negative.py   # RBAC negative path enforcement
+│       ├── test_cross_tenant_isolation.py # Cross-tenant data isolation
 │       ├── test_e2e_smoke.py       # Full E2E through NGINX
 │       └── requirements.txt        # httpx, pytest, pytest-ordering
 │
@@ -2017,7 +2056,7 @@ Aikido is configured via a single GitLab CI/CD variable:
 | | NGINX 1.25 | Reverse proxy, rate limiting, security |
 | | PostgreSQL 15 | Relational database (9 tables, triggers) |
 | | Redis 7 | Caching + token blacklist (128 MB, LRU) |
-| | pytest | Testing framework (535 tests) |
+| | pytest | Testing framework (778 tests: 612 unit + 166 integration) |
 
 ---
 
@@ -2052,6 +2091,20 @@ Aikido is configured via a single GitLab CI/CD variable:
 - **Added `pyproject.toml`** for unified Ruff, Bandit, mypy, and pytest configuration
 - **Added `ci/.gitleaks.toml`** allowlist for known test/CI secrets
 - All CI jobs now print **formatted summary blocks** at the bottom of output with `✅`/`❌` indicators
+
+**March 4, 2026** — Calendar overhaul (branch: `calendar-page-fixing`):
+- **Complete calendar rewrite** — month, week, and day views all working with HTMX-powered navigation
+- **Multi-day job spanning** — jobs that cross midnight now render as continuous bars across every spanned day cell in the month grid, with `is_first_day` / `is_last_day` / `is_continuation` flags for visual styling (rounded corners, arrow indicators)
+- **New `/calendar/container` partial** — swaps header + grid together via HTMX so month name, navigation arrows, and grid stay in sync (fixes stale-header bug)
+- **Week view** (`/calendar/week`) — 7-column × 34-row time-slot grid (06:00–22:30) with event chips and sticky day headers
+- **Day timeline view** (`/calendar/day-view/{date}`) — single-column timeline with prev/next navigation and all-day event banner
+- **Job modal fix** — added `hx-ext="json-enc"` for correct JSON form submission; date + time inputs are now combined into ISO datetime hidden fields before HTMX sends
+- **Server-side event rendering** — new `service_client.py` fetches calendar/queue/job data from job-bl-service with auth forwarding and graceful degradation on failure
+- **BL service multi-day fix** — `get_calendar_view` in job-bl-service now iterates each job's start → end range and emits the job on every spanned date (was only emitting on start date)
+- **55 calendar unit tests** (up from 11) covering all routes, HTMX partials, multi-day expansion, overlapping events, `_parse_event_date`, `_week_dates`, view switching, and job modal
+- **22 calendar integration tests** added — HTMX partial rendering through NGINX, month navigation with year-boundary handling, job modal pre-fill, multi-day job calendar API spanning verification
+- **Frontend test coverage:** 134 tests, 95% coverage (92% on calendar.py, 100% on test files)
+- **Lint cleanup** — fixed deprecated `typing.Dict` → `dict`, import ordering, and unused imports across all integration test files (170 fixes)
 
 **February 15, 2026** — Comprehensive test audit and improvements:
 - **Test coverage increased from 309 to 417 tests** (+108 tests, 35% increase)

@@ -38,6 +38,7 @@ _CK_USER = "user:bl:user"
 _CK_USERS = "user:bl:users"
 _CK_EMPLOYEES = "user:bl:employees"
 _CK_COMPANY = "user:bl:company"
+_CK_PERMS = "user:bl:perms"
 
 
 # ==============================================================================
@@ -178,17 +179,21 @@ async def get_employees_by_owner(
     owner_id: int,
     skip: int = 0,
     limit: int = 100,
-) -> list[dict]:
+    search: str | None = None,
+) -> dict:
     """Fetch employees belonging to an owner (cached)."""
-    cache_key = f"{_CK_EMPLOYEES}:{owner_id}:{skip}:{limit}"
+    cache_key = f"{_CK_EMPLOYEES}:{owner_id}:{skip}:{limit}:{search}"
     cached = await cache_get(cache_key)
     if cached is not None:
         return cached
 
     try:
+        params: dict[str, Any] = {"skip": skip, "limit": limit}
+        if search:
+            params["search"] = search
         resp = await _client.get(
             f"{_API}/users/{owner_id}/employees",
-            params={"skip": skip, "limit": limit},
+            params=params,
         )
         data = await _handle_response(resp)
         await cache_set(cache_key, data, settings.cache_ttl_medium)
@@ -213,6 +218,7 @@ async def update_employee(employee_id: int, payload: dict) -> dict:
     try:
         resp = await _client.put(f"{_API}/employees/{employee_id}", json=payload)
         data = await _handle_response(resp)
+        await cache_delete(f"{_CK_EMPLOYEES}:single:{employee_id}")
         await cache_delete_pattern(f"{_CK_EMPLOYEES}:*")
         return data
     except httpx.ConnectError:
@@ -263,5 +269,94 @@ async def update_company(company_id: int, payload: dict) -> dict:
         data = await _handle_response(resp)
         await cache_delete(f"{_CK_COMPANY}:{company_id}")
         return data
+    except httpx.ConnectError:
+        raise _service_unavailable()
+
+
+# ==============================================================================
+# Permission Operations
+# ==============================================================================
+
+
+async def get_permission_catalog() -> dict:
+    """Fetch the full permission catalog with per-role defaults."""
+    try:
+        resp = await _client.get(f"{_API}/permissions/catalog")
+        return await _handle_response(resp)
+    except httpx.ConnectError:
+        raise _service_unavailable()
+
+
+async def get_user_permissions(owner_id: int, user_id: int) -> dict:
+    """Fetch all permission grants for a user within a tenant (cached)."""
+    cache_key = f"{_CK_PERMS}:{owner_id}:{user_id}"
+    cached = await cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    try:
+        resp = await _client.get(f"{_API}/permissions/{owner_id}/{user_id}")
+        data = await _handle_response(resp)
+        await cache_set(cache_key, data, settings.cache_ttl_medium)
+        return data
+    except httpx.ConnectError:
+        raise _service_unavailable()
+
+
+async def update_user_permissions(
+    owner_id: int, user_id: int, permissions: dict[str, bool]
+) -> dict:
+    """Bulk upsert permission grants for a user and invalidate cache."""
+    try:
+        resp = await _client.put(
+            f"{_API}/permissions/{owner_id}/{user_id}",
+            json={"permissions": permissions},
+        )
+        data = await _handle_response(resp)
+        await cache_delete(f"{_CK_PERMS}:{owner_id}:{user_id}")
+        return data
+    except httpx.ConnectError:
+        raise _service_unavailable()
+
+
+async def seed_user_permissions(owner_id: int, user_id: int, role: str) -> dict:
+    """Seed default permissions for a newly created user."""
+    try:
+        resp = await _client.post(
+            f"{_API}/permissions/{owner_id}/{user_id}/seed",
+            params={"role": role},
+        )
+        data = await _handle_response(resp)
+        await cache_delete(f"{_CK_PERMS}:{owner_id}:{user_id}")
+        return data
+    except httpx.ConnectError:
+        raise _service_unavailable()
+
+
+async def get_audit_logs(
+    *,
+    organization_id: int,
+    page: int = 1,
+    per_page: int = 100,
+    actor_id: int | None = None,
+    action: str | None = None,
+    resource_type: str | None = None,
+) -> dict:
+    """Fetch tenant-scoped audit log entries from the DB-access layer."""
+    params: dict[str, Any] = {
+        "page": page,
+        "per_page": per_page,
+        "organization_id": organization_id,
+    }
+    if actor_id is not None:
+        params["actor_id"] = actor_id
+    if action is not None:
+        params["action"] = action
+    if resource_type is not None:
+        params["resource_type"] = resource_type
+
+    try:
+        resp = await _client.get(f"{_API}/audit-logs", params=params)
+        return await _handle_response(resp)
     except httpx.ConnectError:
         raise _service_unavailable()

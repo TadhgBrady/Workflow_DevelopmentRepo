@@ -10,13 +10,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 sys.path.append("../../../shared")
-from datetime import datetime
 
 from common.database import get_async_db
 from common.exceptions import ConflictError, NotFoundError
+from common.health import HealthChecker
 from common.schemas import HealthResponse
 
 from ..crud import (
+    check_user_permission,
     create_audit_log,
     create_company,
     create_employee,
@@ -35,7 +36,10 @@ from ..crud import (
     get_platform_settings,
     get_user,
     get_user_by_email,
+    get_user_permissions,
     get_users,
+    seed_default_permissions,
+    set_user_permissions,
     suspend_organization,
     unsuspend_organization,
     update_company,
@@ -44,6 +48,7 @@ from ..crud import (
     update_user,
     upsert_platform_setting,
 )
+from ..models.permission import DEFAULT_ROLE_PERMISSIONS, PERMISSION_CATALOG
 from ..models.user import UserRole
 from ..schemas import (
     AuditLogCreate,
@@ -53,6 +58,7 @@ from ..schemas import (
     CompanyResponse,
     CompanyUpdate,
     EmployeeCreate,
+    EmployeeListResponse,
     EmployeeResponse,
     EmployeeUpdate,
     EmployeeWithUserResponse,
@@ -60,11 +66,15 @@ from ..schemas import (
     OrganizationResponse,
     OrganizationUpdate,
     PasswordUpdate,
+    PermissionCatalogResponse,
+    PermissionCheck,
+    PermissionUpdate,
     PlatformSettingListResponse,
     PlatformSettingResponse,
     PlatformSettingUpdate,
     UserCreate,
     UserListResponse,
+    UserPermissionsResponse,
     UserResponse,
     UserUpdate,
     UserWithEmployeeResponse,
@@ -75,23 +85,34 @@ router = APIRouter(prefix="/api/v1", tags=["users"])
 
 
 # ==============================================================================
-# Health Check
+# Health Check (Kubernetes Probes)
 # ==============================================================================
+
+_health_checker = HealthChecker("user-db-access-service", "1.0.0")
 
 
 @router.get("/health", response_model=HealthResponse)
 async def health_check() -> HealthResponse:
     """
-    Health check endpoint.
+    Liveness probe — is the service running?
 
-    Returns service health status for monitoring and load balancers.
+    K8s uses this to determine if the container should be restarted.
+    Returns quickly without checking external dependencies.
     """
-    return HealthResponse(
-        status="healthy",
-        service="user-service",
-        version="1.0.0",
-        timestamp=datetime.utcnow(),
-    )
+    return await _health_checker.liveness_probe()
+
+
+@router.get("/ready", response_model=HealthResponse)
+async def readiness_check(
+    db: AsyncSession = Depends(get_async_db),
+) -> HealthResponse:
+    """
+    Readiness probe — can the service handle traffic?
+
+    K8s uses this to determine if the pod should receive traffic.
+    Checks database connectivity.
+    """
+    return await _health_checker.readiness_probe(db=db, check_redis=False)
 
 
 # ==============================================================================
@@ -438,13 +459,14 @@ async def update_employee_details(
     )
 
 
-@router.get("/users/{user_id}/employees", response_model=list[EmployeeWithUserResponse])
+@router.get("/users/{user_id}/employees", response_model=EmployeeListResponse)
 async def list_user_employees(
     user_id: int,
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
+    search: str | None = Query(None),
     db: AsyncSession = Depends(get_async_db),
-) -> list[EmployeeWithUserResponse]:
+) -> EmployeeListResponse:
     """
     List all employees under a specific owner with user information.
 
@@ -457,10 +479,10 @@ async def list_user_employees(
     Returns:
         list[EmployeeWithUserResponse]: List of employees with associated user data
     """
-    employees, _ = await get_employees_by_owner(db, user_id, skip, limit)
+    employees, total = await get_employees_by_owner(db, user_id, skip, limit, search)
 
     # Build enriched response with user data
-    return [
+    items = [
         EmployeeWithUserResponse(
             **EmployeeResponse.model_validate(e).model_dump(),
             first_name=e.user.first_name,
@@ -469,6 +491,16 @@ async def list_user_employees(
         )
         for e in employees
     ]
+
+    page = (skip // limit) + 1
+    pages = (total + limit - 1) // limit if total > 0 else 0
+    return EmployeeListResponse(
+        items=items,
+        total=total,
+        page=page,
+        per_page=limit,
+        pages=pages,
+    )
 
 
 # ==============================================================================
@@ -914,3 +946,165 @@ async def update_platform_setting_endpoint(
     """
     setting = await upsert_platform_setting(db, key, setting_data)
     return PlatformSettingResponse.model_validate(setting)
+
+
+# ==============================================================================
+# Permission Endpoints
+# ==============================================================================
+
+
+@router.get("/permissions/catalog", response_model=PermissionCatalogResponse)
+async def get_permission_catalog() -> PermissionCatalogResponse:
+    """
+    Return the full permission catalog and per-role defaults.
+
+    No database access needed — the catalog is defined in code.
+    Used by user-bl-service for the settings UI.
+    """
+    return PermissionCatalogResponse(
+        permissions=list(PERMISSION_CATALOG),
+        defaults={
+            role: sorted(perms) for role, perms in DEFAULT_ROLE_PERMISSIONS.items()
+        },
+    )
+
+
+@router.get(
+    "/permissions/{owner_id}/{user_id}",
+    response_model=UserPermissionsResponse,
+)
+async def get_permissions_for_user(
+    owner_id: int,
+    user_id: int,
+    db: AsyncSession = Depends(get_async_db),
+) -> UserPermissionsResponse:
+    """
+    Get all permissions for a specific user within a tenant.
+
+    Args:
+        owner_id: Tenant isolation key.
+        user_id:  Target user.
+        db:       Async database session.
+
+    Returns:
+        UserPermissionsResponse with permission map.
+    """
+    perms = await get_user_permissions(db, user_id=user_id, owner_id=owner_id)
+    return UserPermissionsResponse(
+        user_id=user_id,
+        owner_id=owner_id,
+        permissions=perms,
+    )
+
+
+@router.put(
+    "/permissions/{owner_id}/{user_id}",
+    response_model=UserPermissionsResponse,
+)
+async def update_permissions_for_user(
+    owner_id: int,
+    user_id: int,
+    payload: PermissionUpdate,
+    db: AsyncSession = Depends(get_async_db),
+) -> UserPermissionsResponse:
+    """
+    Bulk-upsert permissions for a user.
+
+    Unknown permission names are silently ignored.
+
+    Args:
+        owner_id: Tenant isolation key.
+        user_id:  Target user.
+        payload:  Map of permission name → granted flag.
+        db:       Async database session.
+
+    Returns:
+        UserPermissionsResponse with the full permission map after upsert.
+    """
+    perms = await set_user_permissions(
+        db,
+        user_id=user_id,
+        owner_id=owner_id,
+        permissions=payload.permissions,
+    )
+    return UserPermissionsResponse(
+        user_id=user_id,
+        owner_id=owner_id,
+        permissions=perms,
+    )
+
+
+@router.get(
+    "/permissions/{owner_id}/{user_id}/check/{permission}",
+    response_model=PermissionCheck,
+)
+async def check_permission_for_user(
+    owner_id: int,
+    user_id: int,
+    permission: str,
+    db: AsyncSession = Depends(get_async_db),
+) -> PermissionCheck:
+    """
+    Check whether a single permission is granted for a user.
+
+    Called by BL services at request-time to enforce fine-grained
+    permission checks for subordinate users.
+
+    Args:
+        owner_id:   Tenant isolation key.
+        user_id:    Target user.
+        permission: Permission name to check.
+        db:         Async database session.
+
+    Returns:
+        PermissionCheck indicating whether the permission is granted.
+    """
+    granted = await check_user_permission(
+        db,
+        user_id=user_id,
+        owner_id=owner_id,
+        permission=permission,
+    )
+    return PermissionCheck(
+        user_id=user_id,
+        permission=permission,
+        granted=granted,
+    )
+
+
+@router.post(
+    "/permissions/{owner_id}/{user_id}/seed",
+    response_model=UserPermissionsResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def seed_permissions_for_user(
+    owner_id: int,
+    user_id: int,
+    role: str = Query(..., description="User role for default permissions"),
+    db: AsyncSession = Depends(get_async_db),
+) -> UserPermissionsResponse:
+    """
+    Seed default permissions for a newly created subordinate user.
+
+    Idempotent — existing rows are not overwritten.
+
+    Args:
+        owner_id: Tenant isolation key.
+        user_id:  The new subordinate user.
+        role:     User role (manager, employee, viewer).
+        db:       Async database session.
+
+    Returns:
+        UserPermissionsResponse with the full permission map.
+    """
+    perms = await seed_default_permissions(
+        db,
+        user_id=user_id,
+        owner_id=owner_id,
+        role=role,
+    )
+    return UserPermissionsResponse(
+        user_id=user_id,
+        owner_id=owner_id,
+        permissions=perms,
+    )

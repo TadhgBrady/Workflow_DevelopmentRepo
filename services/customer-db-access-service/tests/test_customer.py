@@ -175,7 +175,7 @@ class TestCustomerAPI:
         assert response.status_code == 200
         data = response.json()
         assert data["status"] == "healthy"
-        assert data["service"] == "customer-service"
+        assert data["service"] == "customer-db-access-service"
 
     async def test_create_customer_endpoint(
         self, client: AsyncClient, sample_customer_data: dict
@@ -401,9 +401,12 @@ class TestCustomerSearchAndFiltering:
         await create_customer(db_session, CustomerCreate(**tenant1_data))
         await create_customer(db_session, CustomerCreate(**tenant2_data))
 
-        results, _ = await get_customers(db_session, owner_id=1, search="Customer")
+        results, total = await get_customers(db_session, owner_id=1, search="Customer")
 
+        assert total == 1
+        assert len(results) == 1
         assert all(c.owner_id == 1 for c in results)
+        assert results[0].name == "Tenant 1 Customer"
 
 
 # ==============================================================================
@@ -443,6 +446,12 @@ class TestCustomerNoteManagement:
 
         assert total == 3
         assert len(notes) == 3
+        # Verify descending order: newest (Note 2) first, oldest (Note 0) last
+        assert notes[0].content == "Note 2"
+        assert notes[1].content == "Note 1"
+        assert notes[2].content == "Note 0"
+        for i in range(len(notes) - 1):
+            assert notes[i].created_at >= notes[i + 1].created_at
 
     async def test_customer_with_no_notes(
         self, db_session: AsyncSession, sample_customer_data: dict

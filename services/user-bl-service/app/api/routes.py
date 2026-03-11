@@ -16,31 +16,40 @@ GET    /api/v1/employees            – List employees in tenant.
 POST   /api/v1/employees            – Add employee details.
 GET    /api/v1/employees/{id}       – Get employee details.
 PUT    /api/v1/employees/{id}       – Update employee details.
+DELETE /api/v1/employees/{id}       – Deactivate employee (soft-delete user).
 GET    /api/v1/health               – Health check.
 """
 
+import logging
 import sys
-from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+
+logger = logging.getLogger(__name__)
 
 sys.path.append("../../../shared")
+from common.audit import log_action
+from common.health import HealthChecker
 from common.schemas import HealthResponse
 
 from .. import service_client
 from ..dependencies import (
     CurrentUser,
     get_current_user,
+    require_permission,
     require_role,
     verify_tenant_access,
 )
 from ..schemas import (
+    AuditLogListResponse,
     CompanyResponse,
     CompanyUpdateRequest,
     EmployeeCreateRequest,
+    EmployeeListResponse,
     EmployeeResponse,
     EmployeeUpdateRequest,
     InviteEmployeeRequest,
+    PermissionUpdateRequest,
     UserCreateRequest,
     UserListResponse,
     UserResponse,
@@ -51,19 +60,43 @@ from ..schemas import (
 router = APIRouter(prefix="/api/v1", tags=["users"])
 
 
+def _audit_scope_id(current_user: CurrentUser) -> int | None:
+    """Resolve the tenant audit-scope identifier for the current user."""
+    return current_user.organization_id or current_user.company_id
+
+
 # ==============================================================================
-# Health Check
+# Health Check (Kubernetes Probes)
 # ==============================================================================
+
+_health_checker = HealthChecker("user-service", "1.0.0")
 
 
 @router.get("/health", response_model=HealthResponse)
 async def health_check() -> HealthResponse:
-    """Health check endpoint for monitoring and load balancers."""
-    return HealthResponse(
-        status="healthy",
-        service="user-service",
-        version="1.0.0",
-        timestamp=datetime.utcnow(),
+    """
+    Liveness probe — is the service running?
+
+    K8s uses this to determine if the container should be restarted.
+    Returns quickly without checking external dependencies.
+    """
+    return await _health_checker.liveness_probe()
+
+
+@router.get("/ready", response_model=HealthResponse)
+async def readiness_check() -> HealthResponse:
+    """
+    Readiness probe — can the service handle traffic?
+
+    K8s uses this to determine if the pod should receive traffic.
+    Checks dependent services (auth, user-db-access, and optionally Redis).
+    """
+    return await _health_checker.readiness_probe(
+        db=None,  # User BL doesn't touch DB directly
+        check_redis=True,
+        check_services={
+            "user-db-access": "http://user-db-access-service:8001",
+        },
     )
 
 
@@ -97,7 +130,7 @@ async def list_users(
 @router.post("/users", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 async def create_user(
     body: UserCreateRequest,
-    current_user: CurrentUser = Depends(require_role("owner", "admin")),
+    current_user: CurrentUser = Depends(require_permission("users.invite")),
 ) -> dict:
     """
     Create a new user under the current tenant.
@@ -106,9 +139,23 @@ async def create_user(
     The ``owner_id`` is set to the caller's tenant automatically.
     """
     payload = body.model_dump()
-    payload["owner_id"] = current_user.owner_id
+    payload["owner_id"] = current_user.effective_owner_id
     payload["company_id"] = current_user.company_id
-    return await service_client.create_user(payload)
+    user_data = await service_client.create_user(payload)
+
+    # Seed role-based default permissions for the new user
+    try:
+        await service_client.seed_user_permissions(
+            owner_id=current_user.effective_owner_id,
+            user_id=user_data["id"],
+            role=payload.get("role", "employee"),
+        )
+    except Exception:
+        # Non-critical — user is created even if seeding fails.
+        # Permissions can be set later via the Settings page.
+        logger.warning("Failed to seed permissions for user %s", user_data["id"])
+
+    return user_data
 
 
 @router.get("/users/{user_id}", response_model=UserWithEmployeeResponse)
@@ -174,7 +221,7 @@ async def update_user(
 @router.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_user(
     user_id: int,
-    current_user: CurrentUser = Depends(require_role("owner", "admin")),
+    current_user: CurrentUser = Depends(require_permission("users.deactivate")),
 ) -> None:
     """
     Deactivate a user.  Only owners/admins may do this.
@@ -225,7 +272,8 @@ async def get_company(
 @router.put("/company", response_model=CompanyResponse)
 async def update_company(
     body: CompanyUpdateRequest,
-    current_user: CurrentUser = Depends(require_role("owner", "admin")),
+    current_user: CurrentUser = Depends(require_permission("company.update")),
+    request: Request = None,
 ) -> dict:
     """
     Update the current user's company details.
@@ -238,7 +286,19 @@ async def update_company(
             detail="No company associated with this account",
         )
     payload = body.model_dump(exclude_unset=True)
-    return await service_client.update_company(current_user.company_id, payload)
+    company = await service_client.update_company(current_user.company_id, payload)
+
+    await log_action(
+        actor=current_user,
+        organization_id=_audit_scope_id(current_user),
+        action="company.update",
+        resource_type="company",
+        resource_id=str(current_user.company_id),
+        details={"updated_fields": sorted(payload.keys())},
+        ip_address=request.client.host if request and request.client else None,
+    )
+
+    return company
 
 
 # ==============================================================================
@@ -253,7 +313,8 @@ async def update_company(
 )
 async def invite_employee(
     body: InviteEmployeeRequest,
-    current_user: CurrentUser = Depends(require_role("owner", "admin")),
+    current_user: CurrentUser = Depends(require_permission("users.invite")),
+    request: Request = None,
 ) -> dict:
     """
     Create a user **and** their employee details in one request.
@@ -269,10 +330,23 @@ async def invite_employee(
         "last_name": body.last_name,
         "phone": body.phone,
         "role": "employee",
-        "owner_id": current_user.owner_id,
+        "owner_id": current_user.effective_owner_id,
         "company_id": current_user.company_id,
     }
     user_data = await service_client.create_user(user_payload)
+
+    # Seed role-based default permissions for the new employee user
+    try:
+        await service_client.seed_user_permissions(
+            owner_id=current_user.effective_owner_id,
+            user_id=user_data["id"],
+            role="employee",
+        )
+    except Exception:
+        # Non-critical — employee is created even if seeding fails.
+        logger.warning(
+            "Failed to seed permissions for employee user %s", user_data["id"]
+        )
 
     # Step 2 — Create employee details
     emp_payload = {
@@ -290,6 +364,21 @@ async def invite_employee(
     emp_data["email"] = user_data["email"]
 
     user_data["employee_details"] = emp_data
+
+    await log_action(
+        actor=current_user,
+        organization_id=_audit_scope_id(current_user),
+        action="employee.invite",
+        resource_type="employee",
+        resource_id=str(emp_data["id"]),
+        details={
+            "user_id": user_data["id"],
+            "email": user_data["email"],
+            "role": user_data.get("role"),
+        },
+        ip_address=request.client.host if request and request.client else None,
+    )
+
     return user_data
 
 
@@ -298,12 +387,13 @@ async def invite_employee(
 # ==============================================================================
 
 
-@router.get("/employees", response_model=list[EmployeeResponse])
+@router.get("/employees", response_model=EmployeeListResponse)
 async def list_employees(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
+    search: str | None = Query(None),
     current_user: CurrentUser = Depends(get_current_user),
-) -> list[dict]:
+) -> dict:
     """
     List all employees in the current tenant.
     """
@@ -311,6 +401,7 @@ async def list_employees(
         owner_id=current_user.owner_id,
         skip=skip,
         limit=limit,
+        search=search,
     )
 
 
@@ -321,7 +412,7 @@ async def list_employees(
 )
 async def create_employee(
     body: EmployeeCreateRequest,
-    current_user: CurrentUser = Depends(require_role("owner", "admin")),
+    current_user: CurrentUser = Depends(require_permission("employees.create")),
 ) -> dict:
     """
     Create employee details for an existing user.
@@ -363,7 +454,8 @@ async def get_employee(
 async def update_employee(
     employee_id: int,
     body: EmployeeUpdateRequest,
-    current_user: CurrentUser = Depends(require_role("owner", "admin")),
+    current_user: CurrentUser = Depends(require_permission("employees.edit")),
+    request: Request = None,
 ) -> dict:
     """
     Update employee details.
@@ -380,4 +472,174 @@ async def update_employee(
         )
 
     payload = body.model_dump(exclude_unset=True)
-    return await service_client.update_employee(employee_id, payload)
+    employee = await service_client.update_employee(employee_id, payload)
+
+    await log_action(
+        actor=current_user,
+        organization_id=_audit_scope_id(current_user),
+        action="employee.update",
+        resource_type="employee",
+        resource_id=str(employee_id),
+        details={"updated_fields": sorted(payload.keys())},
+        ip_address=request.client.host if request and request.client else None,
+    )
+
+    return employee
+
+
+@router.delete("/employees/{employee_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_employee(
+    employee_id: int,
+    current_user: CurrentUser = Depends(require_permission("employees.delete")),
+    request: Request = None,
+) -> None:
+    """
+    Deactivate the user account linked to an employee.
+
+    Fetches the employee to obtain its ``user_id``, verifies tenant
+    isolation, then soft-deletes the underlying user record
+    (``is_active = False``).
+    """
+    employee_data = await service_client.get_employee(employee_id)
+    if not verify_tenant_access(current_user, employee_data.get("owner_id")):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: employee belongs to a different tenant",
+        )
+
+    user_id = employee_data.get("user_id")
+    if not user_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Employee has no linked user account",
+        )
+
+    # Prevent deleting yourself
+    if current_user.user_id == int(user_id):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot deactivate your own account",
+        )
+
+    await service_client.delete_user(user_id)
+
+    await log_action(
+        actor=current_user,
+        organization_id=_audit_scope_id(current_user),
+        action="employee.deactivate",
+        resource_type="employee",
+        resource_id=str(employee_id),
+        details={
+            "user_id": user_id,
+            "email": employee_data.get("email"),
+        },
+        ip_address=request.client.host if request and request.client else None,
+    )
+
+
+# ==============================================================================
+# Permission Management (Tenant-Scoped)
+# ==============================================================================
+
+
+@router.get("/permissions/catalog")
+async def get_permission_catalog(
+    current_user: CurrentUser = Depends(get_current_user),
+) -> dict:
+    """Return the full permission catalog with per-role defaults."""
+    return await service_client.get_permission_catalog()
+
+
+@router.get("/users/{user_id}/permissions")
+async def get_user_permissions(
+    user_id: int,
+    current_user: CurrentUser = Depends(require_role("owner", "admin")),
+) -> dict:
+    """
+    Get permission grants for a specific user in the tenant.
+
+    Only owners and admins may view another user's permissions.
+    """
+    target = await service_client.get_user(user_id)
+    if not verify_tenant_access(current_user, target.get("owner_id")):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: user belongs to a different tenant",
+        )
+
+    return await service_client.get_user_permissions(
+        current_user.effective_owner_id, user_id
+    )
+
+
+@router.put("/users/{user_id}/permissions")
+async def update_user_permissions(
+    user_id: int,
+    body: PermissionUpdateRequest,
+    current_user: CurrentUser = Depends(require_role("owner", "admin")),
+    request: Request = None,
+) -> dict:
+    """
+    Bulk upsert permission grants for a specific user.
+
+    Only owners and admins may modify permissions.
+    Prevents modifying your own permissions.
+    """
+    if current_user.user_id == user_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot modify your own permissions",
+        )
+
+    target = await service_client.get_user(user_id)
+    if not verify_tenant_access(current_user, target.get("owner_id")):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: user belongs to a different tenant",
+        )
+
+    permissions = await service_client.update_user_permissions(
+        current_user.effective_owner_id, user_id, body.permissions
+    )
+
+    await log_action(
+        actor=current_user,
+        organization_id=_audit_scope_id(current_user),
+        action="permissions.update",
+        resource_type="user",
+        resource_id=str(user_id),
+        details={
+            "target_email": target.get("email"),
+            "permissions": body.permissions,
+        },
+        ip_address=request.client.host if request and request.client else None,
+    )
+
+    return permissions
+
+
+@router.get("/audit-logs", response_model=AuditLogListResponse)
+async def list_audit_logs(
+    page: int = Query(1, ge=1),
+    per_page: int = Query(100, ge=1, le=200),
+    actor_id: int | None = Query(None),
+    action: str | None = Query(None),
+    resource_type: str | None = Query(None),
+    current_user: CurrentUser = Depends(require_role("owner", "admin")),
+) -> dict:
+    """Return tenant-scoped audit log entries for owner/admin settings views."""
+    scope_id = _audit_scope_id(current_user)
+    if scope_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No audit scope associated with this account",
+        )
+
+    return await service_client.get_audit_logs(
+        organization_id=scope_id,
+        page=page,
+        per_page=per_page,
+        actor_id=actor_id,
+        action=action,
+        resource_type=resource_type,
+    )

@@ -12,6 +12,7 @@ Re-exports
 * ``get_current_user``    — FastAPI dependency (validates token via auth-service).
 * ``require_role``        — FastAPI dependency factory (role hierarchy check).
 * ``require_superadmin``  — FastAPI dependency (superadmin-only access).
+* ``require_permission``  — FastAPI dependency factory (fine-grained permission check).
 * ``verify_tenant_access``— helper to enforce tenant isolation boundaries.
 * ``ROLE_HIERARCHY``      — numeric role ranking dict.
 
@@ -39,12 +40,18 @@ from common.config import settings
 # ---------------------------------------------------------------------------
 # Instantiate service-specific auth dependencies by binding to the
 # auth-service URL from centralised config.  The factory returns a
-# tuple of three callables ready for use in ``Depends()``.
+# tuple of four callables ready for use in ``Depends()``.
 # ---------------------------------------------------------------------------
 _auth_url: str = getattr(settings, "auth_service_url", "http://auth-service:8005")
+_user_svc_url: str = getattr(
+    settings, "user_service_url", "http://user-db-access-service:8001"
+)
 
-get_current_user, require_role, require_superadmin = create_auth_dependencies(
-    auth_service_url=_auth_url,
+get_current_user, require_role, require_superadmin, require_permission = (
+    create_auth_dependencies(
+        auth_service_url=_auth_url,
+        user_service_url=_user_svc_url,
+    )
 )
 
 # ---------------------------------------------------------------------------
@@ -54,6 +61,7 @@ __all__ = [
     "CurrentUser",
     "ROLE_HIERARCHY",
     "get_current_user",
+    "require_permission",
     "require_role",
     "require_superadmin",
     "verify_tenant_access",
