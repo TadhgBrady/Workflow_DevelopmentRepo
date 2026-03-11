@@ -185,7 +185,7 @@ async def get_job(job_id: int) -> dict:
             if emp_ids:
                 data["assigned_to"] = emp_ids[0]
         except Exception:
-            pass
+            logger.debug("Failed to fetch employee assignments for job %s", job_id)
 
         await cache_set(cache_key, data, settings.cache_ttl_medium)
         return data
