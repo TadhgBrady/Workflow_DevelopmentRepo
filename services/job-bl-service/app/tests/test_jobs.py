@@ -731,12 +731,12 @@ class TestCalendarEndpoint:
 class TestAssignEndpoint:
     """Tests for POST /api/v1/jobs/{id}/assign."""
 
-    @patch("app.service_client.update_job", new_callable=AsyncMock)
+    @patch("app.service_client.assign_employee_to_job", new_callable=AsyncMock)
     @patch("app.service_client.get_job", new_callable=AsyncMock)
     def test_assign_happy_path_no_times(
         self,
         mock_get: AsyncMock,
-        mock_update: AsyncMock,
+        mock_assign: AsyncMock,
         owner_client: TestClient,
         sample_job: dict,
     ) -> None:
@@ -745,10 +745,10 @@ class TestAssignEndpoint:
 
         Verifies:
         - 200 status code
-        - update_job called with assigned_to
+        - assign_employee_to_job called with correct employee
         """
         mock_get.return_value = sample_job
-        mock_update.return_value = {**sample_job, "assigned_to": 7}
+        mock_assign.return_value = {"job_id": 1, "employee_id": 7}
 
         response = owner_client.post(
             "/api/v1/jobs/1/assign",
@@ -756,10 +756,10 @@ class TestAssignEndpoint:
         )
 
         assert response.status_code == 200
-        mock_update.assert_called_once()
-        payload = mock_update.call_args.args[1]
-        assert payload["assigned_to"] == 7
+        mock_assign.assert_called_once()
+        assert mock_assign.call_args.kwargs["employee_id"] == 7
 
+    @patch("app.service_client.assign_employee_to_job", new_callable=AsyncMock)
     @patch("app.service_client.update_job", new_callable=AsyncMock)
     @patch("app.service_client.get_jobs_by_assignee_and_date", new_callable=AsyncMock)
     @patch("app.service_client.get_job", new_callable=AsyncMock)
@@ -768,6 +768,7 @@ class TestAssignEndpoint:
         mock_get: AsyncMock,
         mock_assignee: AsyncMock,
         mock_update: AsyncMock,
+        mock_assign: AsyncMock,
         owner_client: TestClient,
         sample_job: dict,
     ) -> None:
@@ -785,6 +786,7 @@ class TestAssignEndpoint:
             "assigned_to": 7,
             "status": "scheduled",
         }
+        mock_assign.return_value = {"job_id": 1, "employee_id": 7}
 
         now = datetime.utcnow()
         response = owner_client.post(
