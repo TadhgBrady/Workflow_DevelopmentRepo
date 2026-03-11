@@ -4,6 +4,8 @@ from .job import (
     CalendarEventResponse,
     CalendarViewResponse,
     JobCreate,
+    JobEmployeeAssignRequest,
+    JobEmployeeResponse,
     JobHistoryResponse,
     JobListResponse,
     JobQueueResponse,
@@ -24,4 +26,6 @@ __all__ = [
     "CalendarEventResponse",
     "CalendarViewResponse",
     "JobQueueResponse",
+    "JobEmployeeAssignRequest",
+    "JobEmployeeResponse",
 ]

@@ -16,13 +16,16 @@ from common.health import HealthChecker
 from common.schemas import HealthResponse
 
 from ..crud import (
+    assign_employee_to_job,
     create_job,
     delete_job,
     get_job,
+    get_job_employees,
     get_job_history,
     get_jobs,
     get_jobs_for_calendar,
     get_unscheduled_jobs,
+    remove_employee_from_job,
     update_job,
     update_job_status,
 )
@@ -31,6 +34,8 @@ from ..schemas import (
     CalendarEventResponse,
     CalendarViewResponse,
     JobCreate,
+    JobEmployeeAssignRequest,
+    JobEmployeeResponse,
     JobHistoryResponse,
     JobListResponse,
     JobQueueResponse,
@@ -276,3 +281,58 @@ async def get_job_history_endpoint(
 
     history = await get_job_history(db, job_id, skip, limit)
     return [JobHistoryResponse.model_validate(h) for h in history]
+
+
+# ==============================================================================
+# Job-Employee Assignment Endpoints
+# ==============================================================================
+
+
+@router.post(
+    "/jobs/{job_id}/employees",
+    response_model=JobEmployeeResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def assign_employee(
+    job_id: int,
+    body: JobEmployeeAssignRequest,
+    db: AsyncSession = Depends(get_async_db),
+) -> JobEmployeeResponse:
+    """Assign an employee to a job."""
+    job = await get_job(db, job_id)
+    if not job:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Job not found",
+        )
+    assignment = await assign_employee_to_job(
+        db, job_id, body.employee_id, body.owner_id
+    )
+    return JobEmployeeResponse.model_validate(assignment)
+
+
+@router.get("/jobs/{job_id}/employees", response_model=list[int])
+async def list_job_employees(
+    job_id: int,
+    db: AsyncSession = Depends(get_async_db),
+) -> list[int]:
+    """Get all employee IDs assigned to a job."""
+    return await get_job_employees(db, job_id)
+
+
+@router.delete(
+    "/jobs/{job_id}/employees/{employee_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def unassign_employee(
+    job_id: int,
+    employee_id: int,
+    db: AsyncSession = Depends(get_async_db),
+) -> None:
+    """Remove an employee assignment from a job."""
+    removed = await remove_employee_from_job(db, job_id, employee_id)
+    if not removed:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Assignment not found",
+        )

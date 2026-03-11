@@ -12,7 +12,7 @@ Mutations automatically invalidate the relevant cache entries.
 
 import logging
 import sys
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 import httpx
@@ -82,7 +82,6 @@ def _unavailable(service: str) -> HTTPException:
 
 # BL public name → DB internal name
 _BL_TO_DB_FIELDS = {
-    "assigned_to": "assigned_employee_id",
     "address": "location",
 }
 
@@ -95,7 +94,6 @@ def _to_db_payload(data: dict) -> dict:
     Translate BL field names to DB field names before sending to job-db-access.
 
     Mapping:
-        assigned_to  → assigned_employee_id
         address      → location
     """
     translated = {}
@@ -110,7 +108,6 @@ def _from_db_response(data: dict) -> dict:
     Translate DB field names to BL field names in responses.
 
     Mapping:
-        assigned_employee_id → assigned_to
         location             → address
     """
     translated = {}
@@ -171,7 +168,7 @@ async def get_jobs(
 
 
 async def get_job(job_id: int) -> dict:
-    """Fetch a single job (cached)."""
+    """Fetch a single job with assigned employees (cached)."""
     cache_key = f"{_CK_JOB}:{job_id}"
     cached = await cache_get(cache_key)
     if cached is not None:
@@ -181,6 +178,15 @@ async def get_job(job_id: int) -> dict:
         resp = await _job_client.get(f"{_API}/jobs/{job_id}")
         data = await _handle(resp)
         data = _from_db_response(data)
+
+        # Populate assigned_to from the junction table
+        try:
+            emp_ids = await get_job_employees(job_id)
+            if emp_ids:
+                data["assigned_to"] = emp_ids[0]
+        except Exception:
+            pass
+
         await cache_set(cache_key, data, settings.cache_ttl_medium)
         return data
     except httpx.ConnectError:
@@ -235,6 +241,36 @@ async def delete_job(job_id: int) -> None:
         await cache_delete_pattern(f"{_CK_JOBS}:*")
         await cache_delete_pattern(f"{_CK_CALENDAR}:*")
         await cache_delete_pattern(f"{_CK_QUEUE}:*")
+    except httpx.ConnectError:
+        raise _unavailable("Job DB Access Service")
+
+
+async def assign_employee_to_job(
+    job_id: int,
+    employee_id: int,
+    owner_id: int,
+) -> dict:
+    """Assign an employee to a job via the junction table and invalidate cache."""
+    try:
+        resp = await _job_client.post(
+            f"{_API}/jobs/{job_id}/employees",
+            json={"employee_id": employee_id, "owner_id": owner_id},
+        )
+        data = await _handle(resp)
+        await cache_delete(f"{_CK_JOB}:{job_id}")
+        await cache_delete_pattern(f"{_CK_JOBS}:*")
+        await cache_delete_pattern(f"{_CK_CALENDAR}:*")
+        await cache_delete_pattern(f"{_CK_QUEUE}:*")
+        return data
+    except httpx.ConnectError:
+        raise _unavailable("Job DB Access Service")
+
+
+async def get_job_employees(job_id: int) -> list[int]:
+    """Get all employee IDs assigned to a job."""
+    try:
+        resp = await _job_client.get(f"{_API}/jobs/{job_id}/employees")
+        return await _handle(resp)
     except httpx.ConnectError:
         raise _unavailable("Job DB Access Service")
 
@@ -311,10 +347,11 @@ async def get_jobs_by_assignee_and_date(
     if cached is not None:
         return cached
 
+    next_day = target_date + timedelta(days=1)
     params = {
         "employee_id": assigned_to,
         "start_date": target_date.isoformat(),
-        "end_date": target_date.isoformat(),
+        "end_date": next_day.isoformat(),
     }
     if owner_id is not None:
         params["owner_id"] = owner_id

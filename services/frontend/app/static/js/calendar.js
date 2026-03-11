@@ -221,7 +221,7 @@ function calendarApp() {
                    A job needs a time range and (ideally) an employee
                    before being placed on the calendar.  If either is
                    missing we show the quick-schedule modal. */
-                const hasEmployee = Boolean(job.assigned_to || job.assigned_employee_id);
+                const hasEmployee = Boolean(job.assigned_to);
                 const hasTime     = Boolean(job.start_time && job.end_time);
 
                 if (hasEmployee && hasTime) {

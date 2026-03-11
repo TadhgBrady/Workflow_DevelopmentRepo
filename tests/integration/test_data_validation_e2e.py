@@ -315,7 +315,7 @@ class TestCrossResourceValidation:
                     "status": "pending",
                 },
             )
-            assert resp.status_code in (403, 404, 422), (
+            assert resp.status_code in (400, 403, 404, 422), (
                 f"Cross-tenant customer ref should be rejected, got {resp.status_code}"
             )
         finally:

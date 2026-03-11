@@ -104,12 +104,17 @@ async def readiness_check() -> HealthResponse:
 async def list_jobs(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
+    page: int | None = Query(None, ge=1),
+    per_page: int | None = Query(None, ge=1, le=1000),
     status_filter: str | None = Query(None, alias="status"),
     assigned_to: int | None = Query(None),
     customer_id: int | None = Query(None),
     current_user: CurrentUser = Depends(get_current_user),
 ) -> dict:
     """List all jobs belonging to the current tenant."""
+    if page is not None and per_page is not None:
+        skip = (page - 1) * per_page
+        limit = per_page
     return await service_client.get_jobs(
         skip=skip,
         limit=limit,
@@ -363,8 +368,6 @@ async def assign_job(
     if not verify_tenant_access(current_user, existing.get("owner_id")):
         raise HTTPException(status_code=403, detail="Access denied")
 
-    update_payload: dict = {"assigned_to": body.assigned_to}
-
     if body.start_time and body.end_time:
         # Check conflicts
         conflicts = await check_schedule_conflicts(
@@ -379,13 +382,25 @@ async def assign_job(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Scheduling conflicts detected: {len(conflicts)} conflict(s)",
             )
-        update_payload["start_time"] = body.start_time.isoformat()
-        update_payload["end_time"] = body.end_time.isoformat()
-        update_payload["status"] = "scheduled"
+        # Schedule the job via update (times + status only)
+        update_payload: dict = {
+            "start_time": body.start_time.isoformat(),
+            "end_time": body.end_time.isoformat(),
+            "status": "scheduled",
+        }
+        await service_client.update_job(
+            job_id, update_payload, changed_by_id=current_user.user_id
+        )
 
-    job = await service_client.update_job(
-        job_id, update_payload, changed_by_id=current_user.user_id
+    # Assign employee via the junction table
+    await service_client.assign_employee_to_job(
+        job_id=job_id,
+        employee_id=body.assigned_to,
+        owner_id=current_user.effective_owner_id,
     )
+
+    # Re-fetch the enriched job to return correct state
+    job = await service_client.get_job(job_id)
 
     await log_action(
         actor=current_user,

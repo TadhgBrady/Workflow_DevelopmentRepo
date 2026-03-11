@@ -40,18 +40,8 @@ _CACHE_DEL_P = f"{_SC}.cache_delete_pattern"
 class TestFieldTranslation:
     """Tests for BL ↔ DB field name translation.
 
-    Verifies that assigned_to ↔ assigned_employee_id and
-    address ↔ location mappings work correctly in both directions.
+    Verifies that address ↔ location mapping works correctly in both directions.
     """
-
-    def test_to_db_payload_translates_assigned_to(self):
-        """assigned_to must become assigned_employee_id for DB layer."""
-        from app.service_client import _to_db_payload
-
-        result = _to_db_payload({"assigned_to": 5, "title": "Fix sink"})
-        assert result["assigned_employee_id"] == 5
-        assert "assigned_to" not in result
-        assert result["title"] == "Fix sink"
 
     def test_to_db_payload_translates_address(self):
         """address must become location for DB layer."""
@@ -62,34 +52,12 @@ class TestFieldTranslation:
         assert "address" not in result
         assert result["customer_id"] == 10
 
-    def test_to_db_payload_both_fields(self):
-        """Both translated fields in a single payload."""
-        from app.service_client import _to_db_payload
-
-        result = _to_db_payload(
-            {"assigned_to": 3, "address": "456 Oak Ave", "title": "Repair"}
-        )
-        assert result == {
-            "assigned_employee_id": 3,
-            "location": "456 Oak Ave",
-            "title": "Repair",
-        }
-
     def test_to_db_payload_passthrough(self):
         """Fields without translation must pass through unchanged."""
         from app.service_client import _to_db_payload
 
         result = _to_db_payload({"title": "Fix sink", "customer_id": 10})
         assert result == {"title": "Fix sink", "customer_id": 10}
-
-    def test_from_db_response_translates_assigned_employee_id(self):
-        """assigned_employee_id must become assigned_to for BL layer."""
-        from app.service_client import _from_db_response
-
-        result = _from_db_response({"assigned_employee_id": 5, "id": 1})
-        assert result["assigned_to"] == 5
-        assert "assigned_employee_id" not in result
-        assert result["id"] == 1
 
     def test_from_db_response_translates_location(self):
         """location must become address for BL layer."""
@@ -99,33 +67,18 @@ class TestFieldTranslation:
         assert result["address"] == "789 Pine Rd"
         assert "location" not in result
 
-    def test_from_db_response_both_fields(self):
-        """Both translated fields in a single response."""
-        from app.service_client import _from_db_response
-
-        result = _from_db_response(
-            {"assigned_employee_id": 3, "location": "456 Oak Ave", "title": "Repair"}
-        )
-        assert result == {
-            "assigned_to": 3,
-            "address": "456 Oak Ave",
-            "title": "Repair",
-        }
-
     def test_from_db_response_list(self):
         """List translation must apply to every item."""
         from app.service_client import _from_db_response_list
 
         result = _from_db_response_list(
             [
-                {"id": 1, "assigned_employee_id": 5, "location": "A"},
-                {"id": 2, "assigned_employee_id": 6, "location": "B"},
+                {"id": 1, "location": "A"},
+                {"id": 2, "location": "B"},
             ]
         )
         assert len(result) == 2
-        assert result[0]["assigned_to"] == 5
         assert result[0]["address"] == "A"
-        assert result[1]["assigned_to"] == 6
         assert result[1]["address"] == "B"
 
 
@@ -364,7 +317,7 @@ class TestJobsByAssigneeAndDate:
 
         from app.service_client import get_jobs_by_assignee_and_date
 
-        resp_data = {"items": [{"id": 1, "assigned_employee_id": 5}], "total": 1}
+        resp_data = {"items": [{"id": 1}], "total": 1}
         mock_get.return_value = _mock_response(200, resp_data)
         result = await get_jobs_by_assignee_and_date(
             assigned_to=5, target_date=dt_date(2026, 3, 15), owner_id=1

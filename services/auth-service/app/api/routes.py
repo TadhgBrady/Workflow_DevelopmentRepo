@@ -355,7 +355,7 @@ async def refresh_token(
 
 
 @router.post("/auth/verify", response_model=TokenVerifyResponse)
-@limiter.limit("100/minute")
+@limiter.limit("1000/minute")
 async def verify_token(
     request: Request,
     body: TokenVerifyRequest,

@@ -10,6 +10,7 @@ from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models.job import Job, JobHistory, JobPriority, JobStatus
+from ..models.job_employee import JobEmployee
 from ..schemas.job import JobCreate, JobStatusUpdate, JobUpdate
 
 
@@ -84,7 +85,11 @@ async def get_jobs(
     if priority:
         stmt = stmt.filter(Job.priority.in_(priority))
     if employee_id is not None:
-        stmt = stmt.filter(Job.assigned_employee_id == employee_id)
+        stmt = stmt.filter(
+            Job.id.in_(
+                select(JobEmployee.job_id).where(JobEmployee.employee_id == employee_id)
+            )
+        )
     if customer_id is not None:
         stmt = stmt.filter(Job.customer_id == customer_id)
     if start_date:
@@ -150,7 +155,11 @@ async def get_jobs_for_calendar(
     stmt = select(Job).filter(*filters)
 
     if employee_id:
-        stmt = stmt.filter(Job.assigned_employee_id == employee_id)
+        stmt = stmt.filter(
+            Job.id.in_(
+                select(JobEmployee.job_id).where(JobEmployee.employee_id == employee_id)
+            )
+        )
 
     result = await db.execute(stmt.order_by(Job.start_time))
     return list(result.scalars().all())
@@ -236,7 +245,6 @@ async def create_job(db: AsyncSession, job_data: JobCreate) -> Job:
         all_day=job_data.all_day,
         status=job_status,
         priority=job_data.priority,
-        assigned_employee_id=job_data.assigned_employee_id,
         customer_id=job_data.customer_id,
         location=job_data.location,
         eircode=job_data.eircode,
@@ -462,3 +470,87 @@ async def get_job_history(
         .limit(limit)
     )
     return list(result.scalars().all())
+
+
+# ==============================================================================
+# Job-Employee Assignment CRUD Operations
+# ==============================================================================
+
+
+async def assign_employee_to_job(
+    db: AsyncSession,
+    job_id: int,
+    employee_id: int,
+    owner_id: int,
+) -> JobEmployee:
+    """
+    Assign an employee to a job via the junction table.
+
+    Args:
+        db: Async database session.
+        job_id: The job to assign.
+        employee_id: The employee to assign.
+        owner_id: Tenant owner for multi-tenancy isolation.
+
+    Returns:
+        JobEmployee: The created assignment record.
+    """
+    assignment = JobEmployee(
+        job_id=job_id,
+        employee_id=employee_id,
+        owner_id=owner_id,
+    )
+    db.add(assignment)
+    await db.commit()
+    await db.refresh(assignment)
+    return assignment
+
+
+async def get_job_employees(
+    db: AsyncSession,
+    job_id: int,
+) -> list[int]:
+    """
+    Get all employee IDs assigned to a job.
+
+    Args:
+        db: Async database session.
+        job_id: The job to look up.
+
+    Returns:
+        List of employee IDs assigned to the job.
+    """
+    result = await db.execute(
+        select(JobEmployee.employee_id).where(JobEmployee.job_id == job_id)
+    )
+    return list(result.scalars().all())
+
+
+async def remove_employee_from_job(
+    db: AsyncSession,
+    job_id: int,
+    employee_id: int,
+) -> bool:
+    """
+    Remove an employee assignment from a job.
+
+    Args:
+        db: Async database session.
+        job_id: The job to unassign.
+        employee_id: The employee to remove.
+
+    Returns:
+        True if the assignment was found and removed, False otherwise.
+    """
+    result = await db.execute(
+        select(JobEmployee).where(
+            JobEmployee.job_id == job_id,
+            JobEmployee.employee_id == employee_id,
+        )
+    )
+    assignment = result.scalar_one_or_none()
+    if not assignment:
+        return False
+    await db.delete(assignment)
+    await db.commit()
+    return True

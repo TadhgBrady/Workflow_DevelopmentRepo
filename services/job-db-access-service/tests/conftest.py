@@ -93,7 +93,6 @@ def sample_job_data() -> dict:
         "all_day": False,
         "status": "scheduled",
         "priority": "normal",
-        "assigned_employee_id": 1,
         "customer_id": 1,
         "location": "123 Main Street, Dublin",
         "eircode": "D02 XY45",

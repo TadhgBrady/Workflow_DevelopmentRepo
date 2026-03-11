@@ -27,7 +27,6 @@ class JobBase(BaseModel):
     all_day: bool = False
     status: JobStatus = JobStatus.PENDING
     priority: JobPriority = JobPriority.NORMAL
-    assigned_employee_id: int | None = None
     customer_id: int | None = None
     location: str | None = Field(None, max_length=500)
     eircode: str | None = Field(None, max_length=20)
@@ -90,7 +89,6 @@ class JobUpdate(BaseModel):
     all_day: bool | None = None
     status: JobStatus | None = None
     priority: JobPriority | None = None
-    assigned_employee_id: int | None = None
     customer_id: int | None = None
     location: str | None = Field(None, max_length=500)
     eircode: str | None = Field(None, max_length=20)
@@ -179,7 +177,6 @@ class CalendarEventResponse(BaseModel):
     status: JobStatus
     priority: JobPriority
     color: str | None
-    assigned_employee_id: int | None
     customer_id: int | None
 
 
@@ -197,3 +194,26 @@ class JobQueueResponse(BaseModel):
 
     items: list[JobResponse]
     total: int
+
+
+# ==============================================================================
+# Job-Employee Assignment Schemas
+# ==============================================================================
+
+
+class JobEmployeeAssignRequest(BaseModel):
+    """Request to assign an employee to a job."""
+
+    employee_id: int
+    owner_id: int
+
+
+class JobEmployeeResponse(BaseModel):
+    """Response for a job-employee assignment."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    job_id: int
+    employee_id: int
+    owner_id: int

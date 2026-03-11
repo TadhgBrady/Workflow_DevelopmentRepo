@@ -64,7 +64,6 @@ class Job(Base):
         all_day: Whether this is an all-day event
         status: Current job status
         priority: Job priority level
-        assigned_employee_id: Employee assigned to the job
         customer_id: Associated customer
         location: Job location/address
         eircode: Postal code for location
@@ -107,9 +106,6 @@ class Job(Base):
     priority: Mapped[str] = mapped_column(String(50), default="normal", nullable=False)
 
     # Assignments (foreign keys to other services' tables)
-    assigned_employee_id: Mapped[int | None] = mapped_column(
-        Integer, nullable=True, index=True
-    )
     customer_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
 
     # Location

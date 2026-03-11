@@ -134,7 +134,7 @@ class TestSchedulingConflictDetection:
         Two jobs assigned to same employee with overlapping times
         → check-conflicts returns has_conflicts=True.
         """
-        base = self._base_time(days_ahead=6)
+        base = self._base_time(days_ahead=90)
         start1 = base
         end1 = base + timedelta(hours=2)  # 10:00–12:00
 
@@ -188,7 +188,7 @@ class TestSchedulingConflictDetection:
         Two jobs for same employee with non-overlapping times
         → check-conflicts returns has_conflicts=False.
         """
-        base = self._base_time(days_ahead=7)
+        base = self._base_time(days_ahead=91)
         start1 = base
         end1 = base + timedelta(hours=2)  # 10:00–12:00
 
@@ -244,7 +244,7 @@ class TestSchedulingConflictDetection:
         Overlap rule: start1 < end2 AND start2 < end1.
         When end1 == start2 the second condition is start2 < end1 → False.
         """
-        base = self._base_time(days_ahead=8)
+        base = self._base_time(days_ahead=92)
         start1 = base
         end1 = base + timedelta(hours=2)  # 10:00–12:00
 
@@ -293,7 +293,7 @@ class TestSchedulingConflictDetection:
         """
         Rescheduling a job should NOT flag itself as a conflict.
         """
-        base = self._base_time(days_ahead=9)
+        base = self._base_time(days_ahead=93)
         start = base
         end = base + timedelta(hours=2)
 
@@ -335,7 +335,7 @@ class TestSchedulingConflictDetection:
         A job without an assigned employee has no conflicts
         (conflict detection requires an employee target).
         """
-        base = self._base_time(days_ahead=10)
+        base = self._base_time(days_ahead=94)
 
         job = _create_job(http_client, owner_headers, "Unassigned")
         job_id = job.get("id") or job.get("job_id")
@@ -373,7 +373,7 @@ class TestSchedulingConflictDetection:
         When a conflict is detected, the response should include
         details about the conflicting job(s).
         """
-        base = self._base_time(days_ahead=11)
+        base = self._base_time(days_ahead=95)
         start1 = base
         end1 = base + timedelta(hours=2)
 
@@ -431,7 +431,7 @@ class TestSchedulingConflictDetection:
         POST /jobs/{id}/schedule should reject or warn when there's
         a time conflict with the same employee.
         """
-        base = self._base_time(days_ahead=12)
+        base = self._base_time(days_ahead=96)
         start = base
         end = base + timedelta(hours=2)
 

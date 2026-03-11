@@ -97,6 +97,8 @@ async def readiness_check() -> HealthResponse:
 async def list_customers(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
+    page: int | None = Query(None, ge=1),
+    per_page: int | None = Query(None, ge=1, le=1000),
     search: str | None = Query(None, min_length=1, max_length=200),
     is_active: bool | None = Query(None),
     current_user: CurrentUser = Depends(get_current_user),
@@ -105,8 +107,12 @@ async def list_customers(
     List customers belonging to the current tenant.
 
     Supports search by name, email, or company via the ``search``
-    query parameter.
+    query parameter.  Pagination via ``page``/``per_page`` or
+    ``skip``/``limit``.
     """
+    if page is not None and per_page is not None:
+        skip = (page - 1) * per_page
+        limit = per_page
     return await service_client.get_customers(
         skip=skip,
         limit=limit,
