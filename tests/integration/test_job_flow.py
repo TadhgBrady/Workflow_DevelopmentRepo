@@ -16,8 +16,7 @@ Covers:
     - RBAC enforcement on delete/assign/schedule
 """
 
-from typing import Dict, Optional
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -29,7 +28,7 @@ class TestListJobs:
     def test_list_jobs_returns_200(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test that listing jobs returns 200.
@@ -62,7 +61,7 @@ class TestCalendarEndpoint:
     def test_calendar_returns_200(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test the calendar endpoint returns data.
@@ -78,6 +77,113 @@ class TestCalendarEndpoint:
         )
         assert resp.status_code == 200
 
+    def test_calendar_returns_day_structure(
+        self,
+        http_client: httpx.Client,
+        owner_headers: dict[str, str],
+    ) -> None:
+        """
+        Test the calendar response contains correctly structured day entries.
+
+        Verifies:
+        - Response is a list of day objects
+        - Each day has 'date', 'jobs', and 'total_jobs' fields
+        - Number of days matches the requested range
+        """
+        resp = http_client.get(
+            "/api/v1/jobs/calendar",
+            headers=owner_headers,
+            params={"start_date": "2026-03-01", "end_date": "2026-03-07"},
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert isinstance(data, list), "Calendar should return a list"
+        assert len(data) == 7, f"Expected 7 days, got {len(data)}"
+        for day in data:
+            assert "date" in day, "Day entry missing 'date'"
+            assert "jobs" in day, "Day entry missing 'jobs'"
+            assert "total_jobs" in day, "Day entry missing 'total_jobs'"
+
+    def test_multi_day_job_appears_on_all_spanned_dates(
+        self,
+        http_client: httpx.Client,
+        owner_headers: dict[str, str],
+    ) -> None:
+        """
+        Test that a job spanning multiple days appears on every date.
+
+        Steps:
+        1. Create a job scheduled from Mar 10 to Mar 12 (3 days)
+        2. Query the calendar for Mar 9–13 (5 days)
+        3. Verify the job appears on Mar 10, 11, AND 12
+        4. Verify the job does NOT appear on Mar 9 or 13
+
+        Verifies:
+        - Multi-day job expansion works in the BL service
+        - The same job ID appears on each spanned date
+        """
+        start = "2026-03-10T09:00:00"
+        end = "2026-03-12T17:00:00"
+
+        create_resp = http_client.post(
+            "/api/v1/jobs/",
+            headers=owner_headers,
+            json={
+                "title": "Multi-Day Integration Test",
+                "description": "Spans 3 days for calendar expansion test.",
+                "status": "scheduled",
+                "priority": "normal",
+                "start_time": start,
+                "end_time": end,
+            },
+        )
+        assert create_resp.status_code in (200, 201), (
+            f"Job creation failed: {create_resp.status_code} — {create_resp.text}"
+        )
+        job = create_resp.json()
+        job_id = job.get("id") or job.get("job_id")
+
+        try:
+            # Query the calendar for 5 days surrounding the job
+            cal_resp = http_client.get(
+                "/api/v1/jobs/calendar",
+                headers=owner_headers,
+                params={"start_date": "2026-03-09", "end_date": "2026-03-13"},
+            )
+            assert cal_resp.status_code == 200
+            days = cal_resp.json()
+
+            # Build a date → job_ids lookup
+            date_jobs: dict[str, list] = {}
+            for day in days:
+                day_date = day.get("date", "")
+                # date may be a date object serialized as "2026-03-09"
+                day_str = str(day_date)[:10]
+                day_job_ids = [
+                    j.get("id") or j.get("job_id")
+                    for j in day.get("jobs", [])
+                ]
+                date_jobs[day_str] = day_job_ids
+
+            # Job should appear on Mar 10, 11, 12
+            for expected_date in ("2026-03-10", "2026-03-11", "2026-03-12"):
+                assert job_id in date_jobs.get(expected_date, []), (
+                    f"Multi-day job {job_id} missing from {expected_date}. "
+                    f"Found: {date_jobs.get(expected_date, [])}"
+                )
+
+            # Job should NOT appear on Mar 9 or 13
+            for excluded_date in ("2026-03-09", "2026-03-13"):
+                assert job_id not in date_jobs.get(excluded_date, []), (
+                    f"Multi-day job {job_id} should not appear on {excluded_date}"
+                )
+        finally:
+            # Cleanup
+            http_client.delete(
+                f"/api/v1/jobs/{job_id}",
+                headers=owner_headers,
+            )
+
     def test_calendar_requires_auth(
         self, http_client: httpx.Client
     ) -> None:
@@ -92,7 +198,7 @@ class TestQueueEndpoint:
     def test_queue_returns_200(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test the job queue endpoint returns unscheduled jobs.
@@ -120,8 +226,8 @@ class TestJobCRUD:
     def _get_first_customer_id(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
-    ) -> Optional[int]:
+        owner_headers: dict[str, str],
+    ) -> int | None:
         """Helper: get the first customer ID for the owner's tenant."""
         resp = http_client.get(
             "/api/v1/customers/",
@@ -140,7 +246,7 @@ class TestJobCRUD:
     def test_create_and_read_job(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test creating and reading a job.
@@ -186,7 +292,7 @@ class TestJobCRUD:
     def test_update_job_status(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test updating a job's status.
@@ -223,7 +329,7 @@ class TestJobCRUD:
     def test_update_job_full(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test full job update (title, description, priority).
@@ -268,7 +374,7 @@ class TestJobCRUD:
     def test_delete_job_explicitly(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test explicit job deletion (not just cleanup).
@@ -307,8 +413,8 @@ class TestJobCRUD:
     def test_employee_cannot_delete_job(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
-        employee_headers: Dict[str, str],
+        owner_headers: dict[str, str],
+        employee_headers: dict[str, str],
     ) -> None:
         """
         Test that an employee cannot delete jobs (owner/admin only).
@@ -361,8 +467,8 @@ class TestJobAssignment:
     def _get_first_employee_id(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
-    ) -> Optional[int]:
+        owner_headers: dict[str, str],
+    ) -> int | None:
         """Helper: get the first employee ID for assignment tests."""
         resp = http_client.get(
             "/api/v1/employees/",
@@ -381,7 +487,7 @@ class TestJobAssignment:
     def test_assign_job_to_employee(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test assigning a job to an employee.
@@ -431,8 +537,8 @@ class TestJobAssignment:
     def test_employee_cannot_assign_jobs(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
-        employee_headers: Dict[str, str],
+        owner_headers: dict[str, str],
+        employee_headers: dict[str, str],
     ) -> None:
         """
         Test that employees cannot assign jobs (owner/admin only).
@@ -484,7 +590,7 @@ class TestJobScheduling:
     def test_schedule_job_to_timeslot(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test scheduling a job to a specific time slot.
@@ -507,7 +613,7 @@ class TestJobScheduling:
         job_id = job.get("id") or job.get("job_id")
 
         # Schedule for tomorrow 09:00–11:00
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         start = (now + timedelta(days=1)).replace(
             hour=9, minute=0, second=0, microsecond=0
         )
@@ -534,7 +640,7 @@ class TestJobScheduling:
     def test_check_conflicts_preview(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test the conflict-check preview endpoint.
@@ -549,7 +655,7 @@ class TestJobScheduling:
         - 200 response
         - Response contains has_conflicts field
         """
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         start = (now + timedelta(days=2)).replace(
             hour=14, minute=0, second=0, microsecond=0
         )

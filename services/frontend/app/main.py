@@ -23,14 +23,19 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.responses import Response
 
 # -- Shared package path ------------------------------------------------------
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
+
+from common.health import HealthChecker
+from common.schemas import HealthResponse
 
 from .routes import (  # noqa: E402
     admin,
@@ -40,6 +45,7 @@ from .routes import (  # noqa: E402
     customers,
     employees,
     profile,
+    settings,
 )
 
 # -- Lifespan (replaces deprecated on_event) ----------------------------------
@@ -77,6 +83,38 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+# -- Token refresh middleware --------------------------------------------------
+
+
+class TokenRefreshMiddleware(BaseHTTPMiddleware):
+    """Propagate a server-side-refreshed access token as a Set-Cookie header.
+
+    When ``_ensure_auth()`` in *service_client* performs a silent token
+    refresh (because the ``wp_access_token`` cookie expired but the
+    long-lived ``wp_refresh_token`` is still valid), it stashes the new
+    token on ``request.state.refreshed_access_token``.  This middleware
+    detects that attribute and sets the cookie on the outgoing response
+    so the browser receives the renewed token transparently.
+    """
+
+    async def dispatch(
+        self, request: Request, call_next: RequestResponseEndpoint
+    ) -> Response:
+        """Process request and attach refreshed cookie if needed."""
+        response = await call_next(request)
+
+        new_token: str | None = getattr(request.state, "refreshed_access_token", None)
+        if new_token:
+            from .service_client import propagate_refreshed_cookie
+
+            propagate_refreshed_cookie(request, response)
+
+        return response
+
+
+app.add_middleware(TokenRefreshMiddleware)
+
 # -- Static files & templates -------------------------------------------------
 
 _static_path: Path = Path(__file__).parent / "static"
@@ -88,17 +126,49 @@ templates = Jinja2Templates(directory=_templates_path)
 
 # -- Root routes ---------------------------------------------------------------
 
+_health_checker = HealthChecker("frontend", "1.0.0")
+
 
 @app.get("/")
-async def index() -> RedirectResponse:
-    """Redirect the bare root URL to the calendar page."""
+async def index(request: Request) -> RedirectResponse:
+    """Redirect the bare root URL based on user role.
+
+    Superadmins are sent to ``/admin``; all others to ``/calendar``.
+    """
+    from app.service_client import get_current_user
+
+    user = await get_current_user(request)
+    if user and user.get("role") == "superadmin":
+        return RedirectResponse(url="/admin", status_code=302)
     return RedirectResponse(url="/calendar", status_code=302)
 
 
-@app.get("/health")
-async def health_check() -> dict[str, str]:
-    """Health-check endpoint for load balancers and Docker."""
-    return {"status": "healthy", "service": "frontend"}
+@app.get("/health", response_model=HealthResponse)
+async def health_check() -> HealthResponse:
+    """
+    Liveness probe — is the frontend service running?
+
+    K8s uses this to determine if the container should be restarted.
+    Returns quickly without checking external dependencies.
+    """
+    return await _health_checker.liveness_probe()
+
+
+@app.get("/ready", response_model=HealthResponse)
+async def readiness_check() -> HealthResponse:
+    """
+    Readiness probe — can the frontend handle traffic?
+
+    K8s uses this to determine if the pod should receive traffic.
+    Checks if critical backend services are reachable.
+    """
+    return await _health_checker.readiness_probe(
+        db=None,  # Frontend doesn't touch DB
+        check_redis=False,  # Frontend uses auth-service blacklist, not direct Redis
+        check_services={
+            "auth-service": "http://auth-service:8005",
+        },
+    )
 
 
 # -- Register sub-routers -----------------------------------------------------
@@ -108,5 +178,6 @@ app.include_router(calendar.router)
 app.include_router(customers.router)
 app.include_router(employees.router)
 app.include_router(profile.router)
+app.include_router(settings.router)
 app.include_router(admin.router)
 app.include_router(api_proxy.router, prefix="/api")

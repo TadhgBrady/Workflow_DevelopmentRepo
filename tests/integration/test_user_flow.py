@@ -11,7 +11,6 @@ real auth tokens and real database operations. Covers:
     - RBAC enforcement for write operations
 """
 
-from typing import Dict, Optional
 import time
 
 import httpx
@@ -24,7 +23,7 @@ class TestListUsers:
     def test_list_users_returns_200(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test that listing users returns 200 and a list.
@@ -61,8 +60,8 @@ class TestListUsers:
     def test_list_users_tenant_scoped(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
-        employee_headers: Dict[str, str],
+        owner_headers: dict[str, str],
+        employee_headers: dict[str, str],
     ) -> None:
         """
         Test that both owner and employee see users scoped to their tenant.
@@ -87,7 +86,7 @@ class TestGetUser:
     def test_get_own_user(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test that the owner can retrieve their own user record.
@@ -120,7 +119,7 @@ class TestListEmployees:
     def test_list_employees_returns_200(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test that listing employees returns 200.
@@ -165,7 +164,7 @@ class TestUserCRUD:
     def test_owner_can_create_user(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test that an owner can create a new user in their tenant.
@@ -208,7 +207,7 @@ class TestUserCRUD:
     def test_employee_cannot_create_user(
         self,
         http_client: httpx.Client,
-        employee_headers: Dict[str, str],
+        employee_headers: dict[str, str],
     ) -> None:
         """
         Test that an employee cannot create users.
@@ -232,7 +231,7 @@ class TestUserCRUD:
     def test_owner_can_update_user(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test that an owner can update a user's details.
@@ -282,7 +281,7 @@ class TestUserCRUD:
     def test_owner_can_deactivate_user(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test that an owner can deactivate (soft-delete) a user.
@@ -320,7 +319,7 @@ class TestUserCRUD:
     def test_employee_cannot_deactivate_user(
         self,
         http_client: httpx.Client,
-        employee_headers: Dict[str, str],
+        employee_headers: dict[str, str],
     ) -> None:
         """
         Test that an employee cannot deactivate users.
@@ -353,7 +352,7 @@ class TestUserInvite:
     def test_owner_can_invite_user(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test that an owner can invite a user with employee details.
@@ -399,7 +398,7 @@ class TestUserInvite:
     def test_employee_cannot_invite(
         self,
         http_client: httpx.Client,
-        employee_headers: Dict[str, str],
+        employee_headers: dict[str, str],
     ) -> None:
         """
         Test that an employee cannot invite new users.
@@ -434,8 +433,8 @@ class TestEmployeeCRUD:
     def _get_first_employee_id(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
-    ) -> Optional[int]:
+        owner_headers: dict[str, str],
+    ) -> int | None:
         """Helper: get the first employee's ID from the list endpoint."""
         resp = http_client.get(
             "/api/v1/employees/",
@@ -454,7 +453,7 @@ class TestEmployeeCRUD:
     def test_get_employee_by_id(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test retrieving a single employee by ID.
@@ -479,7 +478,7 @@ class TestEmployeeCRUD:
     def test_update_employee(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test updating employee details (position, hourly_rate).
@@ -516,7 +515,7 @@ class TestCompanyProfile:
     def test_get_own_company(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test that an owner can retrieve their company profile.
@@ -536,7 +535,7 @@ class TestCompanyProfile:
     def test_update_company(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test that an owner can update their company profile.
@@ -554,7 +553,7 @@ class TestCompanyProfile:
     def test_employee_cannot_update_company(
         self,
         http_client: httpx.Client,
-        employee_headers: Dict[str, str],
+        employee_headers: dict[str, str],
     ) -> None:
         """
         Test that an employee cannot update the company profile.

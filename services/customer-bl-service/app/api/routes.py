@@ -19,18 +19,19 @@ GET    /api/v1/health                      – Health check.
 """
 
 import sys
-from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 sys.path.append("../../../shared")
+from common.audit import log_action
+from common.health import HealthChecker
 from common.schemas import HealthResponse
 
 from .. import service_client
 from ..dependencies import (
     CurrentUser,
     get_current_user,
-    require_role,
+    require_permission,
     verify_tenant_access,
 )
 from ..schemas import (
@@ -47,19 +48,43 @@ from ..schemas import (
 router = APIRouter(prefix="/api/v1", tags=["customers"])
 
 
+def _audit_scope_id(current_user: CurrentUser) -> int | None:
+    """Resolve the tenant audit-scope identifier for the current user."""
+    return current_user.organization_id or current_user.company_id
+
+
 # ==============================================================================
-# Health Check
+# Health Check (Kubernetes Probes)
 # ==============================================================================
+
+_health_checker = HealthChecker("customer-service", "1.0.0")
 
 
 @router.get("/health", response_model=HealthResponse)
 async def health_check() -> HealthResponse:
-    """Health check endpoint."""
-    return HealthResponse(
-        status="healthy",
-        service="customer-service",
-        version="1.0.0",
-        timestamp=datetime.utcnow(),
+    """
+    Liveness probe — is the service running?
+
+    K8s uses this to determine if the container should be restarted.
+    Returns quickly without checking external dependencies.
+    """
+    return await _health_checker.liveness_probe()
+
+
+@router.get("/ready", response_model=HealthResponse)
+async def readiness_check() -> HealthResponse:
+    """
+    Readiness probe — can the service handle traffic?
+
+    K8s uses this to determine if the pod should receive traffic.
+    Checks dependent services and Redis.
+    """
+    return await _health_checker.readiness_probe(
+        db=None,  # Customer BL doesn't touch DB directly
+        check_redis=True,
+        check_services={
+            "customer-db-access": "http://customer-db-access-service:8002",
+        },
     )
 
 
@@ -118,9 +143,8 @@ async def search_customers(
 )
 async def create_customer(
     body: CustomerCreateRequest,
-    current_user: CurrentUser = Depends(
-        require_role("owner", "admin", "manager", "employee")
-    ),
+    current_user: CurrentUser = Depends(require_permission("customers.create")),
+    request: Request = None,
 ) -> dict:
     """
     Create a new customer under the current tenant.
@@ -132,7 +156,23 @@ async def create_customer(
     payload = body.model_dump()
     # Security: inject owner_id from authenticated context
     payload["owner_id"] = current_user.effective_owner_id
-    return await service_client.create_customer(payload)
+    customer = await service_client.create_customer(payload)
+
+    await log_action(
+        actor=current_user,
+        organization_id=_audit_scope_id(current_user),
+        action="customer.create",
+        resource_type="customer",
+        resource_id=str(customer["id"]),
+        details={
+            "name": f"{customer.get('first_name', '')} {customer.get('last_name', '')}".strip(),
+            "email": customer.get("email"),
+            "company": customer.get("company"),
+        },
+        ip_address=request.client.host if request and request.client else None,
+    )
+
+    return customer
 
 
 @router.get("/customers/{customer_id}", response_model=CustomerWithHistoryResponse)
@@ -186,6 +226,7 @@ async def update_customer(
     customer_id: int,
     body: CustomerUpdateRequest,
     current_user: CurrentUser = Depends(get_current_user),
+    request: Request = None,
 ) -> dict:
     """Update a customer's information."""
     # Verify ownership first
@@ -194,13 +235,26 @@ async def update_customer(
         raise HTTPException(status_code=403, detail="Access denied")
 
     payload = body.model_dump(exclude_unset=True)
-    return await service_client.update_customer(customer_id, payload)
+    customer = await service_client.update_customer(customer_id, payload)
+
+    await log_action(
+        actor=current_user,
+        organization_id=_audit_scope_id(current_user),
+        action="customer.update",
+        resource_type="customer",
+        resource_id=str(customer_id),
+        details={"updated_fields": sorted(payload.keys())},
+        ip_address=request.client.host if request and request.client else None,
+    )
+
+    return customer
 
 
 @router.delete("/customers/{customer_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_customer(
     customer_id: int,
-    current_user: CurrentUser = Depends(require_role("owner", "admin")),
+    current_user: CurrentUser = Depends(require_permission("customers.delete")),
+    request: Request = None,
 ) -> None:
     """
     Soft-delete a customer. Only owners and admins may do this.
@@ -210,6 +264,19 @@ async def delete_customer(
         raise HTTPException(status_code=403, detail="Access denied")
 
     await service_client.delete_customer(customer_id)
+
+    await log_action(
+        actor=current_user,
+        organization_id=_audit_scope_id(current_user),
+        action="customer.delete",
+        resource_type="customer",
+        resource_id=str(customer_id),
+        details={
+            "name": f"{existing.get('first_name', '')} {existing.get('last_name', '')}".strip(),
+            "email": existing.get("email"),
+        },
+        ip_address=request.client.host if request and request.client else None,
+    )
 
 
 # ==============================================================================
@@ -243,6 +310,7 @@ async def create_customer_note(
     customer_id: int,
     body: CustomerNoteCreateRequest,
     current_user: CurrentUser = Depends(get_current_user),
+    request: Request = None,
 ) -> dict:
     """Add a note to a customer."""
     customer = await service_client.get_customer(customer_id)
@@ -253,7 +321,19 @@ async def create_customer_note(
         "content": body.content,
         "created_by_id": current_user.user_id,
     }
-    return await service_client.create_customer_note(customer_id, payload)
+    note = await service_client.create_customer_note(customer_id, payload)
+
+    await log_action(
+        actor=current_user,
+        organization_id=_audit_scope_id(current_user),
+        action="customer.note.create",
+        resource_type="customer_note",
+        resource_id=str(note["id"]),
+        details={"customer_id": customer_id},
+        ip_address=request.client.host if request and request.client else None,
+    )
+
+    return note
 
 
 @router.put("/notes/{note_id}", response_model=CustomerNoteResponse)
@@ -261,6 +341,7 @@ async def update_note(
     note_id: int,
     body: CustomerNoteUpdateRequest,
     current_user: CurrentUser = Depends(get_current_user),
+    request: Request = None,
 ) -> dict:
     """
     Update a customer note.
@@ -277,16 +358,29 @@ async def update_note(
             detail="Access denied: note belongs to a different tenant",
         )
 
-    return await service_client.update_customer_note(
+    note = await service_client.update_customer_note(
         note_id,
         {"content": body.content},
     )
+
+    await log_action(
+        actor=current_user,
+        organization_id=_audit_scope_id(current_user),
+        action="customer.note.update",
+        resource_type="customer_note",
+        resource_id=str(note_id),
+        details={"customer_id": note_data["customer_id"]},
+        ip_address=request.client.host if request and request.client else None,
+    )
+
+    return note
 
 
 @router.delete("/notes/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_note(
     note_id: int,
-    current_user: CurrentUser = Depends(require_role("owner", "admin")),
+    current_user: CurrentUser = Depends(require_permission("notes.delete")),
+    request: Request = None,
 ) -> None:
     """
     Delete a customer note. Only owners and admins may do this.
@@ -304,3 +398,13 @@ async def delete_note(
         )
 
     await service_client.delete_customer_note(note_id)
+
+    await log_action(
+        actor=current_user,
+        organization_id=_audit_scope_id(current_user),
+        action="customer.note.delete",
+        resource_type="customer_note",
+        resource_id=str(note_id),
+        details={"customer_id": note_data["customer_id"]},
+        ip_address=request.client.host if request and request.client else None,
+    )

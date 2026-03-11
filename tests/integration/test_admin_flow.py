@@ -15,12 +15,10 @@ Industry standard patterns:
     - Cleanup via try/finally to avoid test pollution
 """
 
-from typing import Dict, Optional
 import time
 
 import httpx
 import pytest
-
 
 # ==============================================================================
 # Organization Management
@@ -30,7 +28,7 @@ class TestListOrganizations:
     """Verify superadmin can list all organizations."""
 
     def test_superadmin_can_list_organizations(
-        self, http_client: httpx.Client, superadmin_headers: Dict[str, str]
+        self, http_client: httpx.Client, superadmin_headers: dict[str, str]
     ) -> None:
         resp = http_client.get(
             "/api/v1/admin/organizations", headers=superadmin_headers
@@ -45,7 +43,7 @@ class TestListOrganizations:
             assert isinstance(data, list)
 
     def test_owner_cannot_list_organizations(
-        self, http_client: httpx.Client, owner_headers: Dict[str, str]
+        self, http_client: httpx.Client, owner_headers: dict[str, str]
     ) -> None:
         resp = http_client.get(
             "/api/v1/admin/organizations", headers=owner_headers
@@ -53,7 +51,7 @@ class TestListOrganizations:
         assert resp.status_code == 403
 
     def test_employee_cannot_list_organizations(
-        self, http_client: httpx.Client, employee_headers: Dict[str, str]
+        self, http_client: httpx.Client, employee_headers: dict[str, str]
     ) -> None:
         resp = http_client.get(
             "/api/v1/admin/organizations", headers=employee_headers
@@ -71,7 +69,7 @@ class TestOrganizationCRUD:
     """Full CRUD lifecycle for organizations (superadmin only)."""
 
     def test_create_and_read_organization(
-        self, http_client: httpx.Client, superadmin_headers: Dict[str, str]
+        self, http_client: httpx.Client, superadmin_headers: dict[str, str]
     ) -> None:
         slug = f"int-test-org-{int(time.time())}"
         # Create
@@ -100,7 +98,7 @@ class TestOrganizationCRUD:
         assert get_resp.json().get("name") == "Integration Test Org"
 
     def test_update_organization(
-        self, http_client: httpx.Client, superadmin_headers: Dict[str, str]
+        self, http_client: httpx.Client, superadmin_headers: dict[str, str]
     ) -> None:
         slug = f"update-test-org-{int(time.time())}"
         create_resp = http_client.post(
@@ -124,7 +122,7 @@ class TestOrganizationCRUD:
 
     @pytest.mark.xfail(reason="DELETE /admin/organizations not yet implemented")
     def test_delete_organization(
-        self, http_client: httpx.Client, superadmin_headers: Dict[str, str]
+        self, http_client: httpx.Client, superadmin_headers: dict[str, str]
     ) -> None:
         slug = f"delete-test-org-{int(time.time())}"
         create_resp = http_client.post(
@@ -145,7 +143,7 @@ class TestOrganizationCRUD:
         assert del_resp.status_code in (200, 204)
 
     def test_owner_cannot_create_organization(
-        self, http_client: httpx.Client, owner_headers: Dict[str, str]
+        self, http_client: httpx.Client, owner_headers: dict[str, str]
     ) -> None:
         resp = http_client.post(
             "/api/v1/admin/organizations",
@@ -163,7 +161,7 @@ class TestOrganizationSuspension:
     """Test suspend / unsuspend lifecycle."""
 
     def test_suspend_and_unsuspend_organization(
-        self, http_client: httpx.Client, superadmin_headers: Dict[str, str]
+        self, http_client: httpx.Client, superadmin_headers: dict[str, str]
     ) -> None:
         slug = f"suspend-test-org-{int(time.time())}"
         create_resp = http_client.post(
@@ -207,7 +205,7 @@ class TestAuditLogs:
     """Verify audit log retrieval endpoints."""
 
     def test_superadmin_can_list_audit_logs(
-        self, http_client: httpx.Client, superadmin_headers: Dict[str, str]
+        self, http_client: httpx.Client, superadmin_headers: dict[str, str]
     ) -> None:
         resp = http_client.get(
             "/api/v1/admin/audit-logs", headers=superadmin_headers
@@ -215,7 +213,7 @@ class TestAuditLogs:
         assert resp.status_code == 200
 
     def test_audit_logs_with_filters(
-        self, http_client: httpx.Client, superadmin_headers: Dict[str, str]
+        self, http_client: httpx.Client, superadmin_headers: dict[str, str]
     ) -> None:
         resp = http_client.get(
             "/api/v1/admin/audit-logs",
@@ -225,7 +223,7 @@ class TestAuditLogs:
         assert resp.status_code == 200
 
     def test_owner_cannot_access_audit_logs(
-        self, http_client: httpx.Client, owner_headers: Dict[str, str]
+        self, http_client: httpx.Client, owner_headers: dict[str, str]
     ) -> None:
         resp = http_client.get(
             "/api/v1/admin/audit-logs", headers=owner_headers
@@ -241,7 +239,7 @@ class TestPlatformSettings:
     """Verify platform settings endpoints."""
 
     def test_superadmin_can_list_settings(
-        self, http_client: httpx.Client, superadmin_headers: Dict[str, str]
+        self, http_client: httpx.Client, superadmin_headers: dict[str, str]
     ) -> None:
         resp = http_client.get(
             "/api/v1/admin/settings", headers=superadmin_headers
@@ -249,7 +247,7 @@ class TestPlatformSettings:
         assert resp.status_code == 200
 
     def test_superadmin_can_get_specific_setting(
-        self, http_client: httpx.Client, superadmin_headers: Dict[str, str]
+        self, http_client: httpx.Client, superadmin_headers: dict[str, str]
     ) -> None:
         # Try to get a known setting key
         resp = http_client.get(
@@ -260,7 +258,7 @@ class TestPlatformSettings:
         assert resp.status_code in (200, 404)
 
     def test_superadmin_can_update_setting(
-        self, http_client: httpx.Client, superadmin_headers: Dict[str, str]
+        self, http_client: httpx.Client, superadmin_headers: dict[str, str]
     ) -> None:
         resp = http_client.put(
             "/api/v1/admin/settings/test_setting",
@@ -270,7 +268,7 @@ class TestPlatformSettings:
         assert resp.status_code == 200
 
     def test_owner_cannot_access_settings(
-        self, http_client: httpx.Client, owner_headers: Dict[str, str]
+        self, http_client: httpx.Client, owner_headers: dict[str, str]
     ) -> None:
         resp = http_client.get(
             "/api/v1/admin/settings", headers=owner_headers
@@ -286,7 +284,7 @@ class TestCrossTenantUsers:
     """Verify superadmin can list users across tenants."""
 
     def test_superadmin_can_list_all_users(
-        self, http_client: httpx.Client, superadmin_headers: Dict[str, str]
+        self, http_client: httpx.Client, superadmin_headers: dict[str, str]
     ) -> None:
         resp = http_client.get(
             "/api/v1/admin/users", headers=superadmin_headers
@@ -300,7 +298,7 @@ class TestCrossTenantUsers:
             assert len(data) >= 2
 
     def test_owner_cannot_access_admin_users(
-        self, http_client: httpx.Client, owner_headers: Dict[str, str]
+        self, http_client: httpx.Client, owner_headers: dict[str, str]
     ) -> None:
         resp = http_client.get(
             "/api/v1/admin/users", headers=owner_headers
@@ -316,7 +314,7 @@ class TestAdminRouting:
     """Verify NGINX correctly routes admin endpoints."""
 
     def test_admin_route_not_502(
-        self, http_client: httpx.Client, superadmin_headers: Dict[str, str]
+        self, http_client: httpx.Client, superadmin_headers: dict[str, str]
     ) -> None:
         """Admin service should be reachable (not returning 502 Bad Gateway)."""
         resp = http_client.get(

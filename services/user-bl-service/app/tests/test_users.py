@@ -292,7 +292,13 @@ class TestListEmployees:
         mock_get: AsyncMock,
         owner_client: TestClient,
     ) -> None:
-        mock_get.return_value = []
+        mock_get.return_value = {
+            "items": [],
+            "total": 0,
+            "page": 1,
+            "per_page": 100,
+            "pages": 0,
+        }
         response = owner_client.get("/api/v1/employees")
         assert response.status_code == 200
         mock_get.assert_called_once()

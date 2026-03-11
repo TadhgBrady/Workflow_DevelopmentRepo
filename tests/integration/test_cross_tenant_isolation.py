@@ -20,11 +20,9 @@ Industry-standard practices applied:
     - Descriptive assertions with failure messages
 """
 
-from typing import Dict
 
 import httpx
 import pytest
-
 
 # ==========================================================================
 # Customer Isolation
@@ -40,8 +38,8 @@ class TestCustomerIsolation:
     def test_tenant2_cannot_see_tenant1_customers(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
-        owner2_headers: Dict[str, str],
+        owner_headers: dict[str, str],
+        owner2_headers: dict[str, str],
     ) -> None:
         """
         Owner 1 creates a customer; Owner 2 must not see it.
@@ -103,8 +101,8 @@ class TestCustomerIsolation:
     def test_tenant2_cannot_read_tenant1_customer_directly(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
-        owner2_headers: Dict[str, str],
+        owner_headers: dict[str, str],
+        owner2_headers: dict[str, str],
     ) -> None:
         """
         Owner 2 cannot fetch a specific customer created by Owner 1 via ID.
@@ -157,8 +155,8 @@ class TestJobIsolation:
     def test_tenant2_cannot_see_tenant1_jobs(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
-        owner2_headers: Dict[str, str],
+        owner_headers: dict[str, str],
+        owner2_headers: dict[str, str],
     ) -> None:
         """
         Owner 1 creates a job; Owner 2's job list must not contain it.
@@ -207,8 +205,8 @@ class TestJobIsolation:
     def test_tenant2_cannot_read_tenant1_job_directly(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
-        owner2_headers: Dict[str, str],
+        owner_headers: dict[str, str],
+        owner2_headers: dict[str, str],
     ) -> None:
         """
         Owner 2 cannot fetch a specific job belonging to Owner 1.
@@ -255,8 +253,8 @@ class TestUserIsolation:
     def test_tenant2_cannot_see_tenant1_employees(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
-        owner2_headers: Dict[str, str],
+        owner_headers: dict[str, str],
+        owner2_headers: dict[str, str],
     ) -> None:
         """
         Owner 2's employee list must not include Owner 1's employees.
@@ -311,8 +309,8 @@ class TestNoteIsolation:
     def test_tenant2_cannot_read_tenant1_notes(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
-        owner2_headers: Dict[str, str],
+        owner_headers: dict[str, str],
+        owner2_headers: dict[str, str],
     ) -> None:
         """
         A note created on Owner 1's customer must be inaccessible to Owner 2.
@@ -392,7 +390,7 @@ class TestDeactivatedUser:
     def test_deactivated_user_cannot_login(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         After deactivation, a user's credentials must be rejected at login.

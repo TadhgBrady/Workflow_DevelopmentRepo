@@ -163,13 +163,9 @@
                         });
 
                         if (response.ok) {
-                            const data = await response.json();
-                            // Store tokens
-                            localStorage.setItem('access_token', data.access_token);
-                            localStorage.setItem('refresh_token', data.refresh_token);
-                            localStorage.setItem('user_id', data.user_id);
-                            localStorage.setItem('owner_id', data.owner_id);
-                            localStorage.setItem('user_role', data.role);
+                            // Tokens are set by the frontend proxy as HttpOnly cookies.
+                            // The browser JavaScript never persists raw token secrets.
+                            await response.json().catch(() => null);
 
                             // Redirect to calendar (or original destination)
                             const next = new URLSearchParams(window.location.search).get('next') || '/calendar';

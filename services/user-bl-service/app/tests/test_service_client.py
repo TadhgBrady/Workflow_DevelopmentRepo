@@ -266,19 +266,41 @@ class TestGetEmployeesByOwner:
     async def test_success(self, mock_get, mock_cg, mock_cs):
         from app.service_client import get_employees_by_owner
 
-        employees = [{"id": 1, "user_id": 2}]
+        employees = {
+            "items": [{"id": 1, "user_id": 2}],
+            "total": 1,
+            "page": 1,
+            "per_page": 100,
+            "pages": 1,
+        }
         mock_get.return_value = _mock_response(200, employees)
         result = await get_employees_by_owner(owner_id=1)
         assert result == employees
 
     @pytest.mark.asyncio
-    @patch(_CACHE_GET, new_callable=AsyncMock, return_value=[{"id": 1}])
+    @patch(
+        _CACHE_GET,
+        new_callable=AsyncMock,
+        return_value={
+            "items": [{"id": 1}],
+            "total": 1,
+            "page": 1,
+            "per_page": 100,
+            "pages": 1,
+        },
+    )
     @patch(f"{_CLIENT}.get", new_callable=AsyncMock)
     async def test_cache_hit(self, mock_get, mock_cg):
         from app.service_client import get_employees_by_owner
 
         result = await get_employees_by_owner(owner_id=1)
-        assert result == [{"id": 1}]
+        assert result == {
+            "items": [{"id": 1}],
+            "total": 1,
+            "page": 1,
+            "per_page": 100,
+            "pages": 1,
+        }
         mock_get.assert_not_called()
 
     @pytest.mark.asyncio

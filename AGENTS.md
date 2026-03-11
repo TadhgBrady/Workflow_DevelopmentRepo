@@ -189,15 +189,15 @@ def create_job(
 ) -> Job:
     """
     Create a new job with tenant isolation.
-    
+
     Args:
         job_data: Job creation payload with title, customer_id, etc.
         db: Database session for async operations.
         current_user: Authenticated user context from JWT.
-        
+
     Returns:
         Created job instance with generated ID.
-        
+
     Raises:
         ValidationError: If customer_id doesn't belong to user's tenant.
         DatabaseError: If job creation fails.
@@ -278,7 +278,7 @@ async def get_user(user_id: int) -> User:
 /**
  * Load all employees from the backend API.
  * Uses authFetch to automatically inject JWT authentication token.
- * 
+ *
  * @returns {Promise<void>}
  * @throws {Error} If authentication fails or server returns error
  */
@@ -312,7 +312,7 @@ const response = await fetch('/api/employees/');
 // ✅ GOOD - Comprehensive error handling
 try {
     const resp = await authFetch('/api/employees/');
-    
+
     if (resp.status === 401) {
         throw new Error('Missing authentication credentials');
     }
@@ -323,7 +323,7 @@ try {
         const data = await resp.json().catch(() => null);
         throw new Error(data?.detail || `Server error (${resp.status})`);
     }
-    
+
     return await resp.json();
 } catch (err) {
     console.error('Failed to load employees:', err);
@@ -376,11 +376,11 @@ from fastapi.testclient import TestClient
 
 class TestFeatureName:
     """Test suite for [feature] functionality."""
-    
+
     def test_specific_behavior(self, client: TestClient) -> None:
         """
         Test that [specific behavior] works correctly.
-        
+
         Verifies:
         - [Assertion 1]
         - [Assertion 2]
@@ -864,6 +864,209 @@ All services have health checks defined in `docker-compose.yml` using Python's `
 
 ---
 
+## Engineering Standards
+
+### Prefer Long-Term Solutions Over Quick Fixes
+
+When fixing bugs or resolving failing tests, **always diagnose the root cause first**. Do not patch symptoms.
+
+```python
+# ❌ BAD — silencing an error without understanding it
+try:
+    result = await fetch_user(user_id)
+except Exception:
+    result = None  # "just make it work"
+
+# ✅ GOOD — handling the specific failure mode with proper recovery
+try:
+    result = await fetch_user(user_id)
+except httpx.ConnectError:
+    raise ServiceUnavailableError("user-db-access-service is unreachable")
+except httpx.HTTPStatusError as exc:
+    if exc.response.status_code == 404:
+        raise NotFoundError(message="User not found", resource_type="user", resource_id=user_id)
+    raise
+```
+
+**Rules:**
+- Fix the **cause**, not the **symptom** — if a test fails, read the traceback and understand *why* before changing any code
+- Never weaken a test assertion to make it pass (e.g. changing `== 200` to `in [200, 500]`)
+- Never add blanket `except Exception: pass` blocks
+- If a fix requires refactoring, do the refactor — don't add a workaround that creates tech debt
+- When choosing between a 5-minute hack and a 30-minute proper fix, choose the proper fix
+
+### When a Test Fails
+
+Follow this sequence **every time** — do not skip steps:
+
+1. **Read the full error** — traceback, assertion message, and test name
+2. **Understand what the test expects** — read the test code itself, not just the failure
+3. **Check if the test is correct** — the bug may be in production code, not the test
+4. **Identify the root cause** — use grep, read related files, trace the call chain
+5. **Fix the production code** (or the test if the spec changed) — one targeted change
+6. **Re-run the test** to confirm the fix
+7. **Run the full test suite for that service** to check for regressions
+
+```bash
+# After fixing, always run the full service suite — not just the single test
+cd services/<service-name>
+pytest app/tests/ -v
+```
+
+### Type Hints & Documentation (Mandatory)
+
+**Every** function and method must have:
+- Complete **type hints** on all parameters and return type
+- A **Google-style docstring** explaining purpose, args, returns, and raises
+
+This applies to production code, test helpers, fixtures, and utility functions.
+
+```python
+# ✅ GOOD — fully typed and documented
+async def get_jobs_by_customer(
+    customer_id: int,
+    owner_id: int,
+    status: Optional[str] = None,
+    db: AsyncSession = Depends(get_async_db),
+) -> List[Dict[str, Any]]:
+    """Fetch all jobs for a customer within the tenant.
+
+    Args:
+        customer_id: The customer whose jobs to retrieve.
+        owner_id: Tenant isolation key from JWT.
+        status: Optional filter for job status (e.g. 'pending', 'completed').
+        db: Async database session.
+
+    Returns:
+        List of job dictionaries with enriched field names.
+
+    Raises:
+        NotFoundError: If the customer does not exist in this tenant.
+    """
+    ...
+
+# ❌ BAD — no types, no docstring
+async def get_jobs_by_customer(customer_id, owner_id, status=None, db=None):
+    ...
+```
+
+Frontend JavaScript follows the same principle with JSDoc:
+
+```javascript
+/**
+ * Fetch customer list for the dropdown selector.
+ * @param {string} searchTerm - Optional search filter.
+ * @returns {Promise<Array<{id: number, name: string}>>}
+ */
+async function loadCustomers(searchTerm) { ... }
+```
+
+---
+
+## Test Quality & Coverage
+
+### Coverage Target: 80%+ Per Service
+
+Every service must maintain **≥ 80% line coverage**. Check coverage locally before pushing:
+
+```bash
+cd services/<service-name>
+pytest app/tests/ -v --cov=app --cov-report=term-missing
+```
+
+Focus coverage on:
+- All route handlers (happy path + error cases)
+- Business logic functions (validation, translation, scheduling)
+- CRUD operations (create, read, update, delete, list with filters)
+- Auth/role enforcement (each role level)
+- Edge cases (empty results, duplicates, missing fields, tenant mismatch)
+
+### Integration Tests
+
+Integration tests live in `tests/integration/` and run against the **full Docker stack** (all 11 services + postgres + redis). They exercise real HTTP calls through the nginx gateway.
+
+```bash
+# Run integration tests (requires docker-compose up -d --build)
+cd tests/integration
+pytest -v
+```
+
+**When to add integration tests:**
+- New cross-service workflows (e.g., creating a job that validates customer ownership via customer-bl)
+- Auth flows involving token refresh, blacklisting, or impersonation
+- Multi-tenant isolation — prove that tenant A cannot see tenant B's data
+- Changes to NGINX routing, API proxy paths, or service-to-service contracts
+- Any bug fix where the failure only reproduces with real services running
+
+**Existing integration test suites** (in `tests/integration/`):
+- `test_auth_flow.py` — login, refresh, logout, verify, blacklist
+- `test_user_flow.py` — user CRUD, employee management
+- `test_job_flow.py` — job lifecycle, scheduling, calendar
+- `test_customer_flow.py` — customer CRUD, notes
+- `test_admin_flow.py` — superadmin operations, org management
+- `test_cross_tenant_isolation.py` — tenant A vs tenant B isolation
+- `test_rbac_negative.py` — role-based access denial
+- `test_impersonation_e2e.py` — superadmin impersonation
+- `test_frontend_pages.py` — page rendering through nginx
+- `test_e2e_smoke.py` — quick health/smoke checks
+
+Integration test fixtures are in `tests/integration/conftest.py` and provision test data via API calls (not direct DB inserts) for realistic coverage.
+
+### Test Organisation Rules
+
+- **Unit tests** go in `services/<service-name>/app/tests/` — one test file per module/feature
+- **Integration tests** go in `tests/integration/` — one test file per workflow or cross-service concern
+- Don't duplicate unit tests as integration tests — they serve different purposes
+- Unit tests mock HTTP calls and use in-memory SQLite; integration tests use the real stack
+
+---
+
+## MCP Server Usage
+
+This workspace has **7 MCP servers** configured in `.vscode/mcp.json`. Use them proactively to gather context, verify state, and avoid guessing.
+
+### Available Servers & When to Use Them
+
+| Server | Use When | Example Prompts |
+|--------|----------|----------------|
+| **postgres** | Inspecting DB schema, verifying data, checking constraints, debugging queries | "describe the jobs table", "show foreign keys on employees", "what indexes exist on users?" |
+| **context7** | Looking up library APIs (FastAPI, SQLAlchemy, Pydantic, HTMX, Alpine.js, Redis) | "get FastAPI Depends docs", "SQLAlchemy 2.0 async select examples" |
+| **fetch** | Retrieving external documentation or references not covered by context7 | "fetch the Redis SCAN command docs" |
+| **filesystem** | Bulk file operations, directory trees, searching across many files | "search all files for owner_id filtering" |
+| **sequential-thinking** | Complex debugging, multi-step refactors, architectural decisions | "help me plan the migration for adding soft-delete to customers" |
+| **playwright** | Visual verification of frontend changes, screenshot comparisons | "screenshot the calendar page", "check the mobile layout of the login page" |
+| **github** | Issue/PR management (disabled by default — needs PAT in mcp.json) | "create an issue for the auth token refresh bug" |
+
+### Browser Tool Selection (Integrated Browser vs Playwright)
+
+Use both browser capabilities and choose based on task fit:
+
+- **Use VS Code integrated browser interaction tools first** for quick exploratory checks, manual UI validation, and one-off interactions while debugging.
+- **Use Playwright** for repeatable, scriptable, or multi-step verification where deterministic behavior matters (regression checks, sequences, and stateful flows).
+- **Escalate from integrated browser to Playwright** when a quick manual check needs to become reliable automation.
+- **Do not force one tool**. Pick whichever is better suited for the current task and switch when requirements change.
+
+### Mandatory MCP Usage Scenarios
+
+- **Before writing a new migration or altering DB schema** — use the **postgres** MCP to inspect the current schema, foreign keys, and indexes. Don't guess column names or types.
+- **Before using an unfamiliar library API** — use **context7** to fetch current docs. Don't rely on training data which may be outdated.
+- **When debugging a frontend rendering issue** — use the integrated browser tools for fast inspection; use **playwright** when you need repeatable scripted verification or stable snapshots.
+- **When a query returns unexpected results** — use the **postgres** MCP to run the query directly and inspect the data.
+- **When planning a multi-step refactor** — use **sequential-thinking** to break down the plan before writing code.
+
+```
+# Example: verify the jobs table schema before writing a migration
+→ Use postgres MCP: "describe the jobs table"
+→ See columns, types, constraints, indexes
+→ Write migration with confidence
+
+# Example: check if a column exists before referencing it
+→ Use postgres MCP: "show columns in the employees table"
+→ Avoid runtime errors from wrong column names
+```
+
+---
+
 ## Demo Credentials
 
 For testing and development:
@@ -945,5 +1148,5 @@ git commit -m "updates"
 
 ---
 
-**Last Updated:** February 13, 2026  
+**Last Updated:** March 4, 2026
 **Maintained By:** Development Team

@@ -1,5 +1,43 @@
 {
-  "files.associations": {
-    "**/templates/**/*.html": "jinja-html"
-  }
+    // ─── Python ──────────────────────────────────────────────────────
+    "python.analysis.typeCheckingMode": "basic",
+    "python.analysis.autoImportCompletions": true,
+
+    // ─── Ruff (linter + formatter) ──────────────────────────────────
+    "[python]": {
+        "editor.defaultFormatter": "charliermarsh.ruff",
+        "editor.formatOnSave": true,
+        "editor.codeActionsOnSave": {
+            "source.fixAll.ruff": "explicit",
+            "source.organizeImports.ruff": "explicit"
+        }
+    },
+
+    // ─── Editor ──────────────────────────────────────────────────────
+    "editor.rulers": [88],
+    "editor.tabSize": 4,
+    "editor.insertSpaces": true,
+    "files.trimTrailingWhitespace": true,
+    "files.insertFinalNewline": true,
+
+    // ─── File Associations ───────────────────────────────────────────
+    "files.associations": {
+        "**/templates/**/*.html": "jinja-html"
+    },
+
+    // ─── Search Exclusions ───────────────────────────────────────────
+    "search.exclude": {
+        "**/__pycache__": true,
+        "**/.pytest_cache": true,
+        "**/htmlcov": true,
+        "**/.ruff_cache": true,
+        "**/.venv": true,
+        "**/node_modules": true,
+        "**/.scannerwork": true,
+        "**/.trivy-cache": true
+    },
+
+    // ─── GitHub Copilot ──────────────────────────────────────────────
+    "github.copilot.chat.codeGeneration.useInstructionFiles": true,
+
 }

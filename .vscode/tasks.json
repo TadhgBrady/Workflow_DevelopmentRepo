@@ -1,0 +1,115 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Docker: Build & Start All",
+            "type": "shell",
+            "command": "docker-compose up -d --build",
+            "group": "build",
+            "problemMatcher": [],
+            "detail": "Build and start the full CRM stack (12 services)"
+        },
+        {
+            "label": "Docker: Stop All",
+            "type": "shell",
+            "command": "docker-compose down",
+            "problemMatcher": [],
+            "detail": "Stop and remove all containers"
+        },
+        {
+            "label": "Docker: Rebuild Service",
+            "type": "shell",
+            "command": "docker-compose build ${input:serviceName} && docker-compose up -d ${input:serviceName}",
+            "problemMatcher": [],
+            "detail": "Rebuild and restart a single service"
+        },
+        {
+            "label": "Docker: View Logs",
+            "type": "shell",
+            "command": "docker-compose logs -f ${input:serviceName}",
+            "problemMatcher": [],
+            "detail": "Follow logs for a specific service"
+        },
+        {
+            "label": "Lint: Ruff Check",
+            "type": "shell",
+            "command": "ruff check services/",
+            "group": "test",
+            "problemMatcher": [],
+            "detail": "Lint all services with Ruff"
+        },
+        {
+            "label": "Lint: Ruff Fix",
+            "type": "shell",
+            "command": "ruff check --fix services/",
+            "problemMatcher": [],
+            "detail": "Auto-fix linting issues"
+        },
+        {
+            "label": "Format: Ruff",
+            "type": "shell",
+            "command": "ruff format services/",
+            "problemMatcher": [],
+            "detail": "Format all services with Ruff"
+        },
+        {
+            "label": "Type Check: mypy",
+            "type": "shell",
+            "command": "mypy services/ --ignore-missing-imports",
+            "problemMatcher": [],
+            "detail": "Run mypy type checker across all services"
+        },
+        {
+            "label": "Security Scan: Bandit",
+            "type": "shell",
+            "command": "bandit -r services/ -ll -ii --exclude \"*/tests/*\"",
+            "problemMatcher": [],
+            "detail": "Run Bandit security scanner"
+        },
+        {
+            "label": "Test: Service (pick one)",
+            "type": "shell",
+            "command": "cd services/${input:serviceName} && pytest app/tests/ -v",
+            "group": {
+                "kind": "test",
+                "isDefault": true
+            },
+            "problemMatcher": [],
+            "detail": "Run pytest for a specific service"
+        },
+        {
+            "label": "Test: Service with Coverage",
+            "type": "shell",
+            "command": "cd services/${input:serviceName} && pytest app/tests/ -v --cov=app --cov-report=html",
+            "problemMatcher": [],
+            "detail": "Run pytest with HTML coverage report"
+        },
+        {
+            "label": "Test: All Services",
+            "type": "shell",
+            "command": "powershell -File scripts/run-all-tests.ps1",
+            "group": "test",
+            "problemMatcher": [],
+            "detail": "Run tests across all services"
+        }
+    ],
+    "inputs": [
+        {
+            "id": "serviceName",
+            "type": "pickString",
+            "description": "Select a service",
+            "options": [
+                "frontend",
+                "auth-service",
+                "user-bl-service",
+                "user-db-access-service",
+                "job-bl-service",
+                "job-db-access-service",
+                "customer-bl-service",
+                "customer-db-access-service",
+                "admin-bl-service"
+            ],
+            "default": "frontend"
+        }
+    ]
+}

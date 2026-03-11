@@ -8,10 +8,8 @@ login, token verification, refresh, logout, session management,
 password management, session revocation, and token cleanup.
 """
 
-from typing import Dict
 
 import httpx
-import pytest
 
 
 class TestLogin:
@@ -153,7 +151,7 @@ class TestAuthMe:
     def test_me_returns_user_context(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test /auth/me returns the current user's context from JWT.
@@ -362,7 +360,7 @@ class TestChangePassword:
     def test_change_password_wrong_current(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test that providing the wrong current password is rejected.
@@ -415,7 +413,7 @@ class TestResetPassword:
     def test_owner_can_reset_employee_password(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
         employee_user_id: int,
     ) -> None:
         """
@@ -468,7 +466,7 @@ class TestResetPassword:
     def test_employee_cannot_reset_passwords(
         self,
         http_client: httpx.Client,
-        employee_headers: Dict[str, str],
+        employee_headers: dict[str, str],
         owner_user_id: int,
     ) -> None:
         """
@@ -552,7 +550,7 @@ class TestRevokeAllSessions:
     def test_employee_cannot_revoke_others(
         self,
         http_client: httpx.Client,
-        employee_headers: Dict[str, str],
+        employee_headers: dict[str, str],
         owner_user_id: int,
     ) -> None:
         """
@@ -580,7 +578,7 @@ class TestTokenCleanup:
     def test_owner_can_trigger_cleanup(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test that the owner role can trigger token cleanup.
@@ -601,7 +599,7 @@ class TestTokenCleanup:
     def test_employee_cannot_trigger_cleanup(
         self,
         http_client: httpx.Client,
-        employee_headers: Dict[str, str],
+        employee_headers: dict[str, str],
     ) -> None:
         """
         Test that the employee role cannot trigger token cleanup.

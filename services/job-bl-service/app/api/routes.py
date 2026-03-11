@@ -21,18 +21,20 @@ GET    /api/v1/health                   – Health check.
 """
 
 import sys
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 sys.path.append("../../../shared")
+from common.audit import log_action
+from common.health import HealthChecker
 from common.schemas import HealthResponse
 
 from .. import service_client
 from ..dependencies import (
     CurrentUser,
     get_current_user,
-    require_role,
+    require_permission,
     verify_tenant_access,
 )
 from ..logic.scheduling import check_schedule_conflicts, enrich_job_with_details
@@ -53,19 +55,43 @@ from ..schemas import (
 router = APIRouter(prefix="/api/v1", tags=["jobs"])
 
 
+def _audit_scope_id(current_user: CurrentUser) -> int | None:
+    """Resolve the tenant audit-scope identifier for the current user."""
+    return current_user.organization_id or current_user.company_id
+
+
 # ==============================================================================
-# Health Check
+# Health Check (Kubernetes Probes)
 # ==============================================================================
+
+_health_checker = HealthChecker("job-service", "1.0.0")
 
 
 @router.get("/health", response_model=HealthResponse)
 async def health_check() -> HealthResponse:
-    """Health check endpoint."""
-    return HealthResponse(
-        status="healthy",
-        service="job-service",
-        version="1.0.0",
-        timestamp=datetime.utcnow(),
+    """
+    Liveness probe — is the service running?
+
+    K8s uses this to determine if the container should be restarted.
+    Returns quickly without checking external dependencies.
+    """
+    return await _health_checker.liveness_probe()
+
+
+@router.get("/ready", response_model=HealthResponse)
+async def readiness_check() -> HealthResponse:
+    """
+    Readiness probe — can the service handle traffic?
+
+    K8s uses this to determine if the pod should receive traffic.
+    Checks dependent services and Redis.
+    """
+    return await _health_checker.readiness_probe(
+        db=None,  # Job BL doesn't touch DB directly
+        check_redis=True,
+        check_services={
+            "job-db-access": "http://job-db-access-service:8003",
+        },
     )
 
 
@@ -97,9 +123,8 @@ async def list_jobs(
 @router.post("/jobs", response_model=JobResponse, status_code=status.HTTP_201_CREATED)
 async def create_job(
     body: JobCreateRequest,
-    current_user: CurrentUser = Depends(
-        require_role("owner", "admin", "manager", "employee")
-    ),
+    current_user: CurrentUser = Depends(require_permission("jobs.create")),
+    request: Request = None,
 ) -> dict:
     """
     Create a new job under the current tenant.
@@ -133,9 +158,26 @@ async def create_job(
         )
 
     payload = body.model_dump(mode="json")
-    payload["owner_id"] = current_user.owner_id
+    payload["owner_id"] = current_user.effective_owner_id
     payload["created_by_id"] = current_user.user_id
-    return await service_client.create_job(payload)
+    job = await service_client.create_job(payload)
+
+    await log_action(
+        actor=current_user,
+        organization_id=_audit_scope_id(current_user),
+        action="job.create",
+        resource_type="job",
+        resource_id=str(job["id"]),
+        details={
+            "title": job.get("title") or body.title,
+            "customer_id": job.get("customer_id"),
+            "assigned_to": job.get("assigned_to"),
+            "status": job.get("status"),
+        },
+        ip_address=request.client.host if request and request.client else None,
+    )
+
+    return job
 
 
 @router.get("/jobs/calendar", response_model=list[CalendarDayResponse])
@@ -162,19 +204,39 @@ async def get_calendar_view(
         end_date=end_date,
     )
 
-    # Group jobs by date
+    # Group jobs by every date they span —————————————————————————
+    # A job that starts on 2025-01-05 and ends on 2025-01-07 will
+    # appear in the lists for 05, 06 and 07.  This is essential for
+    # multi-day jobs to show on every calendar day they occupy.
     days_map: dict[date, list[dict]] = {}
     for job in jobs:
-        start = job.get("start_time")
-        if start:
-            if isinstance(start, str):
-                start = datetime.fromisoformat(start)
-            job_date = start.date() if isinstance(start, datetime) else start
-            days_map.setdefault(job_date, []).append(job)
+        raw_start = job.get("start_time")
+        raw_end = job.get("end_time")
+        if not raw_start:
+            continue
+
+        if isinstance(raw_start, str):
+            raw_start = datetime.fromisoformat(raw_start)
+        job_start: date = (
+            raw_start.date() if isinstance(raw_start, datetime) else raw_start
+        )
+
+        if raw_end:
+            if isinstance(raw_end, str):
+                raw_end = datetime.fromisoformat(raw_end)
+            job_end: date = raw_end.date() if isinstance(raw_end, datetime) else raw_end
+        else:
+            job_end = job_start
+
+        # Clamp to the requested range and emit on each spanned date.
+        cur = max(job_start, start_date)
+        bound = min(job_end, end_date)
+        while cur <= bound:
+            days_map.setdefault(cur, []).append(job)
+            cur += timedelta(days=1)
 
     result = []
     current = start_date
-    from datetime import timedelta
 
     while current <= end_date:
         day_jobs = days_map.get(current, [])
@@ -226,6 +288,7 @@ async def update_job(
     job_id: int,
     body: JobUpdateRequest,
     current_user: CurrentUser = Depends(get_current_user),
+    request: Request = None,
 ) -> dict:
     """Update a job's fields."""
     # Verify ownership
@@ -234,15 +297,28 @@ async def update_job(
         raise HTTPException(status_code=403, detail="Access denied")
 
     payload = body.model_dump(exclude_unset=True, mode="json")
-    return await service_client.update_job(
+    job = await service_client.update_job(
         job_id, payload, changed_by_id=current_user.user_id
     )
+
+    await log_action(
+        actor=current_user,
+        organization_id=_audit_scope_id(current_user),
+        action="job.update",
+        resource_type="job",
+        resource_id=str(job_id),
+        details={"updated_fields": sorted(payload.keys())},
+        ip_address=request.client.host if request and request.client else None,
+    )
+
+    return job
 
 
 @router.delete("/jobs/{job_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_job(
     job_id: int,
-    current_user: CurrentUser = Depends(require_role("owner", "admin")),
+    current_user: CurrentUser = Depends(require_permission("jobs.delete")),
+    request: Request = None,
 ) -> None:
     """Delete a job. Only owners and admins may do this."""
     existing = await service_client.get_job(job_id)
@@ -250,6 +326,19 @@ async def delete_job(
         raise HTTPException(status_code=403, detail="Access denied")
 
     await service_client.delete_job(job_id)
+
+    await log_action(
+        actor=current_user,
+        organization_id=_audit_scope_id(current_user),
+        action="job.delete",
+        resource_type="job",
+        resource_id=str(job_id),
+        details={
+            "title": existing.get("title"),
+            "status": existing.get("status"),
+        },
+        ip_address=request.client.host if request and request.client else None,
+    )
 
 
 # ==============================================================================
@@ -261,7 +350,8 @@ async def delete_job(
 async def assign_job(
     job_id: int,
     body: JobAssignRequest,
-    current_user: CurrentUser = Depends(require_role("owner", "admin")),
+    current_user: CurrentUser = Depends(require_permission("jobs.assign")),
+    request: Request = None,
 ) -> dict:
     """
     Assign a job to an employee.
@@ -287,25 +377,35 @@ async def assign_job(
         if conflicts:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail={
-                    "message": "Scheduling conflicts detected",
-                    "conflicts": [c.model_dump(mode="json") for c in conflicts],
-                },
+                detail=f"Scheduling conflicts detected: {len(conflicts)} conflict(s)",
             )
         update_payload["start_time"] = body.start_time.isoformat()
         update_payload["end_time"] = body.end_time.isoformat()
         update_payload["status"] = "scheduled"
 
-    return await service_client.update_job(
+    job = await service_client.update_job(
         job_id, update_payload, changed_by_id=current_user.user_id
     )
+
+    await log_action(
+        actor=current_user,
+        organization_id=_audit_scope_id(current_user),
+        action="job.assign",
+        resource_type="job",
+        resource_id=str(job_id),
+        details={"assigned_to": body.assigned_to},
+        ip_address=request.client.host if request and request.client else None,
+    )
+
+    return job
 
 
 @router.post("/jobs/{job_id}/schedule", response_model=JobResponse)
 async def schedule_job(
     job_id: int,
     body: JobScheduleRequest,
-    current_user: CurrentUser = Depends(require_role("owner", "admin")),
+    current_user: CurrentUser = Depends(require_permission("jobs.schedule")),
+    request: Request = None,
 ) -> dict:
     """
     Schedule a job to a specific time slot.
@@ -334,10 +434,7 @@ async def schedule_job(
         if conflicts:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail={
-                    "message": "Scheduling conflicts detected",
-                    "conflicts": [c.model_dump(mode="json") for c in conflicts],
-                },
+                detail=f"Scheduling conflicts detected: {len(conflicts)} conflict(s)",
             )
 
     update_payload: dict = {
@@ -348,9 +445,25 @@ async def schedule_job(
     if body.assigned_to:
         update_payload["assigned_to"] = body.assigned_to
 
-    return await service_client.update_job(
+    job = await service_client.update_job(
         job_id, update_payload, changed_by_id=current_user.user_id
     )
+
+    await log_action(
+        actor=current_user,
+        organization_id=_audit_scope_id(current_user),
+        action="job.schedule",
+        resource_type="job",
+        resource_id=str(job_id),
+        details={
+            "assigned_to": update_payload.get("assigned_to", assignee),
+            "start_time": update_payload["start_time"],
+            "end_time": update_payload["end_time"],
+        },
+        ip_address=request.client.host if request and request.client else None,
+    )
+
+    return job
 
 
 @router.put("/jobs/{job_id}/status", response_model=JobResponse)
@@ -358,6 +471,7 @@ async def update_job_status(
     job_id: int,
     body: JobStatusUpdateRequest,
     current_user: CurrentUser = Depends(get_current_user),
+    request: Request = None,
 ) -> dict:
     """
     Update the status of a job.
@@ -373,9 +487,21 @@ async def update_job_status(
     if body.notes:
         update_payload["notes"] = body.notes
 
-    return await service_client.update_job(
+    job = await service_client.update_job(
         job_id, update_payload, changed_by_id=current_user.user_id
     )
+
+    await log_action(
+        actor=current_user,
+        organization_id=_audit_scope_id(current_user),
+        action="job.status.update",
+        resource_type="job",
+        resource_id=str(job_id),
+        details={"status": body.status, "notes": body.notes},
+        ip_address=request.client.host if request and request.client else None,
+    )
+
+    return job
 
 
 @router.post(

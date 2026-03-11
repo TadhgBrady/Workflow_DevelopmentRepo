@@ -37,6 +37,7 @@ class JobCreateRequest(BaseModel):
         None, ge=0, description="Duration in minutes"
     )
     address: str | None = None
+    eircode: str | None = None
     notes: str | None = None
 
 
@@ -55,6 +56,7 @@ class JobUpdateRequest(BaseModel):
     end_time: datetime | None = None
     estimated_duration: int | None = Field(None, ge=0)
     address: str | None = None
+    eircode: str | None = None
     notes: str | None = None
 
 
@@ -105,6 +107,7 @@ class JobResponse(BaseModel):
     end_time: datetime | None = None
     estimated_duration: int | None = None
     address: str | None = None
+    eircode: str | None = None
     notes: str | None = None
     created_at: datetime
     updated_at: datetime

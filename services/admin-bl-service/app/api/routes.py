@@ -31,12 +31,12 @@ GET    /api/v1/health                       – Health check.
 
 import logging
 import sys
-from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Query
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
+from common.health import HealthChecker
 from common.schemas import HealthResponse
 
 from .. import service_client
@@ -63,23 +63,37 @@ router = APIRouter(prefix="/api/v1", tags=["admin"])
 
 
 # ==============================================================================
-# Health Check
+# Health Check (Kubernetes Probes)
 # ==============================================================================
+
+_health_checker = HealthChecker("admin-bl-service", "1.0.0")
 
 
 @router.get("/health", response_model=HealthResponse)
 async def health_check() -> HealthResponse:
     """
-    Health check endpoint for monitoring and load balancers.
+    Liveness probe — is the service running?
 
-    Returns:
-        Service health status with timestamp.
+    K8s uses this to determine if the container should be restarted.
+    Returns quickly without checking external dependencies.
     """
-    return HealthResponse(
-        status="healthy",
-        service="admin-bl-service",
-        version="1.0.0",
-        timestamp=datetime.utcnow(),
+    return await _health_checker.liveness_probe()
+
+
+@router.get("/ready", response_model=HealthResponse)
+async def readiness_check() -> HealthResponse:
+    """
+    Readiness probe — can the service handle traffic?
+
+    K8s uses this to determine if the pod should receive traffic.
+    Checks dependent services and Redis.
+    """
+    return await _health_checker.readiness_probe(
+        db=None,  # Admin BL doesn't touch DB directly
+        check_redis=True,
+        check_services={
+            "user-db-access": "http://user-db-access-service:8001",
+        },
     )
 
 

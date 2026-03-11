@@ -168,7 +168,7 @@ class TestUserAPI:
         assert response.status_code == 200
         data = response.json()
         assert data["status"] == "healthy"
-        assert data["service"] == "user-service"
+        assert data["service"] == "user-db-access-service"
 
     async def test_create_user_endpoint(
         self, client: AsyncClient, sample_user_data: dict
@@ -1116,9 +1116,10 @@ class TestEmployeesByOwnerEndpoint:
         response = await client.get(f"/api/v1/users/{owner_id}/employees")
         assert response.status_code == 200
         data = response.json()
-        assert isinstance(data, list)
-        assert len(data) >= 1
-        assert data[0]["owner_id"] == owner_id
+        assert isinstance(data, dict)
+        assert isinstance(data["items"], list)
+        assert data["total"] >= 1
+        assert data["items"][0]["owner_id"] == owner_id
 
     async def test_list_employees_empty_owner(
         self, client: AsyncClient, sample_owner_data: dict
@@ -1128,7 +1129,13 @@ class TestEmployeesByOwnerEndpoint:
         owner_id = owner_resp.json()["id"]
         response = await client.get(f"/api/v1/users/{owner_id}/employees")
         assert response.status_code == 200
-        assert response.json() == []
+        assert response.json() == {
+            "items": [],
+            "total": 0,
+            "page": 1,
+            "per_page": 100,
+            "pages": 0,
+        }
 
 
 class TestInternalAuthEdgeCases:

@@ -8,10 +8,8 @@ These tests verify cross-cutting concerns: NGINX routing, auth token
 propagation, field name translation, and data enrichment.
 """
 
-from typing import Dict
 
 import httpx
-import pytest
 
 
 class TestHealthChecks:
@@ -55,7 +53,7 @@ class TestCriticalBusinessPath:
     def test_full_workflow(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test the complete business workflow end-to-end.
@@ -175,7 +173,7 @@ class TestCrossServiceDataEnrichment:
     def test_job_list_contains_enriched_fields(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test that job responses contain enriched customer/employee names.
@@ -209,7 +207,7 @@ class TestNginxRouting:
     def test_jobs_route(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """Test NGINX routes /api/v1/jobs/* to job-bl-service."""
         resp = http_client.get(
@@ -220,7 +218,7 @@ class TestNginxRouting:
     def test_customers_route(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """Test NGINX routes /api/v1/customers/* to customer-bl-service."""
         resp = http_client.get(
@@ -231,7 +229,7 @@ class TestNginxRouting:
     def test_users_route(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """Test NGINX routes /api/v1/users/* to user-bl-service."""
         resp = http_client.get(

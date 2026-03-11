@@ -161,13 +161,12 @@ class TestImpersonationEndpoint:
 
     @pytest.mark.asyncio
     async def test_impersonate_requires_auth(self, client: AsyncClient) -> None:
-        """Impersonation without a Bearer token should be rejected."""
+        """Impersonation without a Bearer token should be rejected with 401."""
         resp = await client.post(
             "/api/v1/auth/impersonate",
             json={"target_user_id": 1, "reason": "test"},
         )
-        # Expect 401 or 403 (no token)
-        assert resp.status_code in (401, 403)
+        assert resp.status_code == 401
 
     @pytest.mark.asyncio
     async def test_impersonate_owner_is_forbidden(
@@ -386,6 +385,7 @@ class TestMeEndpoint:
         assert "email" in data
         assert "role" in data
         assert data["role"] == "owner"
+        assert "owner_id" in data
 
     @pytest.mark.asyncio
     async def test_me_without_auth_fails(

@@ -12,7 +12,6 @@ Covers:
     - RBAC enforcement on write/delete operations
 """
 
-from typing import Dict, Optional
 
 import httpx
 import pytest
@@ -24,7 +23,7 @@ class TestListCustomers:
     def test_list_customers_returns_200(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test that listing customers returns 200.
@@ -58,7 +57,7 @@ class TestCustomerCRUD:
     def test_create_and_read_customer(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test full create → read cycle for a customer.
@@ -100,7 +99,7 @@ class TestCustomerCRUD:
     def test_update_customer(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test creating and then updating a customer.
@@ -141,7 +140,7 @@ class TestCustomerCRUD:
     def test_delete_customer(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test deleting a customer.
@@ -178,7 +177,7 @@ class TestCustomerNotes:
     def test_create_and_list_notes(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test creating a note on a customer and listing notes.
@@ -235,7 +234,7 @@ class TestCustomerSearch:
     def test_search_returns_matching_customers(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test that searching for a known customer name returns results.
@@ -280,7 +279,7 @@ class TestCustomerSearch:
     def test_search_requires_query_param(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test that the search endpoint requires the 'q' parameter.
@@ -312,7 +311,7 @@ class TestCustomerNotesExtended:
     def _create_customer_with_note(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> tuple:
         """
         Helper: create a customer and add a note to it.
@@ -350,7 +349,7 @@ class TestCustomerNotesExtended:
     def test_update_note(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test updating a customer note's content.
@@ -382,7 +381,7 @@ class TestCustomerNotesExtended:
     def test_delete_note(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Test deleting a customer note.
@@ -412,8 +411,8 @@ class TestCustomerNotesExtended:
     def test_employee_cannot_delete_note(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
-        employee_headers: Dict[str, str],
+        owner_headers: dict[str, str],
+        employee_headers: dict[str, str],
     ) -> None:
         """
         Test that an employee cannot delete notes (owner/admin only).

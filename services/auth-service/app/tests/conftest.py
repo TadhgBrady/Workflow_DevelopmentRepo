@@ -78,6 +78,14 @@ _fake_redis_instance = FakeRedis()
 
 
 @pytest.fixture(autouse=True)
+def _disable_rate_limiter() -> None:
+    """Disable request-rate limiting during tests for deterministic behavior."""
+    limiter = getattr(app.state, "limiter", None)
+    if limiter is not None:
+        limiter.enabled = False
+
+
+@pytest.fixture(autouse=True)
 def _mock_redis():
     """Patch ``get_redis`` with a FakeRedis instance.
 

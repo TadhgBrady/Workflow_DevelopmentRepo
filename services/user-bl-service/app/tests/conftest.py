@@ -8,12 +8,62 @@ manual sys.path manipulation is needed here.
 
 from collections.abc import Generator
 from datetime import datetime
+from unittest.mock import MagicMock, patch
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from app.dependencies import CurrentUser, get_current_user
 from app.main import app
+
+# ==============================================================================
+# Permission Check HTTP Mock (autouse)
+# ==============================================================================
+
+
+@pytest.fixture(autouse=True)
+def _mock_permission_http_check():
+    """Mock the HTTP call that ``require_permission`` makes for non-privileged roles.
+
+    ``require_permission`` calls user-db-access-service via ``httpx.AsyncClient.get``
+    to verify fine-grained permissions.  In the test environment there is no
+    running service, so we patch the class-level ``get`` method to return
+    a realistic response based on the employee role defaults.
+
+    Privileged roles (owner, admin, superadmin) bypass the HTTP call entirely,
+    so this fixture has no effect on owner/admin test clients.
+    """
+    employee_defaults = frozenset(
+        {
+            "company.view",
+            "customers.create",
+            "customers.edit",
+            "jobs.create",
+            "jobs.edit",
+            "jobs.update_status",
+            "notes.create",
+            "notes.edit",
+        }
+    )
+
+    async def _check_permission(self, url, **kwargs):
+        url_str = str(url)
+        if "/api/v1/permissions/" in url_str and "/check/" in url_str:
+            perm = url_str.rsplit("/check/", 1)[-1].rstrip("/")
+            resp = MagicMock(spec=httpx.Response)
+            resp.status_code = 200
+            resp.json.return_value = {
+                "user_id": 0,
+                "permission": perm,
+                "granted": perm in employee_defaults,
+            }
+            return resp
+        raise httpx.ConnectError("not mocked")
+
+    with patch.object(httpx.AsyncClient, "get", _check_permission):
+        yield
+
 
 # ==============================================================================
 # Helper Factories

@@ -6,11 +6,12 @@
     <div class="p-3 bg-white border rounded-lg shadow-sm cursor-move hover:shadow-md transition-shadow
                 priority-{{ job.priority }}"
          draggable="true"
-         @dragstart="handleDragStart($event, {{ job.id }})"
+         ondragstart="event.dataTransfer.setData('text/plain', '{{ job.id }}'); event.dataTransfer.effectAllowed = 'move'; this.style.opacity = '0.5';"
+         ondragend="this.style.opacity = '1';"
          hx-get="/calendar/job-modal?job_id={{ job.id }}"
          hx-target="#modal-container"
          hx-trigger="click">
-        
+
         <!-- Job Header -->
         <div class="flex items-start justify-between">
             <h4 class="font-medium text-gray-900 text-sm truncate">
@@ -27,40 +28,40 @@
                 {{ job.priority|capitalize }}
             </span>
         </div>
-        
+
         <!-- Job Details -->
         {% if job.customer_name %}
         <p class="text-xs text-gray-500 mt-1 flex items-center">
             <svg class="h-3 w-3 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                       d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
             </svg>
             {{ job.customer_name }}
         </p>
         {% endif %}
-        
+
         {% if job.location %}
         <p class="text-xs text-gray-500 mt-1 flex items-center">
             <svg class="h-3 w-3 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                       d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                       d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
             </svg>
             {{ job.location|truncate(30) }}
         </p>
         {% endif %}
-        
+
         {% if job.estimated_duration %}
         <p class="text-xs text-gray-500 mt-1 flex items-center">
             <svg class="h-3 w-3 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                       d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
             {{ (job.estimated_duration / 60)|round(1) }} hours
         </p>
         {% endif %}
-        
+
         <!-- Drag hint -->
         <p class="text-xs text-gray-400 mt-2 text-center">
             Drag to calendar to schedule
@@ -72,7 +73,7 @@
 <!-- Empty State -->
 <div class="text-center py-8">
     <svg class="mx-auto h-12 w-12 text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
               d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
     </svg>
     <h3 class="mt-2 text-sm font-medium text-gray-900">No pending jobs</h3>

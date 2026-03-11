@@ -84,9 +84,21 @@ function customersApp() {
         /** @type {{show: boolean, message: string, type: string}} */
         toast: { show: false, message: '', type: 'success' },
 
+        // ── Permission flags ────────────────────────────────────────
+        /** @type {boolean} Whether the user can create customers */
+        canCreateCustomer: false,
+        /** @type {boolean} Whether the user can edit customers */
+        canEditCustomer: false,
+        /** @type {boolean} Whether the user can delete customers */
+        canDeleteCustomer: false,
+        /** @type {boolean} Whether the user can create notes */
+        canCreateNote: false,
+
         // ── Debounce timer ──────────────────────────────────────────
         /** @type {number|null} setTimeout handle for search debounce */
         _searchTimer: null,
+        /** @type {number|null} Most recently requested detail customer ID */
+        _currentDetailId: null,
 
         // ====================================================================
         // Lifecycle
@@ -94,14 +106,41 @@ function customersApp() {
 
         /**
          * Initialise the component — redirect superadmin (no tenant context),
-         * otherwise load the first page of customers.
+         * load permission flags, then load the first page of customers.
          */
         async init() {
             // Superadmin has no tenant — redirect to admin portal
-            if (typeof getUserRole === 'function' && getUserRole() === 'superadmin') {
+            if (
+                typeof getUserRole === 'function' &&
+                await getUserRole() === 'superadmin'
+            ) {
                 window.location.href = '/admin';
                 return;
             }
+
+            // Load permission flags for UI gating
+            if (typeof hasPermission === 'function') {
+                const [create, edit, del, note] = await Promise.all([
+                    hasPermission('customers.create'),
+                    hasPermission('customers.edit'),
+                    hasPermission('customers.delete'),
+                    hasPermission('notes.create'),
+                ]);
+                this.canCreateCustomer = create;
+                this.canEditCustomer   = edit;
+                this.canDeleteCustomer = del;
+                this.canCreateNote     = note;
+
+                if (typeof updatePermissionStore === 'function') {
+                    updatePermissionStore({
+                        canCreateCustomer: create,
+                        canEditCustomer: edit,
+                        canDeleteCustomer: del,
+                        canCreateNote: note,
+                    });
+                }
+            }
+
             await this.loadCustomers();
         },
 
@@ -158,6 +197,7 @@ function customersApp() {
          * @param {number} customerId - Primary key of the customer
          */
         async loadCustomerDetail(customerId) {
+            const requestId = customerId;
             this.detailLoading = true;
             this.selectedCustomer = null;
 
@@ -168,12 +208,20 @@ function customersApp() {
                     throw new Error(`Error ${response.status}`);
                 }
 
-                this.selectedCustomer = await response.json();
+                const detail = await response.json();
+
+                // Ignore stale responses if the user already selected another customer.
+                if (this._currentDetailId !== requestId) return;
+                this.selectedCustomer = detail;
             } catch (err) {
                 console.error('Failed to load customer detail:', err);
-                this.showToast('Failed to load customer details.', 'error');
+                if (this._currentDetailId === requestId) {
+                    this.showToast('Failed to load customer details.', 'error');
+                }
             } finally {
-                this.detailLoading = false;
+                if (this._currentDetailId === requestId) {
+                    this.detailLoading = false;
+                }
             }
         },
 
@@ -266,6 +314,7 @@ function customersApp() {
             this.detailOpen = true;
             this.showNoteForm = false;
             this.newNoteContent = '';
+            this._currentDetailId = customerId;
             this.loadCustomerDetail(customerId);
         },
 
@@ -274,6 +323,7 @@ function customersApp() {
          */
         closeDetail() {
             this.detailOpen = false;
+            this._currentDetailId = null;
             this.selectedCustomer = null;
         },
 
@@ -478,11 +528,10 @@ function customersApp() {
          * Add a new note to the currently viewed customer.
          */
         async addNote() {
-            if (!this.newNoteContent.trim() || !this.selectedCustomer) return;
-
-            this.savingNote = true;
-
             try {
+                if (!this.newNoteContent.trim() || !this.selectedCustomer) return;
+
+                this.savingNote = true;
                 const response = await authFetch(
                     `/api/notes/${this.selectedCustomer.id}`,
                     {
@@ -500,7 +549,11 @@ function customersApp() {
                 await this.loadCustomerDetail(this.selectedCustomer.id);
                 this.newNoteContent = '';
                 this.showNoteForm = false;
-                this.showToast('Note added.', 'success');
+                if (typeof window.showNotification === 'function') {
+                    window.showNotification('Note added', 'success');
+                } else {
+                    this.showToast('Note added.', 'success');
+                }
             } catch (err) {
                 console.error('Failed to add note:', err);
                 this.showToast('Failed to add note.', 'error');

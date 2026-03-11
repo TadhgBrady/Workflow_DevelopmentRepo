@@ -38,8 +38,9 @@
             </p>
         </div>
 
-        <!-- Add Customer button -->
-        <button @click="openCreateModal()"
+        <!-- Add Customer button (gated by customers.create permission) -->
+        <button x-show="$store.permissions.canCreateCustomer" x-cloak
+                @click="openCreateModal()"
                 class="inline-flex items-center px-4 py-2 bg-teal-500 text-white text-sm font-medium rounded-md
                        hover:bg-teal-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-teal-400
                        transition-colors">
@@ -121,7 +122,7 @@
             <span x-show="searchQuery">No results for "<span x-text="searchQuery"></span>". Try a different search.</span>
             <span x-show="!searchQuery">Get started by adding your first customer.</span>
         </p>
-        <div class="mt-6" x-show="!searchQuery">
+        <div class="mt-6" x-show="!searchQuery && $store.permissions.canCreateCustomer">
             <button @click="openCreateModal()"
                     class="inline-flex items-center px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-md
                            hover:bg-primary-700 transition-colors">
@@ -209,7 +210,8 @@
                         {# -- Action buttons -- #}
                         <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium"
                             @click.stop>
-                            <button @click="openEditModal(customer.id)"
+                                <button x-show="$store.permissions.canEditCustomer"
+                                    @click="openEditModal(customer.id)"
                                     title="Edit customer"
                                     class="text-primary-600 hover:text-primary-900 mr-3">
                                 <svg class="h-4 w-4 inline" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -218,7 +220,8 @@
                                 </svg>
                                 Edit
                             </button>
-                            <button @click="confirmDelete(customer.id, getFullName(customer))"
+                                <button x-show="$store.permissions.canDeleteCustomer"
+                                    @click="confirmDelete(customer.id, getFullName(customer))"
                                     title="Delete customer"
                                     class="text-red-600 hover:text-red-900">
                                 <svg class="h-4 w-4 inline" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -433,7 +436,8 @@
                 <div>
                     <div class="flex items-center justify-between mb-2">
                         <h4 class="text-sm font-semibold text-gray-900">Notes</h4>
-                        <button @click="showNoteForm = !showNoteForm"
+                        <button x-show="$store.permissions.canCreateNote"
+                                @click="showNoteForm = !showNoteForm"
                                 class="text-xs text-primary-600 hover:text-primary-500 font-medium">
                             <span x-show="!showNoteForm">+ Add Note</span>
                             <span x-show="showNoteForm">Cancel</span>
@@ -473,14 +477,16 @@
                        class="text-sm text-gray-400 italic">No notes yet.</p>
                 </div>
 
-                {# Detail action buttons #}
+                {# Detail action buttons (gated by permissions) #}
                 <div class="pt-4 border-t flex space-x-3">
-                    <button @click="openEditModal(selectedCustomer?.id)"
+                        <button x-show="$store.permissions.canEditCustomer"
+                            @click="openEditModal(selectedCustomer?.id)"
                             class="flex-1 inline-flex justify-center items-center px-4 py-2 border border-gray-300
                                    rounded-md text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors">
                         Edit
                     </button>
-                    <button @click="confirmDelete(selectedCustomer?.id, getFullName(selectedCustomer))"
+                        <button x-show="$store.permissions.canDeleteCustomer"
+                            @click="confirmDelete(selectedCustomer?.id, getFullName(selectedCustomer))"
                             class="flex-1 inline-flex justify-center items-center px-4 py-2 border border-red-300
                                    rounded-md text-sm font-medium text-red-700 bg-white hover:bg-red-50 transition-colors">
                         Delete
@@ -701,6 +707,4 @@
 </div>
 {% endblock %}
 
-{% block scripts %}
-<script src="/static/js/customers.js"></script>
-{% endblock %}
+{% block scripts %}{% endblock %}

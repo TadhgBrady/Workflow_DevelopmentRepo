@@ -17,11 +17,9 @@ Industry-standard practices applied:
     - Full docstrings on every test
 """
 
-from typing import Dict
 
 import httpx
 import pytest
-
 
 # ==========================================================================
 # Helpers
@@ -29,9 +27,9 @@ import pytest
 
 def _get_shadow_headers(
     http_client: httpx.Client,
-    superadmin_headers: Dict[str, str],
+    superadmin_headers: dict[str, str],
     target_user_id: int,
-) -> Dict[str, str]:
+) -> dict[str, str]:
     """
     Request a shadow (impersonation) token and return auth headers.
 
@@ -72,7 +70,7 @@ class TestAdminUserDetail:
     def test_superadmin_can_get_user_by_id(
         self,
         http_client: httpx.Client,
-        superadmin_headers: Dict[str, str],
+        superadmin_headers: dict[str, str],
     ) -> None:
         """
         Superadmin retrieves a specific user by ID.
@@ -99,7 +97,7 @@ class TestAdminUserDetail:
     def test_owner_cannot_get_admin_user_by_id(
         self,
         http_client: httpx.Client,
-        owner_headers: Dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Regular owner cannot access the admin user-detail endpoint.
@@ -118,7 +116,7 @@ class TestAdminUserDetail:
     def test_nonexistent_user_returns_404(
         self,
         http_client: httpx.Client,
-        superadmin_headers: Dict[str, str],
+        superadmin_headers: dict[str, str],
     ) -> None:
         """
         Requesting a non-existent user ID returns 404.
@@ -151,7 +149,7 @@ class TestShadowTokenWriteOps:
     def _get_owner_user_id(
         self,
         http_client: httpx.Client,
-        superadmin_headers: Dict[str, str],
+        superadmin_headers: dict[str, str],
     ) -> int:
         """Helper: resolve the owner's user ID from the admin user list."""
         resp = http_client.get(
@@ -171,8 +169,8 @@ class TestShadowTokenWriteOps:
     def test_shadow_token_can_create_customer(
         self,
         http_client: httpx.Client,
-        superadmin_headers: Dict[str, str],
-        owner_headers: Dict[str, str],
+        superadmin_headers: dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Superadmin impersonates owner and creates a customer.
@@ -217,8 +215,8 @@ class TestShadowTokenWriteOps:
     def test_shadow_token_can_create_job(
         self,
         http_client: httpx.Client,
-        superadmin_headers: Dict[str, str],
-        owner_headers: Dict[str, str],
+        superadmin_headers: dict[str, str],
+        owner_headers: dict[str, str],
     ) -> None:
         """
         Superadmin impersonates owner and creates a job.
@@ -266,7 +264,7 @@ class TestAuditTrailForImpersonation:
     def test_audit_logs_exist_after_impersonated_action(
         self,
         http_client: httpx.Client,
-        superadmin_headers: Dict[str, str],
+        superadmin_headers: dict[str, str],
     ) -> None:
         """
         After a superadmin performs an action (e.g., org suspend/unsuspend),
@@ -295,7 +293,7 @@ class TestAuditTrailForImpersonation:
     def test_audit_log_entries_have_required_fields(
         self,
         http_client: httpx.Client,
-        superadmin_headers: Dict[str, str],
+        superadmin_headers: dict[str, str],
     ) -> None:
         """
         Each audit-log entry should contain standard fields.
