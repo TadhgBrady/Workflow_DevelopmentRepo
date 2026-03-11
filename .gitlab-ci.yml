@@ -47,6 +47,13 @@ variables:
   # For Docker Hub: Set CI_REGISTRY_IMAGE = username/repository
   IMAGE_TAG: "$CI_REGISTRY_IMAGE"
   IMAGE_VERSION: "$CI_COMMIT_SHORT_SHA"
+  # Deployment repository settings — required for update-manifests job
+  # Set these in GitLab Project → Settings → CI/CD → Variables
+  # DEPLOY_REPO_URL — Git URL to deployment repo (with embedded token)
+  # DEPLOY_REPO_BRANCH — Target branch in deployment repo (default: main)
+  # Example:
+  #   DEPLOY_REPO_URL = https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.comp.dkit.ie/...yr4-projectdeploymentrepo.git
+  #   DEPLOY_REPO_BRANCH = main
 
 # =============================================================================
 # DEFAULT — shared settings for Python-based jobs
@@ -1272,6 +1279,185 @@ aikido-release-gate:
 # Note: Deploy depends only on build-scan-push and integration-tests (hard gates).
 # It does NOT depend on Aikido (soft gate) — free-tier quota exhaustion
 # should never prevent deployment of verified, scanned code.
+
+# =============================================================================
+# STAGE 6a: UPDATE MANIFESTS — auto-update Kustomize image tags (main only)
+# =============================================================================
+# After Docker images are successfully built and pushed, automatically update
+# the Kustomize overlay files with the new image tag for dev and staging.
+# Production manifests remain unchanged and must be updated manually.
+#
+# This implements a GitOps-style workflow where deployment manifests stay
+# in sync with the latest built images.
+#
+# Flow:
+#   1. Clone deployment repo (yr4-projectdeploymentrepo)
+#   2. Update image tag in kubernetes/overlays/dev/kustomization.yaml
+#   3. Update image tag in kubernetes/overlays/staging/kustomization.yaml
+#   4. Commit and push changes back to deployment repo
+#   5. Production remains untouched (manual promotion workflow)
+#
+# Prerequisites:
+#   - DEPLOY_REPO_URL — git URL to deployment repo (HTTPS with embedded token)
+#   - DEPLOY_REPO_BRANCH — target branch (default: main)
+#   - CI_JOB_TOKEN — GitLab's built-in CI token for pushing (auto-provided)
+
+update-manifests:
+  stage: deploy
+  image: alpine:latest
+  needs:
+    - build-scan-push
+  before_script:
+    - apk add --no-cache git curl
+  script:
+    - |
+      echo "========================================="
+      echo "Updating Kustomize manifests with new image tags"
+      echo "========================================="
+      echo ""
+      echo "Image tag: $IMAGE_TAG:*-$IMAGE_VERSION"
+      echo "Dev/Staging branch: ${DEPLOY_REPO_BRANCH:-main}"
+      echo ""
+
+      # Clone the deployment repository
+      echo "Cloning deployment repository..."
+      git clone --depth 1 \
+        --branch "${DEPLOY_REPO_BRANCH:-main}" \
+        "${DEPLOY_REPO_URL}" \
+        deployment-repo
+
+      cd deployment-repo
+      git config user.name "CI Pipeline"
+      git config user.email "ci@pipeline.local"
+      echo ""
+
+      # ── Phase 1: Update DEV environment ──
+      echo "========================================="
+      echo "Phase 1: Updating dev environment"
+      echo "========================================="
+
+      DEV_KUSTOMIZE="kubernetes/overlays/dev/kustomization.yaml"
+      if [ -f "$DEV_KUSTOMIZE" ]; then
+        echo "Found: $DEV_KUSTOMIZE"
+
+        # Extract current tag from kustomization.yaml
+        CURRENT_TAG=$(grep -A 1 "name: bencev04/4th-year-proj-tadgh-bence" "$DEV_KUSTOMIZE" | grep "newTag:" | awk '{print $2}' || echo "unknown")
+        echo "Current tag: $CURRENT_TAG"
+        echo "New tag: $IMAGE_VERSION"
+
+        # Update the newTag field for the dev image
+        sed -i "s/^  - name: bencev04\/4th-year-proj-tadgh-bence$/  - name: bencev04\/4th-year-proj-tadgh-bence/" "$DEV_KUSTOMIZE"
+        sed -i "/name: bencev04\/4th-year-proj-tadgh-bence/a\\    newTag: $IMAGE_VERSION" "$DEV_KUSTOMIZE"
+
+        # Remove old newTag if it exists (keep only the one we just added)
+        # This handles the case where newTag was on the next line
+        sed -i '/name: bencev04\/4th-year-proj-tadgh-bence/,/newTag:/{/name:/!{/newTag:/!b}; N; s/\n[[:space:]]*newTag:.*//;}' "$DEV_KUSTOMIZE"
+        sed -i "/name: bencev04\/4th-year-proj-tadgh-bence/,/newTag:/{/newTag:/!{/name:/!b}; N; s/.*\n[[:space:]]*newTag:.*//;}' "$DEV_KUSTOMIZE"
+
+        # Simpler approach: replace the entire images section
+        if grep -q "newTag:" "$DEV_KUSTOMIZE"; then
+          # Update existing newTag
+          sed -i "/name: bencev04\/4th-year-proj-tadgh-bence/,/newTag:/{
+            /newTag:/ s/.*/    newTag: $IMAGE_VERSION/
+          }" "$DEV_KUSTOMIZE"
+        else
+          # Add newTag if it doesn't exist
+          sed -i "/name: bencev04\/4th-year-proj-tadgh-bence/a\\    newTag: $IMAGE_VERSION" "$DEV_KUSTOMIZE"
+        fi
+
+        echo "✅ Updated dev environment"
+      else
+        echo "❌ File not found: $DEV_KUSTOMIZE"
+        exit 1
+      fi
+      echo ""
+
+      # ── Phase 2: Update STAGING environment ──
+      echo "========================================="
+      echo "Phase 2: Updating staging environment"
+      echo "========================================="
+
+      STAGING_KUSTOMIZE="kubernetes/overlays/staging/kustomization.yaml"
+      if [ -f "$STAGING_KUSTOMIZE" ]; then
+        echo "Found: $STAGING_KUSTOMIZE"
+
+        # Extract current tag
+        CURRENT_TAG=$(grep -A 1 "name: bencev04/4th-year-proj-tadgh-bence" "$STAGING_KUSTOMIZE" | grep "newTag:" | awk '{print $2}' || echo "unknown")
+        echo "Current tag: $CURRENT_TAG"
+        echo "New tag: $IMAGE_VERSION"
+
+        # Update the newTag field for the staging image
+        if grep -q "newTag:" "$STAGING_KUSTOMIZE"; then
+          # Update existing newTag
+          sed -i "/name: bencev04\/4th-year-proj-tadgh-bence/,/newTag:/{
+            /newTag:/ s/.*/    newTag: $IMAGE_VERSION/
+          }" "$STAGING_KUSTOMIZE"
+        else
+          # Add newTag if it doesn't exist
+          sed -i "/name: bencev04\/4th-year-proj-tadgh-bence/a\\    newTag: $IMAGE_VERSION" "$STAGING_KUSTOMIZE"
+        fi
+
+        echo "✅ Updated staging environment"
+      else
+        echo "❌ File not found: $STAGING_KUSTOMIZE"
+        exit 1
+      fi
+      echo ""
+
+      # ── Phase 3: Commit and push changes ──
+      echo "========================================="
+      echo "Phase 3: Committing and pushing changes"
+      echo "========================================="
+
+      # Stage the updated files
+      git add kubernetes/overlays/dev/kustomization.yaml kubernetes/overlays/staging/kustomization.yaml
+
+      # Check if there are any changes to commit
+      if git diff --cached --quiet; then
+        echo "ℹ️  No changes detected (tags may already be current)"
+        echo ""
+        echo "========================================="
+        echo "UPDATE MANIFESTS SUMMARY"
+        echo "========================================="
+        echo "ℹ️  Manifests are already up-to-date"
+        echo ""
+        echo "Current image tag: $IMAGE_TAG:*-$IMAGE_VERSION"
+        echo "Environments updated:"
+        echo "  ✓ Dev (kubernetes/overlays/dev/kustomization.yaml)"
+        echo "  ✓ Staging (kubernetes/overlays/staging/kustomization.yaml)"
+        echo "  ✗ Production (remains unchanged for manual promotion)"
+        echo ""
+      else
+        # Commit with descriptive message
+        git commit -m "chore: update image tags to $IMAGE_VERSION"
+
+        # Push to the deployment repo
+        git push origin "${DEPLOY_REPO_BRANCH:-main}"
+
+        echo "✅ Changes pushed to deployment repository"
+        echo ""
+        echo "========================================="
+        echo "UPDATE MANIFESTS SUMMARY"
+        echo "========================================="
+        echo "✅ Manifests updated and deployed automatically"
+        echo ""
+        echo "Image tag: $IMAGE_TAG:*-$IMAGE_VERSION"
+        echo "Environments updated:"
+        echo "  ✓ Dev (kubernetes/overlays/dev/kustomization.yaml)"
+        echo "  ✓ Staging (kubernetes/overlays/staging/kustomization.yaml)"
+        echo "  ✗ Production (remains unchanged for manual promotion)"
+        echo ""
+        echo "Deployment repo: ${DEPLOY_REPO_URL}"
+        echo "Next steps:"
+        echo "  1. Monitor dev/staging deployments to verify image updates"
+        echo "  2. Test new features in staging"
+        echo "  3. When ready, manually update production manifests"
+        echo ""
+      fi
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: on_success
+      allow_failure: true
 
 trigger-deploy:
   stage: deploy
