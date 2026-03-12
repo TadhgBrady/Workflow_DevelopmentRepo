@@ -12,17 +12,16 @@ GET /map  – Full map page.
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
-from fastapi.templating import Jinja2Templates
+
+from ..template_config import get_templates
 
 logger = logging.getLogger(__name__)
 
 # ── Template engine ──────────────────────────────────────────────────────────
-_templates_path: Path = Path(__file__).parent.parent / "templates"
-templates = Jinja2Templates(directory=_templates_path)
+templates = get_templates()
 
 router = APIRouter(tags=["map"])
 

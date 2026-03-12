@@ -431,18 +431,18 @@ class TestGlobalPermissionHelper:
 
 
 class TestSettingsNavLink:
-    """Tests that the Settings link is present in navigation."""
+    """Tests that Settings is accessible via the profile dropdown only."""
 
-    def test_settings_nav_link_present(self, client: TestClient) -> None:
+    def test_settings_dropdown_link_present(self, client: TestClient) -> None:
         """
-        Test that /settings pages contain a Settings navigation link.
+        Test that /settings pages contain a Settings link in the profile dropdown.
         """
         html = client.get("/settings").text
-        assert "settings-nav-link" in html or "/settings" in html
+        assert "settings-dropdown-link" in html
 
-    def test_settings_nav_link_hidden_by_default(self, client: TestClient) -> None:
+    def test_settings_navbar_link_removed(self, client: TestClient) -> None:
         """
-        Test that the Settings nav link is hidden by default (shown via JS).
+        Test that the Settings nav link is no longer in the navbar.
         """
         html = client.get("/settings").text
-        assert "display: none" in html or "display:none" in html
+        assert "settings-nav-link" not in html

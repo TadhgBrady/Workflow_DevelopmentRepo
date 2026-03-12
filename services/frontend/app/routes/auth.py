@@ -12,11 +12,8 @@ POST /logout -- Clear auth cookies and redirect to ``/login``.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 
 from app.routes.api_proxy import (
     _ACCESS_COOKIE,
@@ -25,10 +22,10 @@ from app.routes.api_proxy import (
     _REFRESH_COOKIE,
     _delete_cookie,
 )
+from app.template_config import get_templates
 
 # -- Template engine -----------------------------------------------------------
-_templates_path: Path = Path(__file__).parent.parent / "templates"
-templates = Jinja2Templates(directory=_templates_path)
+templates = get_templates()
 
 router = APIRouter(tags=["auth"])
 

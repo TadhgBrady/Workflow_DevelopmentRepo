@@ -4,15 +4,13 @@ Employees page routes.
 Serves the employees list/management page and HTMX partials.
 """
 
-from pathlib import Path
-
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
-from fastapi.templating import Jinja2Templates
+
+from app.template_config import get_templates
 
 # Configure templates
-templates_path = Path(__file__).parent.parent / "templates"
-templates = Jinja2Templates(directory=templates_path)
+templates = get_templates()
 
 router = APIRouter(tags=["employees"])
 

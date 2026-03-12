@@ -6,15 +6,14 @@ for customer CRUD operations, detail views, and note management.
 All data is fetched client-side via the /api/customers proxy.
 """
 
-from pathlib import Path
-
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
+from app.template_config import get_templates
+
 # Configure Jinja2 templates relative to this file
-templates_path: Path = Path(__file__).parent.parent / "templates"
-templates: Jinja2Templates = Jinja2Templates(directory=templates_path)
+templates: Jinja2Templates = get_templates()
 
 router: APIRouter = APIRouter(tags=["customers"])
 

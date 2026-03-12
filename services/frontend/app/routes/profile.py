@@ -7,9 +7,10 @@ and change their password.
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
-from fastapi.templating import Jinja2Templates
 
-templates = Jinja2Templates(directory="app/templates")
+from app.template_config import get_templates
+
+templates = get_templates()
 
 router = APIRouter(tags=["profile"])
 

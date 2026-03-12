@@ -12,14 +12,12 @@ Tabs
 3. **Permissions**  — toggle per-user permission grants.
 """
 
-from pathlib import Path
-
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
-from fastapi.templating import Jinja2Templates
 
-templates_path = Path(__file__).parent.parent / "templates"
-templates = Jinja2Templates(directory=templates_path)
+from app.template_config import get_templates
+
+templates = get_templates()
 
 router = APIRouter(tags=["settings"])
 

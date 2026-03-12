@@ -38,20 +38,18 @@ import calendar as cal
 import json
 import logging
 from datetime import date, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 
 from .. import service_client
+from ..template_config import get_templates
 
 logger = logging.getLogger(__name__)
 
 # ── Template engine ──────────────────────────────────────────────────────────
-_templates_path: Path = Path(__file__).parent.parent / "templates"
-templates = Jinja2Templates(directory=_templates_path)
+templates = get_templates()
 
 router = APIRouter(tags=["calendar"])
 

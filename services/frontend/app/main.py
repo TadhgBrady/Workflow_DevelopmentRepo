@@ -27,14 +27,12 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response
 
 # -- Shared package path ------------------------------------------------------
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
 
-from common.config import get_settings
 from common.health import HealthChecker
 from common.schemas import HealthResponse
 
@@ -49,6 +47,7 @@ from .routes import (  # noqa: E402
     profile,
     settings,
 )
+from .template_config import get_templates
 
 # -- Lifespan (replaces deprecated on_event) ----------------------------------
 
@@ -122,9 +121,7 @@ app.add_middleware(TokenRefreshMiddleware)
 _static_path: Path = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=_static_path), name="static")
 
-_templates_path: Path = Path(__file__).parent / "templates"
-templates = Jinja2Templates(directory=_templates_path)
-templates.env.globals["google_maps_key"] = get_settings().google_maps_browser_key
+templates = get_templates()
 
 
 # -- Root routes ---------------------------------------------------------------

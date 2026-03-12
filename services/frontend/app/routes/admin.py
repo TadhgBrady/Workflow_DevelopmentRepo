@@ -9,18 +9,15 @@ before the page is rendered.  The admin.js Alpine component
 also checks the role client-side as defense-in-depth.
 """
 
-from pathlib import Path
-
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 from starlette.responses import Response
 
 from app.service_client import get_current_user, propagate_refreshed_cookie
+from app.template_config import get_templates
 
 # Configure templates
-templates_path = Path(__file__).parent.parent / "templates"
-templates = Jinja2Templates(directory=templates_path)
+templates = get_templates()
 
 router = APIRouter(tags=["admin"])
 
