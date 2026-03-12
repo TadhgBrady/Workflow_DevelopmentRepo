@@ -47,22 +47,12 @@ variables:
   # For Docker Hub: Set CI_REGISTRY_IMAGE = username/repository
   IMAGE_TAG: "$CI_REGISTRY_IMAGE"
   IMAGE_VERSION: "$CI_COMMIT_SHORT_SHA"
-  # Deployment repository settings — required for update-manifests and trigger-deploy jobs
-  # Set these in GitLab Project → Settings → CI/CD → Variables
+  # Deployment repository settings
+  # The job automatically uses CI_JOB_TOKEN (GitLab's built-in authentication)
+  # No additional CI/CD variables required to clone the deployment repo.
   #
-  # For update-manifests job:
-  #   DEPLOY_REPO_URL — Git URL to deployment repo (with embedded token)
+  # Optional CI/CD variable to customize:
   #   DEPLOY_REPO_BRANCH — Target branch in deployment repo (default: main)
-  #
-  # For trigger-deploy job (manual pipeline trigger in deployment repo):
-  #   DEPLOY_REPO_TRIGGER_TOKEN — Pipeline trigger token from deployment repo
-  #   DEPLOY_REPO_TRIGGER_URL — Pipeline trigger webhook URL from deployment repo
-  #
-  # Example values:
-  #   DEPLOY_REPO_URL = https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.comp.dkit.ie/...yr4-projectdeploymentrepo.git
-  #   DEPLOY_REPO_BRANCH = main
-  #   DEPLOY_REPO_TRIGGER_TOKEN = glptt-xxxxxxxxxxxxxxxxxxxx
-  #   DEPLOY_REPO_TRIGGER_URL = https://gitlab.comp.dkit.ie/api/v4/projects/xxxxx/trigger/pipeline
 
 # =============================================================================
 # DEFAULT — shared settings for Python-based jobs
@@ -1323,15 +1313,21 @@ update-manifests:
       echo "Updating Kustomize manifests with new image tags"
       echo "========================================="
       echo ""
+
+      # Construct deployment repo URL using CI_JOB_TOKEN (automatically provided by GitLab)
+      # GitLab CI/CD variables don't expand other variables, so we do it here
+      DEPLOY_REPO_URL="https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.comp.dkit.ie/finalproject/Prototypes/yr4-projectdeploymentrepo.git"
+      DEPLOY_REPO_BRANCH="${DEPLOY_REPO_BRANCH:-main}"
+
       echo "Image tag: $IMAGE_TAG:*-$IMAGE_VERSION"
-      echo "Dev/Staging branch: ${DEPLOY_REPO_BRANCH:-main}"
+      echo "Dev environment branch: $DEPLOY_REPO_BRANCH"
       echo ""
 
       # Clone the deployment repository
       echo "Cloning deployment repository..."
       git clone --depth 1 \
-        --branch "${DEPLOY_REPO_BRANCH:-main}" \
-        "${DEPLOY_REPO_URL}" \
+        --branch "$DEPLOY_REPO_BRANCH" \
+        "$DEPLOY_REPO_URL" \
         deployment-repo
 
       cd deployment-repo
