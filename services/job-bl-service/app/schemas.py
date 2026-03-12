@@ -38,6 +38,8 @@ class JobCreateRequest(BaseModel):
     )
     address: str | None = None
     eircode: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
     notes: str | None = None
 
 
@@ -57,6 +59,8 @@ class JobUpdateRequest(BaseModel):
     estimated_duration: int | None = Field(None, ge=0)
     address: str | None = None
     eircode: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
     notes: str | None = None
 
 
@@ -108,6 +112,8 @@ class JobResponse(BaseModel):
     estimated_duration: int | None = None
     address: str | None = None
     eircode: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
     notes: str | None = None
     created_at: datetime
     updated_at: datetime
@@ -135,6 +141,9 @@ class CalendarJobResponse(BaseModel):
     color: str | None = None
     assigned_to: int | None = None
     customer_id: int | None = None
+    address: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
 
 
 class CalendarDayResponse(BaseModel):

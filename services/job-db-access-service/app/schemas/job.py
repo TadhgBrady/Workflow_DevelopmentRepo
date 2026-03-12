@@ -30,6 +30,8 @@ class JobBase(BaseModel):
     customer_id: int | None = None
     location: str | None = Field(None, max_length=500)
     eircode: str | None = Field(None, max_length=20)
+    latitude: float | None = None
+    longitude: float | None = None
     estimated_duration: int | None = Field(None, ge=0)  # minutes
     notes: str | None = None
     color: str | None = Field(None, max_length=20)
@@ -92,6 +94,8 @@ class JobUpdate(BaseModel):
     customer_id: int | None = None
     location: str | None = Field(None, max_length=500)
     eircode: str | None = Field(None, max_length=20)
+    latitude: float | None = None
+    longitude: float | None = None
     estimated_duration: int | None = Field(None, ge=0)
     actual_duration: int | None = Field(None, ge=0)
     notes: str | None = None
@@ -178,6 +182,9 @@ class CalendarEventResponse(BaseModel):
     priority: JobPriority
     color: str | None
     customer_id: int | None
+    location: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
 
 
 class CalendarViewResponse(BaseModel):

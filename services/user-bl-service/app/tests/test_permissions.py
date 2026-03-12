@@ -224,7 +224,7 @@ class TestGetTenantAuditLogs:
             ],
             "total": 1,
             "page": 1,
-            "per_page": 100,
+            "per_page": 50,
             "pages": 1,
         }
 
@@ -234,10 +234,13 @@ class TestGetTenantAuditLogs:
         mock_get_logs.assert_called_once_with(
             organization_id=1,
             page=1,
-            per_page=100,
+            per_page=50,
             actor_id=None,
             action=None,
             resource_type=None,
+            search=None,
+            date_from=None,
+            date_to=None,
         )
 
     def test_employee_cannot_view_tenant_audit_logs(

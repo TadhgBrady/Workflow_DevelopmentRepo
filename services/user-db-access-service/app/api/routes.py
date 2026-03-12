@@ -5,6 +5,7 @@ Defines all **async** HTTP endpoints for user and employee operations.
 """
 
 import sys
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -801,6 +802,9 @@ async def list_audit_logs(
     actor_id: int | None = Query(None, description="Filter by acting user"),
     action: str | None = Query(None, description="Filter by action string"),
     resource_type: str | None = Query(None, description="Filter by resource type"),
+    search: str | None = Query(None, description="Free-text search"),
+    date_from: datetime | None = Query(None, description="Start of date range"),
+    date_to: datetime | None = Query(None, description="End of date range"),
     db: AsyncSession = Depends(get_async_db),
 ) -> AuditLogListResponse:
     """
@@ -816,6 +820,9 @@ async def list_audit_logs(
         actor_id:        Filter by acting user.
         action:          Filter by action string (e.g. ``"org.create"``).
         resource_type:   Filter by affected resource type.
+        search:          Free-text search across actor email, action, etc.
+        date_from:       Only return entries on or after this timestamp.
+        date_to:         Only return entries on or before this timestamp.
         db:              Async database session.
 
     Returns:
@@ -830,6 +837,9 @@ async def list_audit_logs(
         actor_id=actor_id,
         action=action,
         resource_type=resource_type,
+        search=search,
+        date_from=date_from,
+        date_to=date_to,
     )
 
     pages = (total + per_page - 1) // per_page if per_page > 0 else 0

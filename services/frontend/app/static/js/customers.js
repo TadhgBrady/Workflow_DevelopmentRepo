@@ -68,6 +68,8 @@ function customersApp() {
             company: '',
             address: '',
             eircode: '',
+            latitude: null,
+            longitude: null,
         },
 
         // ── Delete confirmation ─────────────────────────────────────
@@ -364,6 +366,8 @@ function customersApp() {
                 this.form.company = data.company || '';
                 this.form.address = data.address || '';
                 this.form.eircode = data.eircode || '';
+                this.form.latitude = data.latitude || null;
+                this.form.longitude = data.longitude || null;
             } catch (err) {
                 console.error('Failed to load customer for editing:', err);
                 this.formError = 'Failed to load customer data.';
@@ -392,6 +396,8 @@ function customersApp() {
                 company: '',
                 address: '',
                 eircode: '',
+                latitude: null,
+                longitude: null,
             };
             this.formError = null;
         },
@@ -420,6 +426,14 @@ function customersApp() {
             if (this.form.company.trim()) payload.company = this.form.company.trim();
             if (this.form.address.trim()) payload.address = this.form.address.trim();
             if (this.form.eircode.trim()) payload.eircode = this.form.eircode.trim();
+            if (this.form.latitude !== null && this.form.latitude !== '') {
+                payload.latitude = parseFloat(this.form.latitude);
+                if (isNaN(payload.latitude)) payload.latitude = null;
+            }
+            if (this.form.longitude !== null && this.form.longitude !== '') {
+                payload.longitude = parseFloat(this.form.longitude);
+                if (isNaN(payload.longitude)) payload.longitude = null;
+            }
 
             try {
                 let url, method;

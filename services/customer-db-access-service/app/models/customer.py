@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from sqlalchemy import (
     Boolean,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -57,6 +58,8 @@ class Customer(Base):
     # Address
     address: Mapped[str | None] = mapped_column(Text, nullable=True)
     eircode: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     # Company
     company_name: Mapped[str | None] = mapped_column(String(255), nullable=True)

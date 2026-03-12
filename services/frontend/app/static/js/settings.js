@@ -133,6 +133,27 @@ function settingsApp() {
         /** @type {string} Selected resource-type filter for audit logs */
         auditResourceFilter: '',
 
+        /** @type {string} Start date filter (YYYY-MM-DD) */
+        auditDateFrom: '',
+
+        /** @type {string} End date filter (YYYY-MM-DD) */
+        auditDateTo: '',
+
+        /** @type {number} Current page for audit log pagination */
+        auditPage: 1,
+
+        /** @type {number} Items per page for audit logs */
+        auditPerPage: 25,
+
+        /** @type {number} Total audit log entries (from server) */
+        auditTotal: 0,
+
+        /** @type {number} Total pages available */
+        auditTotalPages: 0,
+
+        /** @type {boolean} Whether audit logs are currently loading */
+        auditLoading: false,
+
         /* ------------------------------------------------------------------ */
         /* Computed-like getters                                                */
         /* ------------------------------------------------------------------ */
@@ -204,7 +225,8 @@ function settingsApp() {
         },
 
         /**
-         * Audit logs filtered by the current search text and dropdown filters.
+         * Audit logs filtered by the dropdown filters (action / resource).
+         * Search and date range are handled server-side.
          * @returns {Array<Object>}
          */
         get filteredAuditLogs() {
@@ -216,23 +238,59 @@ function settingsApp() {
             if (this.auditResourceFilter) {
                 logs = logs.filter(log => log.resource_type === this.auditResourceFilter);
             }
-            if (this.auditSearch.trim()) {
-                const query = this.auditSearch.toLowerCase();
-                logs = logs.filter(log => {
-                    const haystack = [
-                        log.actor_email || '',
-                        log.actor_role || '',
-                        log.action || '',
-                        log.resource_type || '',
-                        log.resource_id ? String(log.resource_id) : '',
-                        log.details ? JSON.stringify(log.details) : '',
-                        log.ip_address || '',
-                    ].join(' ').toLowerCase();
-                    return haystack.includes(query);
-                });
-            }
 
             return logs;
+        },
+
+        /**
+         * Format an audit log details object into a human-readable string.
+         * @param {Object|null} details - The details JSON blob from the audit log.
+         * @returns {string} Formatted key-value or empty string.
+         */
+        formatAuditDetails(details) {
+            if (!details || typeof details !== 'object') return '';
+            return Object.entries(details)
+                .filter(([, v]) => v !== null && v !== undefined && v !== '')
+                .map(([k, v]) => {
+                    const label = k.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+                    const val = typeof v === 'object' ? JSON.stringify(v) : String(v);
+                    return `${label}: ${val}`;
+                })
+                .join('\n');
+        },
+
+        /**
+         * Navigate to a different audit log page.
+         * @param {number} page - Target page number.
+         * @returns {Promise<void>}
+         */
+        async goToAuditPage(page) {
+            if (page < 1 || page > this.auditTotalPages) return;
+            this.auditPage = page;
+            await this.loadAuditLogs();
+        },
+
+        /**
+         * Handle search input — resets to page 1 and reloads.
+         * @returns {Promise<void>}
+         */
+        async applyAuditSearch() {
+            this.auditPage = 1;
+            await this.loadAuditLogs();
+        },
+
+        /**
+         * Reset all audit filters and reload from page 1.
+         * @returns {Promise<void>}
+         */
+        async resetAuditFilters() {
+            this.auditSearch = '';
+            this.auditActionFilter = '';
+            this.auditResourceFilter = '';
+            this.auditDateFrom = '';
+            this.auditDateTo = '';
+            this.auditPage = 1;
+            await this.loadAuditLogs();
         },
 
         /* ================================================================== */
@@ -603,16 +661,31 @@ function settingsApp() {
         /* ================================================================== */
 
         /**
-         * Load tenant-scoped audit log entries for the settings page.
+         * Load tenant-scoped audit log entries with server-side pagination,
+         * search, and date filtering.
          * @returns {Promise<void>}
          */
         async loadAuditLogs() {
-            this.loading = true;
+            this.auditLoading = true;
             this.error = null;
             this.successMessage = null;
 
             try {
-                const resp = await authFetch('/api/audit-logs?per_page=100');
+                const params = new URLSearchParams();
+                params.set('page', String(this.auditPage));
+                params.set('per_page', String(this.auditPerPage));
+
+                if (this.auditSearch.trim()) {
+                    params.set('search', this.auditSearch.trim());
+                }
+                if (this.auditDateFrom) {
+                    params.set('date_from', this.auditDateFrom);
+                }
+                if (this.auditDateTo) {
+                    params.set('date_to', this.auditDateTo);
+                }
+
+                const resp = await authFetch(`/api/audit-logs?${params.toString()}`);
                 if (!resp.ok) {
                     const data = await resp.json().catch(() => null);
                     throw new Error(data?.detail || `Failed to load audit logs (${resp.status})`);
@@ -620,10 +693,13 @@ function settingsApp() {
 
                 const data = await resp.json();
                 this.auditLogs = data.items || [];
+                this.auditTotal = data.total || 0;
+                this.auditPage = data.page || 1;
+                this.auditTotalPages = data.pages || 0;
             } catch (err) {
                 this.error = err.message || 'Failed to load audit logs';
             } finally {
-                this.loading = false;
+                this.auditLoading = false;
             }
         },
     };

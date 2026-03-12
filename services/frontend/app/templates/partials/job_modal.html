@@ -32,7 +32,9 @@
              phone: '',
              company: '',
              address: '',
-             eircode: ''
+             eircode: '',
+             latitude: null,
+             longitude: null
          },
 
          resetNewCustomerForm() {
@@ -44,7 +46,9 @@
                  phone: '',
                  company: '',
                  address: '',
-                 eircode: ''
+                 eircode: '',
+                 latitude: null,
+                 longitude: null
              };
          },
 
@@ -73,7 +77,9 @@
                  phone: this.newCustomerForm.phone.trim() || null,
                  company: this.newCustomerForm.company.trim() || null,
                  address: this.newCustomerForm.address.trim() || null,
-                 eircode: this.newCustomerForm.eircode.trim() || null
+                 eircode: this.newCustomerForm.eircode.trim() || null,
+                 latitude: this.newCustomerForm.latitude,
+                 longitude: this.newCustomerForm.longitude
              };
 
              this.savingNewCustomer = true;
@@ -190,6 +196,15 @@
                       /* Coerce empty strings to null for optional int fields */
                       ['customer_id', 'assigned_to'].forEach(function(k) {
                           if (p[k] === '' || p[k] === undefined) { p[k] = null; }
+                      });
+                      /* Coerce lat/lng strings to floats or null */
+                      ['latitude', 'longitude'].forEach(function(k) {
+                          if (p[k] !== undefined && p[k] !== '' && p[k] !== null) {
+                              p[k] = parseFloat(p[k]);
+                              if (isNaN(p[k])) { p[k] = null; }
+                          } else {
+                              p[k] = null;
+                          }
                       });
                       /* Remove fields the BL service sets from JWT context */
                       delete p.owner_id;
@@ -425,6 +440,10 @@
                                                placeholder="12 River Lane, Galway">
                                     </div>
 
+                                    {# Hidden lat/lng for inline customer creation #}
+                                    <input type="hidden" id="new_customer_latitude" x-model="newCustomerForm.latitude">
+                                    <input type="hidden" id="new_customer_longitude" x-model="newCustomerForm.longitude">
+
                                     <p x-show="newCustomerError"
                                        x-text="newCustomerError"
                                        class="mt-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-2 text-xs font-medium text-red-700"></p>
@@ -447,7 +466,22 @@
                     </div>
 
                     <!-- Location Section -->
-                    <div>
+                    <div x-init="
+                        $nextTick(function() {
+                            if (window.mapsReady) {
+                                initAddressAutocomplete('address', {
+                                    latField: 'latitude', lngField: 'longitude',
+                                    eircodeField: 'eircode', mapPreview: 'job-map-preview'
+                                });
+                                initEircodeResolver('eircode', 'address', 'latitude', 'longitude');
+                                var lat = document.getElementById('latitude')?.value;
+                                var lng = document.getElementById('longitude')?.value;
+                                if (lat && lng) {
+                                    renderStaticMap('job-map-preview', parseFloat(lat), parseFloat(lng));
+                                }
+                            }
+                        });
+                    ">
                         <div class="flex items-center space-x-2 mb-3">
                             <svg class="h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
@@ -480,6 +514,28 @@
                                        placeholder="D02 XY45">
                             </div>
                         </div>
+
+                        {# Hidden lat/lng fields populated by autocomplete or eircode resolver #}
+                        <input type="hidden" id="latitude" name="latitude"
+                               value="{{ job.latitude if job and job.latitude else '' }}">
+                        <input type="hidden" id="longitude" name="longitude"
+                               value="{{ job.longitude if job and job.longitude else '' }}">
+
+                        {# Map preview — shown when coordinates are available #}
+                        <div id="job-map-preview" class="mt-3 rounded-xl overflow-hidden"
+                             style="height: 200px; display: none;"></div>
+
+                        {# Get Directions link — shown when coordinates are available #}
+                        {% if job and job.latitude and job.longitude %}
+                        <a href="https://www.google.com/maps/dir/?api=1&destination={{ job.latitude }},{{ job.longitude }}"
+                           target="_blank" rel="noopener noreferrer"
+                           class="inline-flex items-center mt-2 text-sm text-teal-600 hover:text-teal-800 transition-colors">
+                            <svg class="h-4 w-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/>
+                            </svg>
+                            Get Directions
+                        </a>
+                        {% endif %}
                     </div>
 
                     <!-- Notes -->

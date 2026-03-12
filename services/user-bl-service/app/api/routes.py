@@ -621,10 +621,13 @@ async def update_user_permissions(
 @router.get("/audit-logs", response_model=AuditLogListResponse)
 async def list_audit_logs(
     page: int = Query(1, ge=1),
-    per_page: int = Query(100, ge=1, le=200),
+    per_page: int = Query(50, ge=1, le=200),
     actor_id: int | None = Query(None),
     action: str | None = Query(None),
     resource_type: str | None = Query(None),
+    search: str | None = Query(None),
+    date_from: str | None = Query(None),
+    date_to: str | None = Query(None),
     current_user: CurrentUser = Depends(require_role("owner", "admin")),
 ) -> dict:
     """Return tenant-scoped audit log entries for owner/admin settings views."""
@@ -642,4 +645,7 @@ async def list_audit_logs(
         actor_id=actor_id,
         action=action,
         resource_type=resource_type,
+        search=search,
+        date_from=date_from,
+        date_to=date_to,
     )

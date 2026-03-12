@@ -34,6 +34,7 @@ from starlette.responses import Response
 # -- Shared package path ------------------------------------------------------
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
 
+from common.config import get_settings
 from common.health import HealthChecker
 from common.schemas import HealthResponse
 
@@ -44,6 +45,7 @@ from .routes import (  # noqa: E402
     calendar,
     customers,
     employees,
+    map,
     profile,
     settings,
 )
@@ -122,6 +124,7 @@ app.mount("/static", StaticFiles(directory=_static_path), name="static")
 
 _templates_path: Path = Path(__file__).parent / "templates"
 templates = Jinja2Templates(directory=_templates_path)
+templates.env.globals["google_maps_key"] = get_settings().google_maps_browser_key
 
 
 # -- Root routes ---------------------------------------------------------------
@@ -180,4 +183,5 @@ app.include_router(employees.router)
 app.include_router(profile.router)
 app.include_router(settings.router)
 app.include_router(admin.router)
+app.include_router(map.router)
 app.include_router(api_proxy.router, prefix="/api")

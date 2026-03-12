@@ -580,21 +580,35 @@
                                       focus:ring-primary-500 focus:border-primary-500">
                     </div>
 
-                    {# Address #}
-                    <div>
-                        <label for="address" class="block text-sm font-medium text-gray-700">Address</label>
-                        <input id="address" type="text" x-model="form.address"
-                               class="mt-1 block w-full border border-gray-300 rounded-md text-sm py-2 px-3
-                                      focus:ring-primary-500 focus:border-primary-500">
-                    </div>
+                    {# Address + Eircode with Maps autocomplete #}
+                    <div x-init="
+                        $nextTick(function() {
+                            if (window.mapsReady) {
+                                initAddressAutocomplete('customer-address', {
+                                    latField: 'customer-latitude', lngField: 'customer-longitude',
+                                    eircodeField: 'customer-eircode'
+                                });
+                                initEircodeResolver('customer-eircode', 'customer-address', 'customer-latitude', 'customer-longitude');
+                            }
+                        });
+                    ">
+                        <div class="mb-4">
+                            <label for="customer-address" class="block text-sm font-medium text-gray-700">Address</label>
+                            <input id="customer-address" type="text" x-model="form.address"
+                                   class="mt-1 block w-full border border-gray-300 rounded-md text-sm py-2 px-3
+                                          focus:ring-primary-500 focus:border-primary-500">
+                        </div>
 
-                    {# Eircode #}
-                    <div>
-                        <label for="eircode" class="block text-sm font-medium text-gray-700">Eircode</label>
-                        <input id="eircode" type="text" x-model="form.eircode"
-                               placeholder="e.g. D02 XY45"
-                               class="mt-1 block w-full border border-gray-300 rounded-md text-sm py-2 px-3
-                                      focus:ring-primary-500 focus:border-primary-500">
+                        <div>
+                            <label for="customer-eircode" class="block text-sm font-medium text-gray-700">Eircode</label>
+                            <input id="customer-eircode" type="text" x-model="form.eircode"
+                                   placeholder="e.g. D02 XY45"
+                                   class="mt-1 block w-full border border-gray-300 rounded-md text-sm py-2 px-3
+                                          focus:ring-primary-500 focus:border-primary-500">
+                        </div>
+
+                        <input type="hidden" id="customer-latitude" x-model="form.latitude">
+                        <input type="hidden" id="customer-longitude" x-model="form.longitude">
                     </div>
 
                     {# Form error #}

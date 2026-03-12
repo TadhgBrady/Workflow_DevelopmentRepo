@@ -341,6 +341,9 @@ async def get_audit_logs(
     actor_id: int | None = None,
     action: str | None = None,
     resource_type: str | None = None,
+    search: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
 ) -> dict:
     """Fetch tenant-scoped audit log entries from the DB-access layer."""
     params: dict[str, Any] = {
@@ -354,6 +357,12 @@ async def get_audit_logs(
         params["action"] = action
     if resource_type is not None:
         params["resource_type"] = resource_type
+    if search is not None:
+        params["search"] = search
+    if date_from is not None:
+        params["date_from"] = date_from
+    if date_to is not None:
+        params["date_to"] = date_to
 
     try:
         resp = await _client.get(f"{_API}/audit-logs", params=params)

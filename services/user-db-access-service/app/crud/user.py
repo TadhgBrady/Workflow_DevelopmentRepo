@@ -5,6 +5,8 @@ Provides **async** database access functions for users and employees.
 All database operations should go through these functions.
 """
 
+from datetime import datetime
+
 from passlib.context import CryptContext
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -679,6 +681,9 @@ async def get_audit_logs(
     actor_id: int | None = None,
     action: str | None = None,
     resource_type: str | None = None,
+    search: str | None = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
 ) -> tuple[list[AuditLog], int]:
     """
     Retrieve audit log entries with optional filtering and pagination.
@@ -693,6 +698,10 @@ async def get_audit_logs(
         actor_id:        Filter by acting user.
         action:          Filter by action string (exact match).
         resource_type:   Filter by resource type (exact match).
+        search:          Free-text search across actor_email, action,
+                         resource_type, and resource_id.
+        date_from:       Only return entries on or after this timestamp.
+        date_to:         Only return entries on or before this timestamp.
 
     Returns:
         Tuple of (audit_log list, total count).
@@ -707,6 +716,20 @@ async def get_audit_logs(
         stmt = stmt.filter(AuditLog.action == action)
     if resource_type is not None:
         stmt = stmt.filter(AuditLog.resource_type == resource_type)
+    if search:
+        pattern = f"%{search}%"
+        stmt = stmt.filter(
+            or_(
+                AuditLog.actor_email.ilike(pattern),
+                AuditLog.action.ilike(pattern),
+                AuditLog.resource_type.ilike(pattern),
+                AuditLog.resource_id.ilike(pattern),
+            )
+        )
+    if date_from is not None:
+        stmt = stmt.filter(AuditLog.timestamp >= date_from)
+    if date_to is not None:
+        stmt = stmt.filter(AuditLog.timestamp <= date_to)
 
     # Total count
     count_stmt = select(func.count()).select_from(stmt.subquery())

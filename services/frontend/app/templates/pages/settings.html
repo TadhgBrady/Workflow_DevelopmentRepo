@@ -446,41 +446,87 @@
                         </p>
                     </div>
 
-                    <div class="px-6 py-4 grid grid-cols-1 gap-4 lg:grid-cols-4">
-                        <div class="lg:col-span-2">
-                            <label for="audit-search" class="block text-sm font-medium text-gray-700 mb-1">Search</label>
-                            <input id="audit-search"
-                                   type="text"
-                                   x-model="auditSearch"
-                                   placeholder="Search actor, action, resource, details..."
-                                   class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 sm:text-sm border px-3 py-2">
+                    <!-- Filters -->
+                    <div class="px-6 py-4 space-y-4">
+                        <!-- Row 1: Search + Date range -->
+                        <div class="grid grid-cols-1 gap-4 lg:grid-cols-6">
+                            <div class="lg:col-span-2">
+                                <label for="audit-search" class="block text-sm font-medium text-gray-700 mb-1">Search</label>
+                                <input id="audit-search"
+                                       type="text"
+                                       x-model="auditSearch"
+                                       @keydown.enter="applyAuditSearch()"
+                                       placeholder="Search actor, action, resource..."
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 sm:text-sm border px-3 py-2">
+                            </div>
+                            <div>
+                                <label for="audit-date-from" class="block text-sm font-medium text-gray-700 mb-1">From</label>
+                                <input id="audit-date-from"
+                                       type="date"
+                                       x-model="auditDateFrom"
+                                       @change="applyAuditSearch()"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 sm:text-sm border px-3 py-2">
+                            </div>
+                            <div>
+                                <label for="audit-date-to" class="block text-sm font-medium text-gray-700 mb-1">To</label>
+                                <input id="audit-date-to"
+                                       type="date"
+                                       x-model="auditDateTo"
+                                       @change="applyAuditSearch()"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 sm:text-sm border px-3 py-2">
+                            </div>
+                            <div class="flex items-end gap-2">
+                                <button type="button"
+                                        @click="applyAuditSearch()"
+                                        class="inline-flex items-center rounded-md bg-teal-600 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600">
+                                    <svg class="h-4 w-4 mr-1" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" /></svg>
+                                    Search
+                                </button>
+                                <button type="button"
+                                        @click="resetAuditFilters()"
+                                        class="inline-flex items-center rounded-md bg-gray-100 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-200">
+                                    Reset
+                                </button>
+                            </div>
                         </div>
-                        <div>
-                            <label for="audit-action-filter" class="block text-sm font-medium text-gray-700 mb-1">Action</label>
-                            <select id="audit-action-filter"
-                                    x-model="auditActionFilter"
-                                    class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 sm:text-sm border px-3 py-2">
-                                <option value="">All actions</option>
-                                <template x-for="action in auditActionOptions" :key="action">
-                                    <option :value="action" x-text="action"></option>
-                                </template>
-                            </select>
-                        </div>
-                        <div>
-                            <label for="audit-resource-filter" class="block text-sm font-medium text-gray-700 mb-1">Resource</label>
-                            <select id="audit-resource-filter"
-                                    x-model="auditResourceFilter"
-                                    class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 sm:text-sm border px-3 py-2">
-                                <option value="">All resources</option>
-                                <template x-for="resource in auditResourceOptions" :key="resource">
-                                    <option :value="resource" x-text="resource"></option>
-                                </template>
-                            </select>
+
+                        <!-- Row 2: Dropdown filters -->
+                        <div class="grid grid-cols-1 gap-4 lg:grid-cols-4">
+                            <div>
+                                <label for="audit-action-filter" class="block text-sm font-medium text-gray-700 mb-1">Action</label>
+                                <select id="audit-action-filter"
+                                        x-model="auditActionFilter"
+                                        class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 sm:text-sm border px-3 py-2">
+                                    <option value="">All actions</option>
+                                    <template x-for="action in auditActionOptions" :key="action">
+                                        <option :value="action" x-text="action"></option>
+                                    </template>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="audit-resource-filter" class="block text-sm font-medium text-gray-700 mb-1">Resource</label>
+                                <select id="audit-resource-filter"
+                                        x-model="auditResourceFilter"
+                                        class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 sm:text-sm border px-3 py-2">
+                                    <option value="">All resources</option>
+                                    <template x-for="resource in auditResourceOptions" :key="resource">
+                                        <option :value="resource" x-text="resource"></option>
+                                    </template>
+                                </select>
+                            </div>
                         </div>
                     </div>
                 </div>
 
-                <div class="bg-white shadow rounded-lg overflow-hidden">
+                <!-- Loading spinner -->
+                <div x-show="auditLoading" class="flex justify-center py-12">
+                    <svg class="animate-spin h-8 w-8 text-teal-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                </div>
+
+                <div x-show="!auditLoading" class="bg-white shadow rounded-lg overflow-hidden">
                     <div class="overflow-x-auto">
                         <table class="min-w-full divide-y divide-gray-200">
                             <thead class="bg-gray-50">
@@ -508,11 +554,11 @@
                                             <div class="font-medium" x-text="log.resource_type || 'n/a'"></div>
                                             <div class="text-xs text-gray-500" x-text="log.resource_id ? 'ID ' + log.resource_id : ''"></div>
                                         </td>
-                                        <td class="px-6 py-4 text-sm text-gray-700">
-                                            <div x-show="!log.details" class="text-gray-400">No extra details</div>
-                                            <pre x-show="log.details"
-                                                 x-text="JSON.stringify(log.details, null, 2)"
-                                                 class="max-w-xl overflow-x-auto whitespace-pre-wrap break-words rounded-md bg-gray-50 p-3 text-xs text-gray-700"></pre>
+                                        <td class="px-6 py-4 text-sm text-gray-700 max-w-md">
+                                            <div x-show="!log.details" class="text-gray-400 italic">No extra details</div>
+                                            <div x-show="log.details"
+                                                 x-text="formatAuditDetails(log.details)"
+                                                 class="whitespace-pre-wrap break-words text-xs text-gray-600"></div>
                                         </td>
                                     </tr>
                                 </template>
@@ -520,13 +566,64 @@
                         </table>
                     </div>
 
-                    <div x-show="filteredAuditLogs.length === 0"
+                    <!-- Empty state -->
+                    <div x-show="filteredAuditLogs.length === 0 && !auditLoading"
                          class="text-center py-12 text-gray-500">
                         <svg class="mx-auto h-12 w-12 text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
                             <path stroke-linecap="round" stroke-linejoin="round"
                                   d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                         </svg>
                         <p class="mt-3 text-sm">No audit log entries match the current filters.</p>
+                    </div>
+
+                    <!-- Pagination controls -->
+                    <div x-show="auditTotalPages > 1"
+                         class="flex items-center justify-between border-t border-gray-200 bg-white px-4 py-3 sm:px-6">
+                        <div class="flex flex-1 justify-between sm:hidden">
+                            <button @click="goToAuditPage(auditPage - 1)"
+                                    :disabled="auditPage <= 1"
+                                    :class="auditPage <= 1 ? 'cursor-not-allowed opacity-50' : 'hover:bg-gray-50'"
+                                    class="relative inline-flex items-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700">
+                                Previous
+                            </button>
+                            <button @click="goToAuditPage(auditPage + 1)"
+                                    :disabled="auditPage >= auditTotalPages"
+                                    :class="auditPage >= auditTotalPages ? 'cursor-not-allowed opacity-50' : 'hover:bg-gray-50'"
+                                    class="relative ml-3 inline-flex items-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700">
+                                Next
+                            </button>
+                        </div>
+                        <div class="hidden sm:flex sm:flex-1 sm:items-center sm:justify-between">
+                            <div>
+                                <p class="text-sm text-gray-700">
+                                    Page <span class="font-medium" x-text="auditPage"></span>
+                                    of <span class="font-medium" x-text="auditTotalPages"></span>
+                                    &mdash;
+                                    <span class="font-medium" x-text="auditTotal"></span> total entries
+                                </p>
+                            </div>
+                            <div>
+                                <nav class="isolate inline-flex -space-x-px rounded-md shadow-sm" aria-label="Pagination">
+                                    <button @click="goToAuditPage(auditPage - 1)"
+                                            :disabled="auditPage <= 1"
+                                            :class="auditPage <= 1 ? 'cursor-not-allowed opacity-50' : 'hover:bg-gray-50'"
+                                            class="relative inline-flex items-center rounded-l-md px-2 py-2 text-gray-400 ring-1 ring-inset ring-gray-300 focus:z-20 focus:outline-offset-0">
+                                        <span class="sr-only">Previous</span>
+                                        <svg class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd" /></svg>
+                                    </button>
+                                    <span class="relative inline-flex items-center px-4 py-2 text-sm font-semibold text-gray-900 ring-1 ring-inset ring-gray-300">
+                                        <span x-text="auditPage"></span>
+                                    </span>
+                                    <button @click="goToAuditPage(auditPage + 1)"
+                                            :disabled="auditPage >= auditTotalPages"
+                                            :class="auditPage >= auditTotalPages ? 'cursor-not-allowed opacity-50' : 'hover:bg-gray-50'"
+                                            class="relative inline-flex items-center rounded-r-md px-2 py-2 text-gray-400 ring-1 ring-inset ring-gray-300 focus:z-20 focus:outline-offset-0">
+                                        <span class="sr-only">Next</span>
+                                        <svg class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M8.22 5.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 1 1-1.06-1.06L11.94 10 8.22 6.28a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd" /></svg>
+                                    </button>
+                                </nav>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>

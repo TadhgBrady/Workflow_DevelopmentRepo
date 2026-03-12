@@ -32,6 +32,11 @@ _job_client = httpx.AsyncClient(
     timeout=10.0,
 )
 
+_maps_client = httpx.AsyncClient(
+    base_url=settings.maps_service_url,
+    timeout=10.0,
+)
+
 _API = "/api/v1"
 
 # Cache key prefixes
@@ -130,6 +135,61 @@ def _unavailable(service: str) -> HTTPException:
 
 
 # ==============================================================================
+# Geocoding (non-blocking)
+# ==============================================================================
+
+
+async def _maybe_geocode(payload: dict) -> dict:
+    """Auto-geocode address/eircode if lat/lng are missing.
+
+    Geocoding failure is non-blocking — the payload is returned
+    unchanged if maps-access-service is unreachable or returns no
+    results.  This follows the same resilience pattern as Redis
+    caching (silent degradation).
+
+    Args:
+        payload: Customer payload dict (BL field names).
+
+    Returns:
+        The same dict, potentially enriched with ``latitude`` and
+        ``longitude``.
+    """
+    if payload.get("latitude") and payload.get("longitude"):
+        return payload
+
+    address = payload.get("address")
+    eircode = payload.get("eircode")
+
+    if not address and not eircode:
+        return payload
+
+    try:
+        if eircode:
+            resp = await _maps_client.post(
+                f"{_API}/maps/geocode-eircode",
+                json={"eircode": eircode},
+            )
+        else:
+            resp = await _maps_client.post(
+                f"{_API}/maps/geocode",
+                json={"address": address},
+            )
+
+        if resp.status_code == 200:
+            data = resp.json()
+            results = data.get("results", [])
+            if results:
+                payload["latitude"] = results[0]["latitude"]
+                payload["longitude"] = results[0]["longitude"]
+    except Exception:
+        logger.debug(
+            "Geocoding failed for customer payload — continuing without coords"
+        )
+
+    return payload
+
+
+# ==============================================================================
 # Customer DB Access Service
 # ==============================================================================
 
@@ -188,6 +248,7 @@ async def get_customer(customer_id: int) -> dict:
 async def create_customer(payload: dict) -> dict:
     """Create a new customer and invalidate cache."""
     try:
+        payload = await _maybe_geocode(dict(payload))
         db_payload = _to_db_payload(dict(payload))
         resp = await _customer_client.post(f"{_API}/customers", json=db_payload)
         data = await _handle(resp)
@@ -201,6 +262,7 @@ async def create_customer(payload: dict) -> dict:
 async def update_customer(customer_id: int, payload: dict) -> dict:
     """Update a customer and invalidate cache."""
     try:
+        payload = await _maybe_geocode(dict(payload))
         db_payload = _to_db_payload(dict(payload))
         resp = await _customer_client.put(
             f"{_API}/customers/{customer_id}", json=db_payload

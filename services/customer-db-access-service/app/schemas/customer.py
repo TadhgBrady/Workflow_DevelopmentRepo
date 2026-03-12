@@ -23,6 +23,8 @@ class CustomerBase(BaseModel):
     phone: str | None = Field(None, max_length=50)
     address: str | None = None
     eircode: str | None = Field(None, max_length=10)
+    latitude: float | None = None
+    longitude: float | None = None
     company_name: str | None = Field(None, max_length=255)
 
 
@@ -70,6 +72,8 @@ class CustomerUpdate(BaseModel):
     phone: str | None = Field(None, max_length=50)
     address: str | None = None
     eircode: str | None = Field(None, max_length=10)
+    latitude: float | None = None
+    longitude: float | None = None
     company_name: str | None = Field(None, max_length=255)
     is_active: bool | None = None
 

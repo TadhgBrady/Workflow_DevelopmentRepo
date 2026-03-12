@@ -28,6 +28,7 @@ _CACHE_GET = f"{_SC}.cache_get"
 _CACHE_SET = f"{_SC}.cache_set"
 _CACHE_DEL = f"{_SC}.cache_delete"
 _CACHE_DEL_P = f"{_SC}.cache_delete_pattern"
+_MAPS_CLIENT = f"{_SC}._maps_client"
 
 
 # ==============================================================================
@@ -385,3 +386,108 @@ class TestHandleResponse:
 
         result = await _handle(_mock_response(200, {"ok": True}))
         assert result == {"ok": True}
+
+
+# ==============================================================================
+# _maybe_geocode tests
+# ==============================================================================
+
+
+class TestMaybeGeocode:
+    """Tests for the non-blocking geocoding helper."""
+
+    @pytest.mark.asyncio
+    async def test_skips_when_coords_present(self) -> None:
+        """Geocoding is skipped when latitude and longitude are already set."""
+        from app.service_client import _maybe_geocode
+
+        payload = {"address": "123 Main St", "latitude": 53.35, "longitude": -6.26}
+        result = await _maybe_geocode(payload)
+        assert result["latitude"] == 53.35
+        assert result["longitude"] == -6.26
+
+    @pytest.mark.asyncio
+    async def test_skips_when_no_address_or_eircode(self) -> None:
+        """Geocoding is skipped when neither address nor eircode is provided."""
+        from app.service_client import _maybe_geocode
+
+        payload = {"first_name": "John", "last_name": "Doe"}
+        result = await _maybe_geocode(payload)
+        assert "latitude" not in result
+        assert "longitude" not in result
+
+    @pytest.mark.asyncio
+    @patch(f"{_MAPS_CLIENT}.post", new_callable=AsyncMock)
+    async def test_geocode_by_address(self, mock_post: AsyncMock) -> None:
+        """Address triggers /geocode and enriches the payload."""
+        from app.service_client import _maybe_geocode
+
+        mock_post.return_value = _mock_response(
+            200, {"results": [{"latitude": 53.35, "longitude": -6.26}]}
+        )
+        payload = {"address": "123 Main St, Dublin"}
+        result = await _maybe_geocode(payload)
+        assert result["latitude"] == 53.35
+        assert result["longitude"] == -6.26
+        mock_post.assert_called_once()
+
+    @pytest.mark.asyncio
+    @patch(f"{_MAPS_CLIENT}.post", new_callable=AsyncMock)
+    async def test_geocode_by_eircode(self, mock_post: AsyncMock) -> None:
+        """Eircode triggers /geocode-eircode (takes priority over address)."""
+        from app.service_client import _maybe_geocode
+
+        mock_post.return_value = _mock_response(
+            200, {"results": [{"latitude": 53.34, "longitude": -6.27}]}
+        )
+        payload = {"address": "123 Main St", "eircode": "D02 XY45"}
+        result = await _maybe_geocode(payload)
+        assert result["latitude"] == 53.34
+        assert result["longitude"] == -6.27
+        call_url = mock_post.call_args[0][0]
+        assert "eircode" in call_url
+
+    @pytest.mark.asyncio
+    @patch(f"{_MAPS_CLIENT}.post", new_callable=AsyncMock)
+    async def test_no_results_returns_payload_unchanged(
+        self, mock_post: AsyncMock
+    ) -> None:
+        """Empty results from maps service leaves payload without coords."""
+        from app.service_client import _maybe_geocode
+
+        mock_post.return_value = _mock_response(200, {"results": []})
+        payload = {"address": "Nonexistent Place"}
+        result = await _maybe_geocode(payload)
+        assert "latitude" not in result
+        assert "longitude" not in result
+
+    @pytest.mark.asyncio
+    @patch(f"{_MAPS_CLIENT}.post", new_callable=AsyncMock)
+    async def test_non_200_returns_payload_unchanged(
+        self, mock_post: AsyncMock
+    ) -> None:
+        """Non-200 response from maps service leaves payload without coords."""
+        from app.service_client import _maybe_geocode
+
+        mock_post.return_value = _mock_response(500)
+        payload = {"address": "123 Main St"}
+        result = await _maybe_geocode(payload)
+        assert "latitude" not in result
+        assert "longitude" not in result
+
+    @pytest.mark.asyncio
+    @patch(
+        f"{_MAPS_CLIENT}.post",
+        new_callable=AsyncMock,
+        side_effect=httpx.ConnectError("maps service unavailable"),
+    )
+    async def test_connect_error_returns_payload_unchanged(
+        self, mock_post: AsyncMock
+    ) -> None:
+        """ConnectError from maps service is swallowed — non-blocking."""
+        from app.service_client import _maybe_geocode
+
+        payload = {"address": "123 Main St"}
+        result = await _maybe_geocode(payload)
+        assert "latitude" not in result
+        assert "longitude" not in result

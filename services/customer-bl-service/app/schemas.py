@@ -24,6 +24,8 @@ class CustomerCreateRequest(BaseModel):
     company: str | None = Field(None, max_length=200)
     address: str | None = None
     eircode: str | None = Field(None, max_length=10)
+    latitude: float | None = None
+    longitude: float | None = None
 
 
 class CustomerUpdateRequest(BaseModel):
@@ -38,6 +40,8 @@ class CustomerUpdateRequest(BaseModel):
     company: str | None = Field(None, max_length=200)
     address: str | None = None
     eircode: str | None = Field(None, max_length=10)
+    latitude: float | None = None
+    longitude: float | None = None
 
 
 class CustomerNoteCreateRequest(BaseModel):
@@ -76,6 +80,8 @@ class CustomerResponse(BaseModel):
     company: str | None = None
     address: str | None = None
     eircode: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
     owner_id: int
     is_active: bool
     created_at: datetime

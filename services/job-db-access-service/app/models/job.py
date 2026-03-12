@@ -13,6 +13,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -111,6 +112,8 @@ class Job(Base):
     # Location
     location: Mapped[str | None] = mapped_column(String(500), nullable=True)
     eircode: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     # Duration tracking
     estimated_duration: Mapped[int | None] = mapped_column(

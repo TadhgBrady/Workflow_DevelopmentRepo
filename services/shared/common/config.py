@@ -68,6 +68,13 @@ class Settings(BaseSettings):
     customer_bl_service_url: str = "http://customer-bl-service:8007"
     admin_bl_service_url: str = "http://admin-bl-service:8008"
 
+    # Maps Access Layer
+    maps_service_url: str = "http://maps-access-service:8009"
+
+    # Google Maps
+    google_maps_browser_key: str = ""
+    google_maps_server_key: str = ""
+
     # Redis
     redis_url: str = "redis://redis:6379/0"
 
