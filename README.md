@@ -1414,11 +1414,15 @@ cd yr4-projectdevelopmentrepo
 # 2. Copy environment template
 cp .env.example .env
 
+# Optional: adjust host ports if another app already uses them
+# CRM_HTTP_PORT=8088
+# CRM_POSTGRES_PORT=5433
+
 # 3. Build and start all services
 docker-compose up -d --build
 
 # 4. Open the application
-#    → http://localhost
+#    → http://localhost:8088
 ```
 
 ### Demo Credentials
@@ -1430,6 +1434,13 @@ docker-compose up -d --build
 | Employee | `employee@demo.com` | `password123` |
 
 ### Useful Commands
+
+By default this stack now publishes:
+
+- `http://localhost:8088` for the app
+- `localhost:5433` for PostgreSQL
+
+Change either in `.env` with `CRM_HTTP_PORT` and `CRM_POSTGRES_PORT` before starting Docker.
 
 ```bash
 # View logs for a specific service
@@ -1578,7 +1589,7 @@ docker compose ps  # All should show "healthy"
 docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml run --rm integration-runner
 
 # Or run directly from your machine (if you have Python + httpx installed):
-INTEGRATION_BASE_URL=http://localhost pytest tests/integration/ -v
+INTEGRATION_BASE_URL=http://localhost:8088 pytest tests/integration/ -v
 ```
 
 ### How Integration Tests Work in CI

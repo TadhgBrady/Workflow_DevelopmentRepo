@@ -74,6 +74,7 @@ class Settings(BaseSettings):
     # Google Maps
     google_maps_browser_key: str = ""
     google_maps_server_key: str = ""
+    google_maps_map_id: str = ""
 
     # Redis
     redis_url: str = "redis://redis:6379/0"

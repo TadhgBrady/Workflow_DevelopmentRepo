@@ -1,6 +1,6 @@
 # CRM Calendar Microservices - Docker Compose Configuration
 # Orchestrates all services with PostgreSQL database
-# NGINX gateway is the single public entry point on port 80
+# NGINX gateway is the single public entry point on a configurable host port
 
 services:
   # ===========================================================================
@@ -13,7 +13,7 @@ services:
     container_name: crm_nginx_gateway
     restart: unless-stopped
     ports:
-      - "80:80"
+      - "${CRM_HTTP_PORT:-8088}:80"
     depends_on:
       frontend:
         condition: service_healthy
@@ -50,7 +50,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "${CRM_POSTGRES_PORT:-5433}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-crm_user} -d ${POSTGRES_DB:-crm_calendar}"]
       interval: 3s
@@ -379,6 +379,7 @@ services:
       AUTH_SERVICE_URL: http://auth-service:8005
       ADMIN_BL_SERVICE_URL: http://admin-bl-service:8008
       GOOGLE_MAPS_BROWSER_KEY: ${GOOGLE_MAPS_BROWSER_KEY:-}
+      GOOGLE_MAPS_MAP_ID: ${GOOGLE_MAPS_MAP_ID:-}
       DEBUG: ${DEBUG:-false}
     expose:
       - "8000"

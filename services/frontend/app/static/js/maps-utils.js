@@ -188,14 +188,21 @@ function renderStaticMap(containerId, lat, lng, options) {
 
     container.style.display = "block";
 
-    const map = new google.maps.Map(container, {
+    /** @type {google.maps.MapOptions} */
+    const mapOpts = {
         center: position,
         zoom: opts.zoom || 15,
         disableDefaultUI: true,
         zoomControl: true,
-    });
+    };
+    // Inherit the configured Map ID if available
+    const mapCanvas = document.getElementById("map-canvas");
+    const mapId = (mapCanvas && mapCanvas.dataset.mapId) || "";
+    if (mapId) mapOpts.mapId = mapId;
 
-    new google.maps.Marker({ position: position, map: map });
+    const map = new google.maps.Map(container, mapOpts);
+
+    new google.maps.marker.AdvancedMarkerElement({ position: position, map: map });
 
     return map;
 }
@@ -223,16 +230,20 @@ function renderDirections(containerId, origin, destination) {
 
     container.style.display = "block";
 
-    const map = new google.maps.Map(container, {
+    /** @type {google.maps.MapOptions} */
+    const dirMapOpts = {
         center: { lat: 53.35, lng: -6.26 },
         zoom: 8,
         disableDefaultUI: true,
         zoomControl: true,
-    });
+    };
+    const mapCanvas = document.getElementById("map-canvas");
+    const dirMapId = (mapCanvas && mapCanvas.dataset.mapId) || "";
+    if (dirMapId) dirMapOpts.mapId = dirMapId;
+
+    const map = new google.maps.Map(container, dirMapOpts);
 
     const directionsService = new google.maps.DirectionsService();
-    const directionsRenderer = new google.maps.DirectionsRenderer({ map: map });
-
     directionsService.route(
         {
             origin: origin,
@@ -241,7 +252,13 @@ function renderDirections(containerId, origin, destination) {
         },
         function (result, status) {
             if (status === google.maps.DirectionsStatus.OK) {
-                directionsRenderer.setDirections(result);
+                new google.maps.Polyline({
+                    path: result.routes[0].overview_path,
+                    strokeColor: "#0d9488",
+                    strokeWeight: 4,
+                    strokeOpacity: 0.8,
+                    map: map,
+                });
             } else {
                 console.debug("[maps-utils] Directions request failed:", status);
             }

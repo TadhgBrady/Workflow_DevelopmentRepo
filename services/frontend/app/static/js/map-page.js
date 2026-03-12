@@ -21,20 +21,6 @@ const STATUS_COLOURS = {
 };
 
 /**
- * Build an SVG data-URI marker pin with the given hex colour.
- *
- * @param {string} hex - Hex colour code (e.g. "#0d9488").
- * @returns {string} Data-URI for the SVG marker.
- */
-function colourPin(hex) {
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="36" viewBox="0 0 24 36">
-        <path d="M12 0C5.4 0 0 5.4 0 12c0 9 12 24 12 24s12-15 12-24C24 5.4 18.6 0 12 0z" fill="${hex}"/>
-        <circle cx="12" cy="12" r="5" fill="white"/>
-    </svg>`;
-    return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
-}
-
-/**
  * Alpine.js component for the Map View page.
  *
  * @returns {Object} Alpine data object.
@@ -44,7 +30,6 @@ function mapViewApp() {
     const today = new Date();
     const yyyy = today.getFullYear();
     const mm = String(today.getMonth() + 1).padStart(2, "0");
-    const dd = String(today.getDate()).padStart(2, "0");
 
     // Default range: current month
     const monthStart = `${yyyy}-${mm}-01`;
@@ -61,7 +46,7 @@ function mapViewApp() {
         visibleJobs: [],
         /** @type {Array<Object>} */
         employees: [],
-        /** @type {Array<google.maps.Marker>} */
+        /** @type {Array<google.maps.marker.AdvancedMarkerElement>} */
         markers: [],
         /** @type {Object|null} */
         clusterer: null,
@@ -81,8 +66,8 @@ function mapViewApp() {
         routeStops: [],
         /** @type {Object|null} */
         routeInfo: null,
-        /** @type {google.maps.DirectionsRenderer|null} */
-        directionsRenderer: null,
+        /** @type {google.maps.Polyline|null} */
+        routePolyline: null,
 
         // ── Lifecycle ────────────────────────────────────────────
 
@@ -106,24 +91,25 @@ function mapViewApp() {
          * @returns {void}
          */
         _setup() {
-            // Centre on Ireland by default
-            this.map = new google.maps.Map(document.getElementById("map-canvas"), {
+            const canvas = document.getElementById("map-canvas");
+            const mapId = canvas ? canvas.dataset.mapId : "";
+
+            /** @type {google.maps.MapOptions} */
+            const mapOpts = {
                 center: { lat: 53.35, lng: -6.26 },
                 zoom: 8,
                 mapTypeControl: true,
                 streetViewControl: false,
                 fullscreenControl: true,
-            });
+            };
+            if (mapId) mapOpts.mapId = mapId;
+
+            this.map = new google.maps.Map(canvas, mapOpts);
 
             this.infoWindow = new google.maps.InfoWindow();
-            this.directionsRenderer = new google.maps.DirectionsRenderer({
-                suppressMarkers: true,
-                polylineOptions: { strokeColor: "#0d9488", strokeWeight: 4, strokeOpacity: 0.8 },
-            });
-            this.directionsRenderer.setMap(this.map);
 
-            this.loadEmployees();
-            this.loadJobs();
+            // Load employees and jobs in parallel
+            Promise.all([this.loadEmployees(), this.loadJobs()]);
         },
 
         // ── Data loading ─────────────────────────────────────────
@@ -163,8 +149,15 @@ function mapViewApp() {
                     this.allJobs = [];
                 } else {
                     const data = await resp.json();
-                    // API returns { events: [...] } or a flat array
-                    this.allJobs = Array.isArray(data) ? data : (data.events || []);
+                    // Calendar API returns day-grouped data:
+                    // [{date, jobs: [...], total_jobs}, ...]
+                    // Flatten into a single job list for the map.
+                    const dayGroups = Array.isArray(data) ? data : (data.events || []);
+                    const jobMap = new Map();
+                    dayGroups.forEach((day) => {
+                        (day.jobs || []).forEach((j) => jobMap.set(j.id, j));
+                    });
+                    this.allJobs = Array.from(jobMap.values());
                 }
             } catch (err) {
                 console.error("Map: failed to load jobs", err);
@@ -208,7 +201,7 @@ function mapViewApp() {
          */
         _renderMarkers() {
             // Clean up previous markers
-            this.markers.forEach((m) => m.setMap(null));
+            this.markers.forEach((m) => { m.map = null; });
             this.markers = [];
             if (this.clusterer) {
                 this.clusterer.clearMarkers();
@@ -227,18 +220,21 @@ function mapViewApp() {
                 const pos = { lat, lng };
                 const colour = STATUS_COLOURS[job.status] || "#6b7280";
 
-                const marker = new google.maps.Marker({
+                const pin = new google.maps.marker.PinElement({
+                    background: colour,
+                    borderColor: colour,
+                    glyphColor: "#FFFFFF",
+                    scale: 1.1,
+                });
+
+                const marker = new google.maps.marker.AdvancedMarkerElement({
                     position: pos,
                     map: this.map,
                     title: job.title,
-                    icon: {
-                        url: colourPin(colour),
-                        scaledSize: new google.maps.Size(28, 42),
-                        anchor: new google.maps.Point(14, 42),
-                    },
+                    content: pin,
                 });
 
-                marker.addListener("click", () => {
+                marker.addEventListener("gmp-click", () => {
                     if (this.routeMode) {
                         this._toggleRouteStop(job);
                         return;
@@ -251,11 +247,37 @@ function mapViewApp() {
                 hasMarkers = true;
             });
 
-            // Set up clustering
+            // Set up clustering with custom AdvancedMarkerElement renderer
             if (typeof markerClusterer !== "undefined" && markerClusterer.MarkerClusterer) {
                 this.clusterer = new markerClusterer.MarkerClusterer({
                     map: this.map,
                     markers: this.markers,
+                    renderer: {
+                        /**
+                         * Custom cluster renderer using AdvancedMarkerElement
+                         * to avoid legacy google.maps.Marker deprecation.
+                         *
+                         * @param {{ count: number, position: google.maps.LatLng }} cluster
+                         * @param {object} _stats
+                         * @param {google.maps.Map} map
+                         * @returns {google.maps.marker.AdvancedMarkerElement}
+                         */
+                        render({ count, position }, _stats, map) {
+                            const size = count < 10 ? 34 : count < 50 ? 40 : 48;
+                            const el = document.createElement("div");
+                            el.textContent = String(count);
+                            el.style.cssText =
+                                `display:flex;align-items:center;justify-content:center;` +
+                                `width:${size}px;height:${size}px;border-radius:50%;` +
+                                `background:#0d9488;color:#fff;font-weight:700;font-size:13px;` +
+                                `box-shadow:0 2px 6px rgba(0,0,0,.3);border:2px solid #fff;cursor:pointer;`;
+                            return new google.maps.marker.AdvancedMarkerElement({
+                                position,
+                                content: el,
+                                map,
+                            });
+                        },
+                    },
                 });
             }
 
@@ -273,7 +295,7 @@ function mapViewApp() {
         /**
          * Show an info window for a job marker.
          *
-         * @param {google.maps.Marker} marker - The clicked marker.
+         * @param {google.maps.marker.AdvancedMarkerElement} marker - The clicked marker.
          * @param {Object} job - The job data object.
          * @returns {void}
          */
@@ -305,7 +327,7 @@ function mapViewApp() {
             `;
 
             this.infoWindow.setContent(content);
-            this.infoWindow.open(this.map, marker);
+            this.infoWindow.open({ anchor: marker, map: this.map });
         },
 
         // ── Route planning ───────────────────────────────────────
@@ -356,7 +378,7 @@ function mapViewApp() {
                 this.calculateRoute();
             } else {
                 this.routeInfo = null;
-                this.directionsRenderer.setDirections({ routes: [] });
+                this._clearRoutePolyline();
             }
         },
 
@@ -389,7 +411,7 @@ function mapViewApp() {
                 },
                 (result, status) => {
                     if (status === "OK") {
-                        this.directionsRenderer.setDirections(result);
+                        this._renderRoutePolyline(result);
                         this._summariseRoute(result);
                     } else {
                         console.error("Directions request failed:", status);
@@ -438,7 +460,7 @@ function mapViewApp() {
                             this.routeStops[this.routeStops.length - 1],
                         ];
 
-                        this.directionsRenderer.setDirections(result);
+                        this._renderRoutePolyline(result);
                         this._summariseRoute(result);
                     } else {
                         console.error("Optimised directions request failed:", status);
@@ -480,8 +502,36 @@ function mapViewApp() {
         clearRoute() {
             this.routeStops = [];
             this.routeInfo = null;
-            if (this.directionsRenderer) {
-                this.directionsRenderer.setDirections({ routes: [] });
+            this._clearRoutePolyline();
+        },
+
+        /**
+         * Render the route as a polyline on the map.
+         *
+         * @param {google.maps.DirectionsResult} result - The directions response.
+         * @returns {void}
+         */
+        _renderRoutePolyline(result) {
+            this._clearRoutePolyline();
+            const path = result.routes[0].overview_path;
+            this.routePolyline = new google.maps.Polyline({
+                path: path,
+                strokeColor: "#0d9488",
+                strokeWeight: 4,
+                strokeOpacity: 0.8,
+                map: this.map,
+            });
+        },
+
+        /**
+         * Remove the route polyline from the map.
+         *
+         * @returns {void}
+         */
+        _clearRoutePolyline() {
+            if (this.routePolyline) {
+                this.routePolyline.setMap(null);
+                this.routePolyline = null;
             }
         },
 

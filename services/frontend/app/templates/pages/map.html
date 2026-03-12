@@ -2,8 +2,8 @@
 
 {% block head_maps %}
 {% if google_maps_key %}
-<script src="https://maps.googleapis.com/maps/api/js?key={{ google_maps_key }}&libraries=places&callback=initMapsReady" async defer></script>
-<script src="{{ url_for('static', path='js/maps-utils.js') }}"></script>
+<script src="/static/js/maps-utils.js"></script>
+<script src="https://maps.googleapis.com/maps/api/js?key={{ google_maps_key }}&libraries=places,marker{% if google_maps_map_id %}&map_ids={{ google_maps_map_id }}{% endif %}&callback=initMapsReady&loading=async" async defer></script>
 <script src="https://unpkg.com/@googlemaps/markerclusterer/dist/index.min.js"></script>
 {% endif %}
 {% endblock %}
@@ -71,7 +71,7 @@
 
     <div class="flex flex-1 overflow-hidden">
         <!-- ── Map container ──────────────────────────────────────── -->
-        <div id="map-canvas" class="flex-1"></div>
+        <div id="map-canvas" class="flex-1" data-map-id="{{ google_maps_map_id or '' }}"></div>
 
         <!-- ── Route sidebar ──────────────────────────────────────── -->
         <div x-show="routeMode" x-transition
@@ -131,6 +131,4 @@
 </div>
 {% endblock %}
 
-{% block scripts %}
-<script src="{{ url_for('static', path='js/map-page.js') }}"></script>
-{% endblock %}
+

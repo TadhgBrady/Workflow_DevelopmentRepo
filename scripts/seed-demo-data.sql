@@ -1791,4 +1791,18 @@ FROM users o, users u,
 WHERE o.email = 'owner@demo.com' AND u.email = 'viewer@demo.com'
 ON CONFLICT ON CONSTRAINT uq_user_permissions_owner_user_perm DO NOTHING;
 
+-- ============================================
+-- Geocode job locations (latitude/longitude for map view)
+-- ============================================
+UPDATE jobs SET latitude = 53.3420, longitude = -6.2598 WHERE location = '123 Main Street, Dublin 2' AND latitude IS NULL;
+UPDATE jobs SET latitude = 53.3418, longitude = -6.2593 WHERE location = '45 Grafton Street, Dublin 2' AND latitude IS NULL;
+UPDATE jobs SET latitude = 53.3405, longitude = -6.2606 WHERE location = '22 Grafton Street, Dublin 2' AND latitude IS NULL;
+UPDATE jobs SET latitude = 51.8985, longitude = -8.4756 WHERE location = '8 Patrick Street, Cork' AND latitude IS NULL;
+UPDATE jobs SET latitude = 52.6638, longitude = -8.6267 WHERE location = '12 O''Connell Street, Limerick' AND latitude IS NULL;
+UPDATE jobs SET latitude = 53.2743, longitude = -9.0514 WHERE location = '5 Eyre Square, Galway' AND latitude IS NULL;
+UPDATE jobs SET latitude = 53.2750, longitude = -9.0490 WHERE location = '67 Eyre Square, Galway' AND latitude IS NULL;
+UPDATE jobs SET latitude = 52.2593, longitude = -7.1101 WHERE location = '33 The Quay, Waterford' AND latitude IS NULL;
+UPDATE jobs SET latitude = 53.9967, longitude = -6.4033 WHERE location = '15 Seatown Road, Dundalk' AND latitude IS NULL;
+UPDATE jobs SET latitude = 53.3558, longitude = -6.2420 WHERE location = 'Office - 456 Business Park, Dublin' AND latitude IS NULL;
+
 DO $$ BEGIN RAISE NOTICE 'Demo seed data loaded successfully!'; END $$;

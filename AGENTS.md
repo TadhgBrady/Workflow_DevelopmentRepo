@@ -14,6 +14,10 @@ This file provides standardized guidelines for AI coding agents working in this 
 # Full stack startup
 docker-compose up -d --build
 
+# Default host ports
+# App: http://localhost:8088
+# Postgres: localhost:5433
+
 # Rebuild single service after code changes
 docker-compose build <service-name> && docker-compose up -d <service-name>
 

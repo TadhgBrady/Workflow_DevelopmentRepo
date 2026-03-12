@@ -25,4 +25,5 @@ def get_templates() -> Jinja2Templates:
     """
     tpl = Jinja2Templates(directory=_TEMPLATES_DIR)
     tpl.env.globals["google_maps_key"] = get_settings().google_maps_browser_key
+    tpl.env.globals["google_maps_map_id"] = get_settings().google_maps_map_id
     return tpl

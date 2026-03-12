@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```bash
 # Full stack (11 services via Docker Compose)
 cp .env.example .env
-docker-compose up -d --build        # http://localhost (port 80)
+docker-compose up -d --build        # http://localhost:8088 (default)
 
 # Local dev — start only infrastructure, run one service natively
 docker-compose up -d db redis

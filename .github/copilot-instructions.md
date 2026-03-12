@@ -203,7 +203,7 @@ def test_delete_customer_requires_owner_role()
 
 ```bash
 # Full stack
-docker-compose up -d --build        # http://localhost (port 80)
+docker-compose up -d --build        # http://localhost:8088 (default)
 
 # Rebuild single service
 docker-compose build <service-name> && docker-compose up -d <service-name>
