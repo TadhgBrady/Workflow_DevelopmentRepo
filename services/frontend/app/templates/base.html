@@ -575,8 +575,8 @@
             }
         });
 
-        // Handle logout form — revoke session cookies via API before form
-        // submission navigates to the server-side POST /logout endpoint.
+        // Handle logout form — revoke session cookies via API, clear
+        // HttpOnly cookies via server endpoint, then redirect to login.
         document.addEventListener('submit', async (event) => {
             const form = event.target.closest('form[action="/logout"]');
             if (!form) return;
@@ -589,11 +589,21 @@
                     body: '{}',
                 });
             } catch (error) {
-                console.error('Logout request failed:', error);
+                console.error('Logout API request failed:', error);
             }
 
-            // Submit the form to let the server clear HttpOnly cookies.
-            form.submit();
+            // Clear HttpOnly cookies via server — use fetch instead of
+            // native form.submit() to avoid NGINX keep-alive race.
+            try {
+                await fetch('/logout', { method: 'POST', redirect: 'manual' });
+            } catch (error) {
+                console.error('Logout cookie clear failed:', error);
+            }
+
+            // Always navigate to login regardless of errors above.
+            localStorage.removeItem('access_token');
+            localStorage.removeItem('refresh_token');
+            window.location.href = '/login';
         });
 
         /**
