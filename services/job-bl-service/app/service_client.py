@@ -13,12 +13,13 @@ Mutations automatically invalidate the relevant cache entries.
 import logging
 import sys
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
 
 import httpx
 from fastapi import HTTPException, status
 
-sys.path.append("../../shared")
+sys.path.insert(0, str(Path(__file__).parent.parent.parent / "shared"))
 from common.config import settings
 from common.redis import cache_delete, cache_delete_pattern, cache_get, cache_set
 
@@ -174,7 +175,7 @@ async def _maybe_geocode(payload: dict) -> dict:
             if results:
                 payload["latitude"] = results[0]["latitude"]
                 payload["longitude"] = results[0]["longitude"]
-    except Exception:
+    except (httpx.HTTPError, KeyError, ValueError, IndexError):
         logger.debug("Geocoding failed for job payload — continuing without coords")
 
     return payload
@@ -242,7 +243,7 @@ async def get_job(job_id: int) -> dict:
             emp_ids = await get_job_employees(job_id)
             if emp_ids:
                 data["assigned_to"] = emp_ids[0]
-        except Exception:
+        except (httpx.HTTPError, KeyError, ValueError):
             logger.debug("Failed to fetch employee assignments for job %s", job_id)
 
         await cache_set(cache_key, data, settings.cache_ttl_medium)
@@ -267,7 +268,9 @@ async def create_job(payload: dict) -> dict:
         raise _unavailable("Job DB Access Service")
 
 
-async def update_job(job_id: int, payload: dict, changed_by_id: int = None) -> dict:
+async def update_job(
+    job_id: int, payload: dict, changed_by_id: int | None = None
+) -> dict:
     """Update a job and invalidate cache."""
     try:
         payload = await _maybe_geocode(payload)
@@ -339,9 +342,21 @@ async def get_calendar_jobs(
     owner_id: int | None,
     start_date: date,
     end_date: date,
+    employee_id: int | None = None,
 ) -> list[dict]:
-    """Fetch jobs within a date range for the calendar view (cached)."""
-    cache_key = f"{_CK_CALENDAR}:{owner_id}:{start_date}:{end_date}"
+    """Fetch jobs within a date range for the calendar view (cached).
+
+    Args:
+        owner_id: Tenant isolation key from JWT.
+        start_date: Start of the date range (inclusive).
+        end_date: End of the date range (inclusive).
+        employee_id: Optional employee filter — only return jobs assigned
+            to this employee via the job_employees junction table.
+
+    Returns:
+        List of job dicts with BL field names.
+    """
+    cache_key = f"{_CK_CALENDAR}:{owner_id}:{start_date}:{end_date}:{employee_id}"
     cached = await cache_get(cache_key)
     if cached is not None:
         return cached
@@ -352,6 +367,8 @@ async def get_calendar_jobs(
     }
     if owner_id is not None:
         params["owner_id"] = owner_id
+    if employee_id is not None:
+        params["employee_id"] = employee_id
 
     try:
         resp = await _job_client.get(

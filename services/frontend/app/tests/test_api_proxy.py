@@ -185,3 +185,49 @@ class TestTenantAuditProxy:
         """Test that GET /api/audit-logs route is registered."""
         response = client.get("/api/audit-logs")
         assert response.status_code == 503
+
+
+class TestMapsProxy:
+    """Test maps proxy route registration."""
+
+    def test_maps_geocode_eircode_proxy_exists(self, client: TestClient) -> None:
+        """Test that POST /api/maps/geocode-eircode route is registered."""
+        response = client.post(
+            "/api/maps/geocode-eircode",
+            json={"eircode": "D02XY45"},
+        )
+        assert response.status_code == 503
+
+
+class TestCompanyProxy:
+    """Test company proxy route registration."""
+
+    def test_get_company_proxy_exists(self, client: TestClient) -> None:
+        """Test that GET /api/company route is registered."""
+        response = client.get("/api/company")
+        assert response.status_code == 503
+
+    def test_update_company_proxy_exists(self, client: TestClient) -> None:
+        """Test that PUT /api/company route is registered."""
+        response = client.put(
+            "/api/company",
+            json={"name": "Updated"},
+        )
+        assert response.status_code == 503
+
+
+class TestPermissionsProxy:
+    """Test permissions proxy route registration."""
+
+    def test_get_permissions_catalog_proxy_exists(self, client: TestClient) -> None:
+        """Test that GET /api/permissions/catalog route is registered."""
+        response = client.get("/api/permissions/catalog")
+        assert response.status_code == 503
+
+    def test_maps_geocode_proxy_exists(self, client: TestClient) -> None:
+        """Test that POST /api/maps/geocode route is registered."""
+        response = client.post(
+            "/api/maps/geocode",
+            json={"address": "123 Main St, Dublin"},
+        )
+        assert response.status_code == 503

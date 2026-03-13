@@ -25,6 +25,7 @@ import secrets
 import sys
 import uuid
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from jose import JWTError, jwt
 from sqlalchemy import delete, select, update
@@ -33,7 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..models.auth import RefreshToken, TokenBlacklist
 from ..schemas.auth import TokenPayload
 
-sys.path.append("../../shared")
+sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
 from common.config import settings
 from common.redis import get_redis
 

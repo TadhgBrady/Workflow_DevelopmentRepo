@@ -1,5 +1,12 @@
 {% extends "base.html" %}
 
+{% block head_maps %}
+{% if google_maps_key %}
+<script src="/static/js/maps-utils.js"></script>
+<script src="https://maps.googleapis.com/maps/api/js?key={{ google_maps_key }}&libraries=places,marker{% if google_maps_map_id %}&map_ids={{ google_maps_map_id }}{% endif %}&callback=initMapsReady&loading=async" async defer></script>
+{% endif %}
+{% endblock %}
+
 {% block content %}
 {#
   Calendar Page - Main view with header, grid, and status legend

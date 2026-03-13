@@ -11,12 +11,13 @@ Mutations automatically invalidate the relevant cache entries.
 
 import logging
 import sys
+from pathlib import Path
 from typing import Any
 
 import httpx
 from fastapi import HTTPException
 
-sys.path.append("../../shared")
+sys.path.insert(0, str(Path(__file__).parent.parent.parent / "shared"))
 from common.config import settings
 from common.redis import cache_delete, cache_delete_pattern, cache_get, cache_set
 
@@ -181,7 +182,7 @@ async def _maybe_geocode(payload: dict) -> dict:
             if results:
                 payload["latitude"] = results[0]["latitude"]
                 payload["longitude"] = results[0]["longitude"]
-    except Exception:
+    except (httpx.HTTPError, KeyError, ValueError, IndexError):
         logger.debug(
             "Geocoding failed for customer payload — continuing without coords"
         )

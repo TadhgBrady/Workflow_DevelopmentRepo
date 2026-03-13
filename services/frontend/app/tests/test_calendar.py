@@ -873,13 +873,13 @@ class TestJobModalDropdowns:
         assert 'name="customer_id"' in response.text
 
     def test_modal_has_inline_new_customer_controls(self, client: TestClient) -> None:
-        """Modal exposes inline controls to create/select a new customer."""
+        """Modal exposes a separate overlay to create/select a new customer."""
         response = client.get("/calendar/job-modal")
         assert response.status_code == 200
-        assert "Add New Customer" in response.text
+        assert "New Customer" in response.text
         assert 'id="new_customer_first_name"' in response.text
         assert 'id="new_customer_last_name"' in response.text
-        assert "Create Customer & Select" in response.text
+        assert "Create & Select" in response.text
 
     def test_modal_has_address_field(self, client: TestClient) -> None:
         """Modal contains an ``address`` input (renamed from location)."""

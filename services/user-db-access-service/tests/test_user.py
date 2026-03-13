@@ -1094,6 +1094,104 @@ class TestEmployeeUpdateEndpoint:
 class TestEmployeesByOwnerEndpoint:
     """Tests for GET /api/v1/users/{user_id}/employees endpoint."""
 
+    async def test_list_employees_returns_paginated_response(
+        self,
+        client: AsyncClient,
+        db_session: AsyncSession,
+        sample_owner_data: dict,
+        sample_user_data: dict,
+        sample_employee_data: dict,
+    ) -> None:
+        """GET /users/{id}/employees returns paginated employee list."""
+        owner_resp = await client.post("/api/v1/users", json=sample_owner_data)
+        owner_id = owner_resp.json()["id"]
+
+        user_data = {**sample_user_data, "owner_id": owner_id}
+        user_resp = await client.post("/api/v1/users", json=user_data)
+        user_id = user_resp.json()["id"]
+
+        emp_data = {**sample_employee_data, "user_id": user_id, "owner_id": owner_id}
+        await client.post("/api/v1/employees", json=emp_data)
+
+        response = await client.get(f"/api/v1/users/{owner_id}/employees")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["total"] >= 1
+        assert len(body["items"]) >= 1
+        assert body["items"][0]["user_id"] == user_id
+
+    async def test_list_employees_empty(
+        self,
+        client: AsyncClient,
+        sample_owner_data: dict,
+    ) -> None:
+        """GET /users/{id}/employees returns empty list when no employees."""
+        owner_resp = await client.post("/api/v1/users", json=sample_owner_data)
+        owner_id = owner_resp.json()["id"]
+
+        response = await client.get(f"/api/v1/users/{owner_id}/employees")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["total"] == 0
+        assert body["items"] == []
+
+    async def test_list_employees_with_search(
+        self,
+        client: AsyncClient,
+        sample_owner_data: dict,
+        sample_user_data: dict,
+        sample_employee_data: dict,
+    ) -> None:
+        """GET /users/{id}/employees?search=X filters by name/email/position."""
+        owner_resp = await client.post("/api/v1/users", json=sample_owner_data)
+        owner_id = owner_resp.json()["id"]
+
+        user_data = {**sample_user_data, "owner_id": owner_id}
+        user_resp = await client.post("/api/v1/users", json=user_data)
+        user_id = user_resp.json()["id"]
+
+        emp_data = {**sample_employee_data, "user_id": user_id, "owner_id": owner_id}
+        await client.post("/api/v1/employees", json=emp_data)
+
+        response = await client.get(
+            f"/api/v1/users/{owner_id}/employees",
+            params={"search": "Plumber"},
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["total"] >= 1
+
+    async def test_list_employees_pagination(
+        self,
+        client: AsyncClient,
+        sample_owner_data: dict,
+        sample_user_data: dict,
+        sample_employee_data: dict,
+    ) -> None:
+        """GET /users/{id}/employees respects skip and limit params."""
+        owner_resp = await client.post("/api/v1/users", json=sample_owner_data)
+        owner_id = owner_resp.json()["id"]
+
+        for i in range(3):
+            user_data = {
+                **sample_user_data,
+                "email": f"emp{i}@example.com",
+                "owner_id": owner_id,
+            }
+            user_resp = await client.post("/api/v1/users", json=user_data)
+            uid = user_resp.json()["id"]
+            emp_data = {**sample_employee_data, "user_id": uid, "owner_id": owner_id}
+            await client.post("/api/v1/employees", json=emp_data)
+
+        response = await client.get(
+            f"/api/v1/users/{owner_id}/employees",
+            params={"skip": 0, "limit": 2},
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["total"] == 3
+        assert len(body["items"]) == 2
+
     async def test_list_employees_by_owner(
         self,
         client: AsyncClient,

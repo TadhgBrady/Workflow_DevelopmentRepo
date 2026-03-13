@@ -24,13 +24,14 @@ GET  /api/v1/health               – Health check for load balancers.
 import logging
 import sys
 from datetime import UTC, datetime
+from pathlib import Path
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from slowapi import Limiter
 from sqlalchemy.ext.asyncio import AsyncSession
 
-sys.path.append("../../../shared")
+sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
 from common.audit import log_action
 from common.config import settings
 from common.database import get_async_db

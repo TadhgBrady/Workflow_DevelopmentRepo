@@ -15,6 +15,7 @@ Route mapping
 /api/customers/*   -> customer-bl-service:8007
 /api/notes/*       -> customer-bl-service:8007
 /api/admin/*       -> admin-bl-service   :8008  (superadmin only)
+/api/maps/*        -> maps-access-service:8009  (geocoding, eircode lookup)
 /api/jobs/*        -> job-bl-service     :8006
 /api/jobs/calendar -> job-bl-service     :8006  (specific -- before catch-all)
 /api/jobs/queue    -> job-bl-service     :8006  (specific -- before catch-all)
@@ -488,6 +489,20 @@ async def proxy_admin_service(path: str, request: Request) -> JSONResponse:
     return await proxy_request(
         settings.admin_bl_service_url,
         f"/api/v1/admin/{path}" if path else "/api/v1/admin",
+        request,
+        request.method,
+    )
+
+
+# -- Maps Service  (/api/maps/*) -----------------------------------------------
+
+
+@router.api_route("/maps/{path:path}", methods=["GET", "POST"])
+async def proxy_maps_service(path: str, request: Request) -> JSONResponse:
+    """Forward geocoding/eircode requests to **maps-access-service** (:8009)."""
+    return await proxy_request(
+        settings.maps_service_url,
+        f"/api/v1/maps/{path}" if path else "/api/v1/maps",
         request,
         request.method,
     )

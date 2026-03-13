@@ -383,3 +383,157 @@ class TestUpdateCompany:
         )
         # Should be denied due to role check
         assert response.status_code == 403
+
+
+# ==============================================================================
+# Employee CRUD Endpoints
+# ==============================================================================
+
+_SAMPLE_EMPLOYEE = {
+    "id": 5,
+    "user_id": 10,
+    "owner_id": 1,
+    "first_name": "John",
+    "last_name": "Smith",
+    "email": "john@test.com",
+    "position": "Plumber",
+    "hourly_rate": 25.0,
+    "skills": "plumbing",
+    "notes": None,
+    "is_active": True,
+    "created_at": "2024-01-01T00:00:00",
+    "updated_at": "2024-01-01T00:00:00",
+}
+
+
+class TestCreateEmployee:
+    """Tests for POST /api/v1/employees."""
+
+    @patch("app.service_client.create_employee", new_callable=AsyncMock)
+    def test_owner_can_create_employee(
+        self,
+        mock_create: AsyncMock,
+        owner_client: TestClient,
+    ) -> None:
+        """Owner creates an employee record successfully."""
+        mock_create.return_value = _SAMPLE_EMPLOYEE
+        response = owner_client.post(
+            "/api/v1/employees",
+            json={"user_id": 10, "position": "Plumber", "hourly_rate": 25.0},
+        )
+        assert response.status_code == 201
+        assert response.json()["position"] == "Plumber"
+        mock_create.assert_called_once()
+
+    def test_employee_cannot_create_employee(
+        self,
+        employee_client: TestClient,
+    ) -> None:
+        """Employee role lacks employees.create permission → 403."""
+        response = employee_client.post(
+            "/api/v1/employees",
+            json={"user_id": 10, "position": "Plumber"},
+        )
+        assert response.status_code == 403
+
+
+class TestGetEmployee:
+    """Tests for GET /api/v1/employees/{id}."""
+
+    @patch("app.service_client.get_employee", new_callable=AsyncMock)
+    def test_owner_can_get_employee(
+        self,
+        mock_get: AsyncMock,
+        owner_client: TestClient,
+    ) -> None:
+        """Owner retrieves employee in same tenant."""
+        mock_get.return_value = _SAMPLE_EMPLOYEE
+        response = owner_client.get("/api/v1/employees/5")
+        assert response.status_code == 200
+        assert response.json()["id"] == 5
+
+    @patch("app.service_client.get_employee", new_callable=AsyncMock)
+    def test_cross_tenant_employee_access_denied(
+        self,
+        mock_get: AsyncMock,
+        owner_client: TestClient,
+    ) -> None:
+        """Owner cannot access employee from a different tenant → 403."""
+        mock_get.return_value = {**_SAMPLE_EMPLOYEE, "owner_id": 999}
+        response = owner_client.get("/api/v1/employees/5")
+        assert response.status_code == 403
+
+
+class TestUpdateEmployee:
+    """Tests for PUT /api/v1/employees/{id}."""
+
+    @patch("app.service_client.update_employee", new_callable=AsyncMock)
+    @patch("app.service_client.get_employee", new_callable=AsyncMock)
+    def test_owner_can_update_employee(
+        self,
+        mock_get: AsyncMock,
+        mock_update: AsyncMock,
+        owner_client: TestClient,
+    ) -> None:
+        """Owner updates an employee in same tenant."""
+        mock_get.return_value = _SAMPLE_EMPLOYEE
+        mock_update.return_value = {**_SAMPLE_EMPLOYEE, "position": "Senior Plumber"}
+        response = owner_client.put(
+            "/api/v1/employees/5",
+            json={"position": "Senior Plumber"},
+        )
+        assert response.status_code == 200
+        assert response.json()["position"] == "Senior Plumber"
+
+    def test_employee_cannot_update_employee(
+        self,
+        employee_client: TestClient,
+    ) -> None:
+        """Employee role lacks employees.edit permission → 403."""
+        response = employee_client.put(
+            "/api/v1/employees/5",
+            json={"position": "Hacked"},
+        )
+        assert response.status_code == 403
+
+
+class TestDeleteEmployee:
+    """Tests for DELETE /api/v1/employees/{id}."""
+
+    @patch("app.service_client.delete_user", new_callable=AsyncMock)
+    @patch("app.service_client.get_employee", new_callable=AsyncMock)
+    def test_owner_can_delete_employee(
+        self,
+        mock_get: AsyncMock,
+        mock_delete: AsyncMock,
+        owner_client: TestClient,
+    ) -> None:
+        """Owner soft-deletes employee's linked user account."""
+        mock_get.return_value = _SAMPLE_EMPLOYEE
+        mock_delete.return_value = None
+        response = owner_client.delete("/api/v1/employees/5")
+        assert response.status_code == 204
+        mock_delete.assert_called_once_with(10)  # user_id from employee
+
+    @patch("app.service_client.get_employee", new_callable=AsyncMock)
+    def test_owner_cannot_delete_self(
+        self,
+        mock_get: AsyncMock,
+        owner_client: TestClient,
+    ) -> None:
+        """Owner cannot deactivate their own account → 400."""
+        mock_get.return_value = {
+            **_SAMPLE_EMPLOYEE,
+            "user_id": 1,
+        }  # matches owner user_id
+        response = owner_client.delete("/api/v1/employees/5")
+        assert response.status_code == 400
+        assert "cannot deactivate your own account" in response.json()["detail"]
+
+    def test_employee_cannot_delete_employee(
+        self,
+        employee_client: TestClient,
+    ) -> None:
+        """Employee role lacks employees.delete permission → 403."""
+        response = employee_client.delete("/api/v1/employees/5")
+        assert response.status_code == 403

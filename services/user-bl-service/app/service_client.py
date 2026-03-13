@@ -13,12 +13,13 @@ cache entries.
 
 import logging
 import sys
+from pathlib import Path
 from typing import Any
 
 import httpx
 from fastapi import HTTPException, status
 
-sys.path.append("../../shared")
+sys.path.insert(0, str(Path(__file__).parent.parent.parent / "shared"))
 from common.config import settings
 from common.redis import cache_delete, cache_delete_pattern, cache_get, cache_set
 

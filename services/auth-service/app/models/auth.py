@@ -8,6 +8,7 @@ in the database so they can be revoked per-user or per-device.
 
 import sys
 from datetime import UTC, datetime
+from pathlib import Path
 
 from sqlalchemy import (
     Boolean,
@@ -17,7 +18,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-sys.path.append("../../shared")
+sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
 from common.database import Base
 
 

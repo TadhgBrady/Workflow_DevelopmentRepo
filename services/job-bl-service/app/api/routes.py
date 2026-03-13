@@ -189,10 +189,14 @@ async def create_job(
 async def get_calendar_view(
     start_date: date = Query(...),
     end_date: date = Query(...),
+    employee_id: int | None = Query(None, description="Filter by assigned employee"),
     current_user: CurrentUser = Depends(get_current_user),
 ) -> list[dict]:
     """
     Get jobs grouped by day for the calendar view.
+
+    Optionally filters by ``employee_id`` so only jobs assigned to
+    that employee (via the job_employees junction table) are returned.
 
     Returns a list of ``CalendarDayResponse`` objects within the
     requested date range.
@@ -207,6 +211,7 @@ async def get_calendar_view(
         owner_id=current_user.owner_id,
         start_date=start_date,
         end_date=end_date,
+        employee_id=employee_id,
     )
 
     # Group jobs by every date they span —————————————————————————

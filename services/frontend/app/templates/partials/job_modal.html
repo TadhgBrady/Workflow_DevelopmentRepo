@@ -52,13 +52,6 @@
              };
          },
 
-         toggleNewCustomerForm() {
-             this.showNewCustomerForm = !this.showNewCustomerForm;
-             if (!this.showNewCustomerForm) {
-                 this.resetNewCustomerForm();
-             }
-         },
-
          async createCustomerAndSelect() {
              this.newCustomerError = '';
 
@@ -140,7 +133,7 @@
 
     <!-- Modal Content -->
     <div class="flex min-h-full items-center justify-center p-4">
-        <div class="relative bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden ring-1 ring-black/5"
+        <div class="relative bg-white rounded-2xl shadow-2xl max-w-7xl w-full max-h-[90vh] flex flex-col ring-1 ring-black/5"
              @click.stop
              x-transition:enter="ease-out duration-300"
              x-transition:enter-start="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
@@ -150,7 +143,7 @@
              x-transition:leave-end="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95">
 
             <!-- Modal Header -->
-            <div class="px-6 py-4 border-b border-gray-100 bg-gradient-to-r from-gray-50 to-white flex items-center justify-between">
+            <div class="flex-shrink-0 px-6 py-4 border-b border-gray-100 bg-gradient-to-r from-gray-50 to-white flex items-center justify-between">
                 <div class="flex items-center space-x-3">
                     <div class="h-9 w-9 rounded-xl bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center shadow-sm">
                         <svg class="h-5 w-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -177,7 +170,8 @@
             </div>
 
             <!-- Modal Body -->
-            <form {% if is_edit %}hx-put="/api/jobs/{{ job.id }}"{% else %}hx-post="/api/jobs"{% endif %}
+            <form class="flex flex-col flex-1 min-h-0"
+                  {% if is_edit %}hx-put="/api/jobs/{{ job.id }}"{% else %}hx-post="/api/jobs"{% endif %}
                   hx-ext="json-enc"
                   hx-swap="none"
                   hx-on::config-request="
@@ -217,9 +211,11 @@
                           document.getElementById('modal-container').innerHTML = '';
                       }
                   "
-                  class="overflow-y-auto max-h-[calc(90vh-140px)]">
+                  >
 
-                <div class="px-6 py-5 space-y-5">
+                <div class="flex flex-1 min-h-0 overflow-hidden">
+                {# Left column — Form fields #}
+                <div class="flex-1 overflow-y-auto px-6 py-5 space-y-5">
                     <!-- Title -->
                     <div>
                         <label for="title" class="block text-sm font-semibold text-gray-700 mb-1.5">
@@ -360,106 +356,15 @@
                                     </option>
                                     {% endfor %}
                                 </select>
-                                <div class="mt-2 flex flex-wrap items-center gap-2">
+                                <div class="mt-2">
                                     <button type="button"
-                                            @click="toggleNewCustomerForm()"
-                                            class="inline-flex items-center rounded-lg border border-orange-200 bg-orange-50 px-2.5 py-1.5 text-xs font-semibold text-orange-700 transition-colors hover:bg-orange-100">
+                                            @click="showNewCustomerForm = true; resetNewCustomerForm()"
+                                            class="inline-flex items-center rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors border border-orange-200 bg-orange-50 text-orange-700 hover:bg-orange-100">
                                         <svg class="mr-1.5 h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                             <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
                                         </svg>
-                                        <span x-text="showNewCustomerForm ? 'Cancel New Customer' : 'Add New Customer'"></span>
+                                        New Customer
                                     </button>
-                                    <p class="text-xs text-gray-500">Create and auto-select a customer without leaving this form.</p>
-                                </div>
-
-                                <div x-show="showNewCustomerForm"
-                                     x-transition.opacity
-                                     class="mt-3 rounded-xl border border-orange-100 bg-orange-50/60 p-3">
-                                    <div class="mb-2 flex items-center justify-between">
-                                        <h4 class="text-xs font-bold uppercase tracking-wider text-orange-700">Quick Customer Create</h4>
-                                        <span class="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-orange-600">Inside this modal</span>
-                                    </div>
-
-                                    <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                                        <div>
-                                            <label for="new_customer_first_name" class="mb-1 block text-xs font-semibold text-gray-700">First Name <span class="text-red-400">*</span></label>
-                                            <input id="new_customer_first_name"
-                                                   type="text"
-                                                   x-model="newCustomerForm.first_name"
-                                                   class="w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm focus:border-orange-400 focus:ring-2 focus:ring-orange-200"
-                                                   placeholder="Jane">
-                                        </div>
-                                        <div>
-                                            <label for="new_customer_last_name" class="mb-1 block text-xs font-semibold text-gray-700">Last Name <span class="text-red-400">*</span></label>
-                                            <input id="new_customer_last_name"
-                                                   type="text"
-                                                   x-model="newCustomerForm.last_name"
-                                                   class="w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm focus:border-orange-400 focus:ring-2 focus:ring-orange-200"
-                                                   placeholder="Murphy">
-                                        </div>
-                                        <div>
-                                            <label for="new_customer_email" class="mb-1 block text-xs font-semibold text-gray-700">Email</label>
-                                            <input id="new_customer_email"
-                                                   type="email"
-                                                   x-model="newCustomerForm.email"
-                                                   class="w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm focus:border-orange-400 focus:ring-2 focus:ring-orange-200"
-                                                   placeholder="jane@example.com">
-                                        </div>
-                                        <div>
-                                            <label for="new_customer_phone" class="mb-1 block text-xs font-semibold text-gray-700">Phone</label>
-                                            <input id="new_customer_phone"
-                                                   type="text"
-                                                   x-model="newCustomerForm.phone"
-                                                   class="w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm focus:border-orange-400 focus:ring-2 focus:ring-orange-200"
-                                                   placeholder="087 123 4567">
-                                        </div>
-                                        <div>
-                                            <label for="new_customer_company" class="mb-1 block text-xs font-semibold text-gray-700">Company</label>
-                                            <input id="new_customer_company"
-                                                   type="text"
-                                                   x-model="newCustomerForm.company"
-                                                   class="w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm focus:border-orange-400 focus:ring-2 focus:ring-orange-200"
-                                                   placeholder="Acme Ltd">
-                                        </div>
-                                        <div>
-                                            <label for="new_customer_eircode" class="mb-1 block text-xs font-semibold text-gray-700">Eircode</label>
-                                            <input id="new_customer_eircode"
-                                                   type="text"
-                                                   x-model="newCustomerForm.eircode"
-                                                   class="w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm focus:border-orange-400 focus:ring-2 focus:ring-orange-200"
-                                                   placeholder="D02 XY45">
-                                        </div>
-                                    </div>
-
-                                    <div class="mt-2">
-                                        <label for="new_customer_address" class="mb-1 block text-xs font-semibold text-gray-700">Address</label>
-                                        <input id="new_customer_address"
-                                               type="text"
-                                               x-model="newCustomerForm.address"
-                                               class="w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm focus:border-orange-400 focus:ring-2 focus:ring-orange-200"
-                                               placeholder="12 River Lane, Galway">
-                                    </div>
-
-                                    {# Hidden lat/lng for inline customer creation #}
-                                    <input type="hidden" id="new_customer_latitude" x-model="newCustomerForm.latitude">
-                                    <input type="hidden" id="new_customer_longitude" x-model="newCustomerForm.longitude">
-
-                                    <p x-show="newCustomerError"
-                                       x-text="newCustomerError"
-                                       class="mt-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-2 text-xs font-medium text-red-700"></p>
-
-                                    <div class="mt-3 flex justify-end">
-                                        <button type="button"
-                                                @click="createCustomerAndSelect()"
-                                                :disabled="savingNewCustomer"
-                                                class="inline-flex items-center rounded-lg bg-orange-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-60">
-                                            <svg x-show="savingNewCustomer" class="mr-1.5 h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none">
-                                                <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" class="opacity-25"></circle>
-                                                <path d="M22 12a10 10 0 00-10-10" stroke="currentColor" stroke-width="3" class="opacity-90"></path>
-                                            </svg>
-                                            <span x-text="savingNewCustomer ? 'Creating Customer...' : 'Create Customer & Select'"></span>
-                                        </button>
-                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -468,17 +373,32 @@
                     <!-- Location Section -->
                     <div x-init="
                         $nextTick(function() {
-                            if (window.mapsReady) {
-                                initAddressAutocomplete('address', {
-                                    latField: 'latitude', lngField: 'longitude',
-                                    eircodeField: 'eircode', mapPreview: 'job-map-preview'
-                                });
-                                initEircodeResolver('eircode', 'address', 'latitude', 'longitude');
+                            initEircodeAutoPopulate('eircode', 'address', 'latitude', 'longitude', {
+                                mapPreview: 'job-map-preview'
+                            });
+                            var acOpts = {
+                                latField: 'latitude', lngField: 'longitude',
+                                eircodeField: 'eircode', mapPreview: 'job-map-preview'
+                            };
+                            function initMapStuff() {
+                                initAddressAutocomplete('address', acOpts);
                                 var lat = document.getElementById('latitude')?.value;
                                 var lng = document.getElementById('longitude')?.value;
                                 if (lat && lng) {
                                     renderStaticMap('job-map-preview', parseFloat(lat), parseFloat(lng));
+                                } else {
+                                    /* Eircode is pre-filled but lat/lng are missing —
+                                       trigger the eircode resolver so the map populates. */
+                                    var ec = document.getElementById('eircode');
+                                    if (ec && ec.value.trim().length >= 3) {
+                                        ec.dispatchEvent(new Event('input', { bubbles: true }));
+                                    }
                                 }
+                            }
+                            if (window.mapsReady) {
+                                initMapStuff();
+                            } else {
+                                document.addEventListener('mapsReady', initMapStuff, { once: true });
                             }
                         });
                     ">
@@ -520,22 +440,6 @@
                                value="{{ job.latitude if job and job.latitude else '' }}">
                         <input type="hidden" id="longitude" name="longitude"
                                value="{{ job.longitude if job and job.longitude else '' }}">
-
-                        {# Map preview — shown when coordinates are available #}
-                        <div id="job-map-preview" class="mt-3 rounded-xl overflow-hidden"
-                             style="height: 200px; display: none;"></div>
-
-                        {# Get Directions link — shown when coordinates are available #}
-                        {% if job and job.latitude and job.longitude %}
-                        <a href="https://www.google.com/maps/dir/?api=1&destination={{ job.latitude }},{{ job.longitude }}"
-                           target="_blank" rel="noopener noreferrer"
-                           class="inline-flex items-center mt-2 text-sm text-teal-600 hover:text-teal-800 transition-colors">
-                            <svg class="h-4 w-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/>
-                            </svg>
-                            Get Directions
-                        </a>
-                        {% endif %}
                     </div>
 
                     <!-- Notes -->
@@ -550,10 +454,42 @@
                                   placeholder="Notes for your team...">{{ job.notes if job else '' }}</textarea>
                     </div>
 
+                </div>{# /left column #}
+
+                {# Right column — Map preview #}
+                <div class="hidden md:flex w-[36rem] flex-col border-l border-gray-100 bg-gray-50/50 p-4">
+                    <p class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">
+                        <svg class="inline h-3.5 w-3.5 mr-1 -mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/>
+                        </svg>
+                        Location
+                    </p>
+                    <div id="job-map-preview" data-map-id="{{ google_maps_map_id or '' }}" class="flex-1 rounded-xl overflow-hidden bg-gray-100 min-h-[500px]">
+                        <div class="flex items-center justify-center h-full text-gray-400 text-sm p-4">
+                            <div class="text-center">
+                                <svg class="mx-auto h-10 w-10 mb-2 text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/>
+                                </svg>
+                                <p class="text-xs">Enter an address or eircode to preview location</p>
+                            </div>
+                        </div>
+                    </div>
+                    {% if job and job.latitude and job.longitude %}
+                    <a href="https://www.google.com/maps/dir/?api=1&destination={{ job.latitude }},{{ job.longitude }}"
+                       target="_blank" rel="noopener noreferrer"
+                       class="inline-flex items-center mt-3 text-sm text-teal-600 hover:text-teal-800 transition-colors">
+                        <svg class="h-4 w-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/>
+                        </svg>
+                        Get Directions
+                    </a>
+                    {% endif %}
                 </div>
+                </div>{# /flex #}
 
                 <!-- Modal Footer -->
-                <div class="px-6 py-4 border-t border-gray-100 bg-gradient-to-r from-gray-50 to-white flex justify-between items-center">
+                <div class="flex-shrink-0 px-6 py-4 border-t border-gray-100 bg-gradient-to-r from-gray-50 to-white flex justify-between items-center">
                     {% if is_edit %}
                     <button type="button"
                             hx-delete="/api/jobs/{{ job.id }}"
@@ -589,6 +525,153 @@
                     </div>
                 </div>
             </form>
+        </div>
+    </div>
+
+    <!-- New Customer Modal (overlays on top of job modal) -->
+    <div x-show="showNewCustomerForm"
+         x-transition:enter="ease-out duration-200"
+         x-transition:enter-start="opacity-0"
+         x-transition:enter-end="opacity-100"
+         x-transition:leave="ease-in duration-150"
+         x-transition:leave-start="opacity-100"
+         x-transition:leave-end="opacity-0"
+         class="fixed inset-0 z-[60] overflow-y-auto"
+         @click.self="showNewCustomerForm = false; resetNewCustomerForm()">
+
+        <div class="flex min-h-full items-center justify-center p-4">
+            <div class="relative bg-white rounded-2xl shadow-2xl w-full max-w-lg ring-1 ring-black/5"
+                 @click.stop
+                 x-transition:enter="ease-out duration-200"
+                 x-transition:enter-start="opacity-0 scale-95"
+                 x-transition:enter-end="opacity-100 scale-100"
+                 x-transition:leave="ease-in duration-150"
+                 x-transition:leave-start="opacity-100 scale-100"
+                 x-transition:leave-end="opacity-0 scale-95">
+
+                <!-- Header -->
+                <div class="px-6 py-4 border-b border-gray-100 bg-gradient-to-r from-gray-50 to-white flex items-center justify-between">
+                    <div class="flex items-center space-x-3">
+                        <div class="h-9 w-9 rounded-xl bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center shadow-sm">
+                            <svg class="h-5 w-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/>
+                            </svg>
+                        </div>
+                        <div>
+                            <h3 class="text-lg font-bold text-gray-900 tracking-tight">New Customer</h3>
+                            <p class="text-xs text-gray-500">Create a customer and assign to this job</p>
+                        </div>
+                    </div>
+                    <button @click="showNewCustomerForm = false; resetNewCustomerForm()"
+                            class="h-8 w-8 rounded-lg hover:bg-gray-100 flex items-center justify-center transition-colors">
+                        <svg class="h-5 w-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+
+                <!-- Body -->
+                <div class="px-6 py-5 space-y-4">
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label for="new_customer_first_name" class="block text-sm font-semibold text-gray-700 mb-1.5">First Name <span class="text-red-400">*</span></label>
+                            <input id="new_customer_first_name"
+                                   type="text"
+                                   x-model="newCustomerForm.first_name"
+                                   class="w-full px-3.5 py-2.5 border border-gray-200 rounded-xl shadow-sm focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition-all duration-200 text-sm placeholder:text-gray-400"
+                                   placeholder="Jane">
+                        </div>
+                        <div>
+                            <label for="new_customer_last_name" class="block text-sm font-semibold text-gray-700 mb-1.5">Last Name <span class="text-red-400">*</span></label>
+                            <input id="new_customer_last_name"
+                                   type="text"
+                                   x-model="newCustomerForm.last_name"
+                                   class="w-full px-3.5 py-2.5 border border-gray-200 rounded-xl shadow-sm focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition-all duration-200 text-sm placeholder:text-gray-400"
+                                   placeholder="Murphy">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label for="new_customer_email" class="block text-sm font-semibold text-gray-700 mb-1.5">Email</label>
+                            <input id="new_customer_email"
+                                   type="email"
+                                   x-model="newCustomerForm.email"
+                                   class="w-full px-3.5 py-2.5 border border-gray-200 rounded-xl shadow-sm focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition-all duration-200 text-sm placeholder:text-gray-400"
+                                   placeholder="jane@example.com">
+                        </div>
+                        <div>
+                            <label for="new_customer_phone" class="block text-sm font-semibold text-gray-700 mb-1.5">Phone</label>
+                            <input id="new_customer_phone"
+                                   type="text"
+                                   x-model="newCustomerForm.phone"
+                                   class="w-full px-3.5 py-2.5 border border-gray-200 rounded-xl shadow-sm focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition-all duration-200 text-sm placeholder:text-gray-400"
+                                   placeholder="087 123 4567">
+                        </div>
+                    </div>
+                    <div>
+                        <label for="new_customer_company" class="block text-sm font-semibold text-gray-700 mb-1.5">Company</label>
+                        <input id="new_customer_company"
+                               type="text"
+                               x-model="newCustomerForm.company"
+                               class="w-full px-3.5 py-2.5 border border-gray-200 rounded-xl shadow-sm focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition-all duration-200 text-sm placeholder:text-gray-400"
+                               placeholder="Acme Ltd">
+                    </div>
+                    <div>
+                        <label for="new_customer_address" class="block text-sm font-semibold text-gray-700 mb-1.5">Address</label>
+                        <input id="new_customer_address"
+                               type="text"
+                               x-model="newCustomerForm.address"
+                               class="w-full px-3.5 py-2.5 border border-gray-200 rounded-xl shadow-sm focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition-all duration-200 text-sm placeholder:text-gray-400"
+                               placeholder="12 River Lane, Galway">
+                    </div>
+                    <div>
+                        <label for="new_customer_eircode" class="block text-sm font-semibold text-gray-700 mb-1.5">Eircode</label>
+                        <input id="new_customer_eircode"
+                               type="text"
+                               x-model="newCustomerForm.eircode"
+                               class="w-full px-3.5 py-2.5 border border-gray-200 rounded-xl shadow-sm focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition-all duration-200 text-sm placeholder:text-gray-400"
+                               placeholder="D02 XY45">
+                    </div>
+
+                    {# Hidden lat/lng for customer creation #}
+                    <input type="hidden" id="new_customer_latitude" x-model="newCustomerForm.latitude">
+                    <input type="hidden" id="new_customer_longitude" x-model="newCustomerForm.longitude">
+
+                    {# Wire up eircode auto-populate for new-customer form #}
+                    <div x-init="
+                        $watch('showNewCustomerForm', (val) => {
+                            if (val) {
+                                $nextTick(function() {
+                                    initEircodeAutoPopulate('new_customer_eircode', 'new_customer_address', 'new_customer_latitude', 'new_customer_longitude');
+                                });
+                            }
+                        });
+                    "></div>
+
+                    <p x-show="newCustomerError"
+                       x-text="newCustomerError"
+                       class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700"></p>
+                </div>
+
+                <!-- Footer -->
+                <div class="px-6 py-4 border-t border-gray-100 bg-gradient-to-r from-gray-50 to-white flex justify-end space-x-3">
+                    <button type="button"
+                            @click="showNewCustomerForm = false; resetNewCustomerForm()"
+                            class="px-4 py-2.5 text-sm font-medium text-gray-600 bg-white border border-gray-200 rounded-xl hover:bg-gray-50 hover:border-gray-300 transition-all duration-200 shadow-sm">
+                        Cancel
+                    </button>
+                    <button type="button"
+                            @click="createCustomerAndSelect()"
+                            :disabled="savingNewCustomer"
+                            class="px-5 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-orange-500 to-orange-600 rounded-xl hover:from-orange-600 hover:to-orange-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-orange-400 shadow-sm hover:shadow-md transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-60 inline-flex items-center">
+                        <svg x-show="savingNewCustomer" class="mr-1.5 h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                            <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" class="opacity-25"></circle>
+                            <path d="M22 12a10 10 0 00-10-10" stroke="currentColor" stroke-width="3" class="opacity-90"></path>
+                        </svg>
+                        <span x-text="savingNewCustomer ? 'Creating...' : 'Create & Select'"></span>
+                    </button>
+                </div>
+            </div>
         </div>
     </div>
 </div>

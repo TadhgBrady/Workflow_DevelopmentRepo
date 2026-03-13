@@ -161,6 +161,127 @@ function initEircodeResolver(eircodeInputId, addressInputId, latId, lngId) {
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
+// Eircode Auto-Populate (Server-Side)
+// ──────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Debounced server-side eircode resolver.
+ *
+ * Listens on the eircode input for typing events. After a 400 ms debounce,
+ * calls the maps-access-service `/api/maps/geocode-eircode` endpoint
+ * through the frontend proxy to resolve the eircode to an address, lat/lng.
+ * Populates the associated fields and optionally renders a map preview.
+ *
+ * Dispatches native `input` events on populated fields so Alpine.js
+ * `x-model` bindings pick up the programmatic changes.
+ *
+ * @param {string} eircodeInputId - DOM id of the eircode input.
+ * @param {string} addressInputId - DOM id of the address input to populate.
+ * @param {string} latId - DOM id of the hidden latitude input.
+ * @param {string} lngId - DOM id of the hidden longitude input.
+ * @param {Object} [options={}] - Extra configuration.
+ * @param {string} [options.mapPreview] - DOM id of a container for a map preview.
+ * @returns {void}
+ */
+function initEircodeAutoPopulate(eircodeInputId, addressInputId, latId, lngId, options) {
+    var opts = options || {};
+    var eircodeInput = document.getElementById(eircodeInputId);
+    if (!eircodeInput) return;
+
+    var debounceTimer = null;
+    var spinner = null;
+
+    // Create a tiny inline spinner next to the eircode input
+    spinner = document.createElement("span");
+    spinner.className = "eircode-spinner";
+    spinner.style.cssText =
+        "display:none;margin-left:8px;width:16px;height:16px;" +
+        "border:2px solid #d1d5db;border-top-color:#0d9488;" +
+        "border-radius:50%;animation:spin .6s linear infinite;" +
+        "vertical-align:middle;";
+    eircodeInput.parentNode.insertBefore(spinner, eircodeInput.nextSibling);
+
+    // Ensure the @keyframes rule exists once
+    if (!document.getElementById("eircode-spinner-style")) {
+        var style = document.createElement("style");
+        style.id = "eircode-spinner-style";
+        style.textContent = "@keyframes spin{to{transform:rotate(360deg)}}";
+        document.head.appendChild(style);
+    }
+
+    /**
+     * Set a DOM element value and fire an `input` event for Alpine.js.
+     * @param {HTMLInputElement|null} el
+     * @param {string} value
+     */
+    function setVal(el, value) {
+        if (!el) return;
+        el.value = value;
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+
+    /**
+     * Call the server-side geocode-eircode endpoint via the frontend proxy.
+     * @param {string} eircode
+     */
+    function resolveEircode(eircode) {
+        spinner.style.display = "inline-block";
+
+        // Use authFetch (defined in base.html) to include JWT cookie
+        authFetch("/api/maps/geocode-eircode", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ eircode: eircode }),
+        })
+            .then(function (resp) {
+                if (!resp.ok) return null;
+                return resp.json();
+            })
+            .then(function (data) {
+                spinner.style.display = "none";
+                if (!data || !data.success || !data.result) return;
+
+                var r = data.result;
+
+                setVal(document.getElementById(addressInputId), r.formatted_address || "");
+                setVal(document.getElementById(latId), r.latitude != null ? String(r.latitude) : "");
+                setVal(document.getElementById(lngId), r.longitude != null ? String(r.longitude) : "");
+
+                // Render map preview if container specified and Maps API ready
+                if (opts.mapPreview && r.latitude && r.longitude && window.mapsReady) {
+                    renderStaticMap(opts.mapPreview, r.latitude, r.longitude);
+                }
+            })
+            .catch(function () {
+                // Fail silently — spinner disappears, no error shown to user
+                spinner.style.display = "none";
+            });
+    }
+
+    // Debounced input listener (400 ms)
+    eircodeInput.addEventListener("input", function () {
+        clearTimeout(debounceTimer);
+        var eircode = eircodeInput.value.trim();
+        // Irish eircodes are 7 chars (e.g. "D02XY45" or "D02 XY45")
+        if (eircode.length < 3) return;
+
+        debounceTimer = setTimeout(function () {
+            resolveEircode(eircode);
+        }, 400);
+    });
+
+    // Also resolve on Enter key (immediate, no debounce)
+    eircodeInput.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") {
+            e.preventDefault();
+            clearTimeout(debounceTimer);
+            var eircode = eircodeInput.value.trim();
+            if (eircode.length >= 3) resolveEircode(eircode);
+        }
+    });
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
 // Static Map Rendering
 // ──────────────────────────────────────────────────────────────────────────────
 
@@ -197,7 +318,7 @@ function renderStaticMap(containerId, lat, lng, options) {
     };
     // Inherit the configured Map ID if available
     const mapCanvas = document.getElementById("map-canvas");
-    const mapId = (mapCanvas && mapCanvas.dataset.mapId) || "";
+    const mapId = (container.dataset && container.dataset.mapId) || (mapCanvas && mapCanvas.dataset.mapId) || "";
     if (mapId) mapOpts.mapId = mapId;
 
     const map = new google.maps.Map(container, mapOpts);

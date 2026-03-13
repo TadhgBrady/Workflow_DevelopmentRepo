@@ -368,6 +368,13 @@ function customersApp() {
                 this.form.eircode = data.eircode || '';
                 this.form.latitude = data.latitude || null;
                 this.form.longitude = data.longitude || null;
+
+                // Render map preview if coordinates are available
+                if (data.latitude && data.longitude && window.mapsReady) {
+                    this.$nextTick(() => {
+                        renderStaticMap('customer-map-preview', data.latitude, data.longitude);
+                    });
+                }
             } catch (err) {
                 console.error('Failed to load customer for editing:', err);
                 this.formError = 'Failed to load customer data.';
@@ -400,6 +407,20 @@ function customersApp() {
                 longitude: null,
             };
             this.formError = null;
+
+            // Restore map preview placeholder (don't hide — keep the right panel visible)
+            var mapEl = document.getElementById('customer-map-preview');
+            if (mapEl) {
+                mapEl.style.display = '';
+                mapEl.innerHTML =
+                    '<div class="flex items-center justify-center h-full text-gray-400 text-sm p-4">' +
+                    '<div class="text-center">' +
+                    '<svg class="mx-auto h-10 w-10 mb-2 text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">' +
+                    '<path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/>' +
+                    '</svg>' +
+                    '<p class="text-xs">Enter an address or eircode<br>to preview location</p>' +
+                    '</div></div>';
+            }
         },
 
         /**

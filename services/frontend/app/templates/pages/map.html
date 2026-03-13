@@ -16,13 +16,22 @@
 
     <!-- ── Toolbar ─────────────────────────────────────────────────── -->
     <div class="flex flex-wrap items-center gap-3 px-4 py-3 bg-white border-b border-gray-200 shadow-sm">
-        <!-- Date range -->
-        <div class="flex items-center gap-2">
+        <!-- "All dates" toggle -->
+        <label class="flex items-center gap-1.5 cursor-pointer select-none">
+            <input type="checkbox" x-model="showAllDates" @change="loadJobs()"
+                   class="rounded border-gray-300 text-teal-600 focus:ring-teal-500 h-4 w-4">
+            <span class="text-xs font-medium text-gray-600">All dates</span>
+        </label>
+
+        <!-- Date range (disabled when showAllDates is on) -->
+        <div class="flex items-center gap-2" :class="showAllDates && 'opacity-40 pointer-events-none'">
             <label for="map-start" class="text-xs font-medium text-gray-500">From</label>
             <input id="map-start" type="date" x-model="startDate" @change="loadJobs()"
+                   :disabled="showAllDates"
                    class="text-sm border-gray-300 rounded-md shadow-sm focus:ring-teal-500 focus:border-teal-500 px-2 py-1">
             <label for="map-end" class="text-xs font-medium text-gray-500">To</label>
             <input id="map-end" type="date" x-model="endDate" @change="loadJobs()"
+                   :disabled="showAllDates"
                    class="text-sm border-gray-300 rounded-md shadow-sm focus:ring-teal-500 focus:border-teal-500 px-2 py-1">
         </div>
 
@@ -37,17 +46,18 @@
                 <option value="completed">Completed</option>
                 <option value="pending">Pending</option>
                 <option value="cancelled">Cancelled</option>
+                <option value="unscheduled">Unscheduled</option>
             </select>
         </div>
 
-        <!-- Employee filter -->
+        <!-- Employee filter (server-side — triggers API re-fetch) -->
         <div class="flex items-center gap-2">
             <label for="map-employee" class="text-xs font-medium text-gray-500">Employee</label>
-            <select id="map-employee" x-model="filterEmployee" @change="applyFilters()"
+            <select id="map-employee" x-model="filterEmployee" @change="onEmployeeChange()"
                     class="text-sm border-gray-300 rounded-md shadow-sm focus:ring-teal-500 focus:border-teal-500 px-2 py-1">
                 <option value="">All</option>
                 <template x-for="emp in employees" :key="emp.id">
-                    <option :value="emp.id" x-text="emp.name"></option>
+                    <option :value="emp.id" x-text="emp.first_name + ' ' + emp.last_name"></option>
                 </template>
             </select>
         </div>
@@ -55,6 +65,11 @@
         <!-- Job count -->
         <span class="ml-auto text-xs text-gray-500" x-show="!loading">
             <span x-text="visibleJobs.length"></span> jobs on map
+            <template x-if="allJobs.length !== visibleJobs.length">
+                <span class="text-gray-400">
+                    (<span x-text="allJobs.length - visibleJobs.length"></span> without location)
+                </span>
+            </template>
         </span>
         <span class="ml-auto text-xs text-gray-400" x-show="loading">Loading…</span>
 
@@ -67,6 +82,8 @@
             </svg>
             <span x-text="routeMode ? 'Exit Route' : 'Plan Route'"></span>
         </button>
+
+
     </div>
 
     <div class="flex flex-1 overflow-hidden">
@@ -78,7 +95,7 @@
              class="w-80 bg-white border-l border-gray-200 flex flex-col overflow-hidden">
             <div class="px-4 py-3 border-b border-gray-200 bg-gray-50">
                 <h3 class="text-sm font-semibold text-gray-800">Route Planner</h3>
-                <p class="text-xs text-gray-500 mt-0.5">Click job markers to add stops</p>
+                <p class="text-xs text-gray-500 mt-0.5">Click job markers or use tiles to add stops</p>
             </div>
 
             <!-- Stop list -->
@@ -125,9 +142,210 @@
                         class="w-full px-3 py-1.5 text-xs font-medium text-gray-600 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors">
                     Clear Route
                 </button>
+                <button @click="openScheduleModal()" :disabled="routeStops.length === 0"
+                        class="w-full px-3 py-1.5 text-xs font-medium bg-amber-500 text-white rounded-lg hover:bg-amber-600 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+                    ✉ Schedule Route
+                </button>
+            </div>
+        </div>
+
+        <!-- ═══════════════════════════════════════════════════════════
+             ── Job Tiles Panel (always visible, collapsible) ──────
+             Displays a scrollable list of all visible jobs as cards.
+             Tiles update reactively when filters change.
+             In route mode, clicking a tile adds it as a route stop.
+             ═══════════════════════════════════════════════════════════ -->
+        <div class="bg-white border-l border-gray-200 flex flex-col overflow-hidden transition-all duration-200"
+             :class="tilesCollapsed ? 'w-10' : 'w-72'">
+
+            <!-- Collapse / expand toggle bar -->
+            <div class="flex items-center border-b border-gray-200 bg-gray-50"
+                 :class="tilesCollapsed ? 'justify-center py-3' : 'justify-between px-3 py-2'">
+                <h3 x-show="!tilesCollapsed" class="text-sm font-semibold text-gray-800">
+                    Jobs
+                    <span class="text-xs font-normal text-gray-400 ml-1"
+                          x-text="'(' + availableTiles().length + ')'"></span>
+                </h3>
+                <button @click="tilesCollapsed = !tilesCollapsed"
+                        class="p-1 rounded hover:bg-gray-200 text-gray-500 transition-colors"
+                        :title="tilesCollapsed ? 'Expand tiles' : 'Collapse tiles'">
+                    <!-- Chevron icon — rotates based on collapsed state -->
+                    <svg class="h-4 w-4 transition-transform" :class="tilesCollapsed ? 'rotate-180' : ''"
+                         fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Tile cards (hidden when collapsed) -->
+            <div x-show="!tilesCollapsed" class="flex-1 overflow-y-auto px-2 py-2 space-y-2">
+                <!-- Empty state -->
+                <template x-if="availableTiles().length === 0 && !loading">
+                    <p class="text-xs text-gray-400 text-center py-8">No jobs match the current filters</p>
+                </template>
+
+                <!-- Job tile cards -->
+                <template x-for="job in availableTiles()" :key="job.id">
+                    <div class="rounded-lg border bg-white shadow-sm cursor-pointer transition-all duration-150 hover:shadow-md"
+                         :class="hoveredJobId === job.id
+                             ? 'ring-2 ring-teal-400 border-teal-400'
+                             : 'border-gray-200 hover:border-gray-300'"
+                         :style="'border-left: 4px solid ' + statusColour(job.status)"
+                         @mouseenter="hoverTile(job.id)"
+                         @mouseleave="unhoverTile(job.id)"
+                         @click="routeMode ? addTileToRoute(job) : null">
+
+                        <div class="px-3 py-2">
+                            <!-- Title row -->
+                            <div class="flex items-start justify-between gap-1">
+                                <p class="text-sm font-medium text-gray-800 truncate flex-1"
+                                   x-text="job.title || 'Untitled Job'"></p>
+                                <!-- Route-add indicator (only in route mode) -->
+                                <span x-show="routeMode"
+                                      class="flex-shrink-0 text-teal-600 text-xs font-bold" title="Add to route">+</span>
+                            </div>
+
+                            <!-- Status badge -->
+                            <span class="inline-block mt-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold leading-tight"
+                                  :style="'background:' + statusColour(job.status) + '18; color:' + statusColour(job.status)"
+                                  x-text="statusLabel(job.status)"></span>
+
+                            <!--  Address (if present) -->
+                            <p x-show="job.address || job.location"
+                               class="mt-1 text-[11px] text-gray-500 truncate"
+                               x-text="job.address || job.location"></p>
+
+                            <!-- No-location badge for unscheduled jobs without coords -->
+                            <span x-show="!job.latitude && !job.longitude"
+                                  class="inline-block mt-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold leading-tight bg-gray-100 text-gray-500">
+                                No location
+                            </span>
+
+                            <!-- Time  -->
+                            <p x-show="job.start_time"
+                               class="mt-0.5 text-[11px] text-gray-400"
+                               x-text="formatTime(job.start_time) + (job.end_time ? ' – ' + formatTime(job.end_time) : '')"></p>
+                        </div>
+                    </div>
+                </template>
             </div>
         </div>
     </div>
+
+    <!-- ═══════════════════════════════════════════════════════════════
+         ── Schedule Route Modal ── Commits route stops as scheduled
+         jobs with employee assignment and start/end times.
+         ═══════════════════════════════════════════════════════════════ -->
+    <template x-if="scheduleModal.open">
+        <div class="fixed inset-0 z-50 flex items-center justify-center p-4"
+             @keydown.escape.window="closeScheduleModal()">
+            <!-- Backdrop -->
+            <div class="absolute inset-0 bg-black/40" @click="closeScheduleModal()"></div>
+
+            <!-- Modal card -->
+            <div class="relative bg-white rounded-xl shadow-2xl w-full max-w-lg max-h-[85vh] flex flex-col"
+                 @click.stop>
+
+                <!-- Header -->
+                <div class="px-5 py-4 border-b border-gray-200">
+                    <h2 class="text-lg font-semibold text-gray-800">Schedule Route</h2>
+                    <p class="text-xs text-gray-500 mt-0.5">Assign <span x-text="scheduleModal.stops.length"></span> jobs to an employee with start/end times</p>
+                </div>
+
+                <!-- Body -->
+                <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+
+                    <!-- Success banner -->
+                    <div x-show="scheduleModal.done && scheduleModal.failCount === 0"
+                         class="p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-700">
+                        ✅ All <span x-text="scheduleModal.successCount"></span> jobs scheduled successfully!
+                    </div>
+
+                    <!-- Partial failure banner -->
+                    <div x-show="scheduleModal.done && scheduleModal.failCount > 0"
+                         class="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
+                        ⚠️ <span x-text="scheduleModal.successCount"></span> succeeded, <span x-text="scheduleModal.failCount"></span> failed. Check console for details.
+                    </div>
+
+                    <!-- Error banner -->
+                    <div x-show="scheduleModal.error"
+                         class="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700"
+                         x-text="scheduleModal.error"></div>
+
+                    <!-- Employee selector -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Employee <span class="text-red-500">*</span></label>
+                        <select x-model="scheduleModal.employeeId"
+                                class="w-full text-sm border-gray-300 rounded-lg shadow-sm focus:ring-teal-500 focus:border-teal-500">
+                            <option value="">Select employee…</option>
+                            <template x-for="emp in employees" :key="emp.id">
+                                <option :value="emp.id" x-text="emp.first_name + ' ' + emp.last_name"></option>
+                            </template>
+                        </select>
+                    </div>
+
+                    <!-- Date + auto-fill -->
+                    <div class="flex items-end gap-3">
+                        <div class="flex-1">
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Target Date</label>
+                            <input type="date" x-model="scheduleModal.targetDate"
+                                   class="w-full text-sm border-gray-300 rounded-lg shadow-sm focus:ring-teal-500 focus:border-teal-500">
+                        </div>
+                        <button @click="autoFillTimes()" :disabled="!scheduleModal.targetDate"
+                                class="px-3 py-2 text-xs font-medium bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 disabled:opacity-40 transition-colors">
+                            Auto-fill times
+                        </button>
+                    </div>
+
+                    <!-- Stops list -->
+                    <div class="space-y-3">
+                        <p class="text-xs font-medium text-gray-500 uppercase tracking-wide">Route Stops</p>
+                        <template x-for="(stop, idx) in scheduleModal.stops" :key="stop.id">
+                            <div class="border rounded-lg p-3 space-y-2"
+                                 :class="(!stop.startTime || !stop.endTime) ? 'border-red-300 bg-red-50/50' : 'border-gray-200'">
+                                <div class="flex items-center gap-2">
+                                    <span class="flex-shrink-0 w-5 h-5 flex items-center justify-center bg-teal-600 text-white text-xs font-bold rounded-full"
+                                          x-text="idx + 1"></span>
+                                    <div class="flex-1 min-w-0">
+                                        <p class="text-sm font-medium text-gray-800 truncate" x-text="stop.title"></p>
+                                        <p class="text-xs text-gray-500 truncate" x-text="stop.address || 'No address'"></p>
+                                    </div>
+                                </div>
+                                <div class="flex gap-2">
+                                    <div class="flex-1">
+                                        <label class="block text-[10px] text-gray-500 mb-0.5">Start time <span class="text-red-500">*</span></label>
+                                        <input type="datetime-local" x-model="stop.startTime"
+                                               class="w-full text-xs border-gray-300 rounded-md shadow-sm focus:ring-teal-500 focus:border-teal-500"
+                                               :class="!stop.startTime ? 'border-red-400 bg-red-50' : ''">
+                                    </div>
+                                    <div class="flex-1">
+                                        <label class="block text-[10px] text-gray-500 mb-0.5">End time <span class="text-red-500">*</span></label>
+                                        <input type="datetime-local" x-model="stop.endTime"
+                                               class="w-full text-xs border-gray-300 rounded-md shadow-sm focus:ring-teal-500 focus:border-teal-500"
+                                               :class="!stop.endTime ? 'border-red-400 bg-red-50' : ''">
+                                    </div>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+
+                <!-- Footer -->
+                <div class="px-5 py-4 border-t border-gray-200 flex items-center gap-3">
+                    <button @click="closeScheduleModal()"
+                            class="px-4 py-2 text-sm font-medium text-gray-600 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors">
+                        Cancel
+                    </button>
+                    <button @click="commitSchedule()"
+                            :disabled="!scheduleModalValid() || scheduleModal.submitting || scheduleModal.done"
+                            class="flex-1 px-4 py-2 text-sm font-medium text-white bg-teal-600 rounded-lg hover:bg-teal-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+                        <span x-show="!scheduleModal.submitting" x-text="'Schedule ' + scheduleModal.stops.length + ' Jobs'"></span>
+                        <span x-show="scheduleModal.submitting">Scheduling…</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </template>
 </div>
 {% endblock %}
 
