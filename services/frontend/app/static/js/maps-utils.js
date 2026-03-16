@@ -646,6 +646,17 @@ function calculateRoute(stops, options) {
         routeRequest.optimizeWaypoints = true;
     }
 
+    /* Enable traffic-aware routing when requested.
+     * Uses `departureTime` (defaults to "now") so the Directions API
+     * returns `duration_in_traffic` on each leg.  This requires the
+     * Google Maps Platform "Directions" API with a valid API key. */
+    if (opts.traffic !== false) {
+        routeRequest.drivingOptions = {
+            departureTime: opts.departureTime || new Date(),
+            trafficModel: google.maps.TrafficModel.BEST_GUESS,
+        };
+    }
+
     return new Promise(function (resolve, reject) {
         var svc = new google.maps.DirectionsService();
         svc.route(routeRequest, function (result, status) {
@@ -682,21 +693,46 @@ function calculateRoute(stops, options) {
 /**
  * Extract total distance and duration from a directions result.
  *
+ * When the request included `drivingOptions.departureTime`, the API
+ * returns `duration_in_traffic` on each leg.  This function reads
+ * both the normal and traffic-adjusted durations, making them
+ * available to the UI as separate fields.
+ *
  * @param {google.maps.DirectionsResult} result - The directions response.
- * @returns {{ distance: string, duration: string, distanceMetres: number, durationSeconds: number, stopCount: number }}
+ * @returns {{ distance: string, duration: string, distanceMetres: number, durationSeconds: number, stopCount: number, durationInTraffic: string|null, durationInTrafficSeconds: number|null }}
  */
 function summariseRoute(result) {
     var legs = result.routes[0].legs;
     var totalDist = 0;
     var totalSec = 0;
+    var totalTrafficSec = 0;
+    var hasTraffic = false;
+
     legs.forEach(function (leg) {
         totalDist += leg.distance.value;
         totalSec += leg.duration.value;
+
+        /* duration_in_traffic is only present when the request
+         * included a departure time (traffic-aware mode). */
+        if (leg.duration_in_traffic) {
+            totalTrafficSec += leg.duration_in_traffic.value;
+            hasTraffic = true;
+        }
     });
 
     var km = (totalDist / 1000).toFixed(1);
     var hrs = Math.floor(totalSec / 3600);
     var mins = Math.round((totalSec % 3600) / 60);
+
+    /* Format traffic-adjusted duration if available */
+    var trafficDuration = null;
+    var trafficSec = null;
+    if (hasTraffic) {
+        trafficSec = totalTrafficSec;
+        var tHrs = Math.floor(totalTrafficSec / 3600);
+        var tMins = Math.round((totalTrafficSec % 3600) / 60);
+        trafficDuration = tHrs > 0 ? tHrs + "h " + tMins + "m" : tMins + " min";
+    }
 
     return {
         distance: km + " km",
@@ -704,6 +740,8 @@ function summariseRoute(result) {
         distanceMetres: totalDist,
         durationSeconds: totalSec,
         stopCount: legs.length + 1,
+        durationInTraffic: trafficDuration,
+        durationInTrafficSeconds: trafficSec,
     };
 }
 
