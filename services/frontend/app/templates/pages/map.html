@@ -4,7 +4,7 @@
 {% if google_maps_key %}
 <script src="/static/js/maps-utils.js"></script>
 <script src="https://maps.googleapis.com/maps/api/js?key={{ google_maps_key }}&libraries=places,marker{% if google_maps_map_id %}&map_ids={{ google_maps_map_id }}{% endif %}&callback=initMapsReady&loading=async" async defer></script>
-<script src="https://unpkg.com/@googlemaps/markerclusterer/dist/index.min.js"></script>
+<script src="https://unpkg.com/@googlemaps/markerclusterer@2.5.3/dist/index.min.js" async></script>
 {% endif %}
 {% endblock %}
 
@@ -12,7 +12,8 @@
 <div class="flex flex-col w-full max-w-full"
      style="height: calc(100vh - 4.75rem);"
      x-data="mapViewApp()"
-     x-init="init()">
+     x-init="init()"
+     @keydown.escape.window="resetView()">
 
     <!-- ── Toolbar ─────────────────────────────────────────────────── -->
     <div class="flex flex-wrap items-center gap-3 px-4 py-3 bg-white border-b border-gray-200 shadow-sm">
@@ -83,6 +84,16 @@
             <span x-text="routeMode ? 'Exit Route' : 'Plan Route'"></span>
         </button>
 
+        <!-- Reset view (fit all markers) -->
+        <button @click="resetView()"
+                x-show="visibleJobs.length > 0"
+                class="px-3 py-1.5 text-xs font-medium rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200 transition-colors"
+                title="Fit all markers in view">
+            <svg class="h-4 w-4 inline-block mr-0.5 -mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/>
+            </svg>
+            Reset View
+        </button>
 
     </div>
 
@@ -161,11 +172,14 @@
             <!-- Collapse / expand toggle bar -->
             <div class="flex items-center border-b border-gray-200 bg-gray-50"
                  :class="tilesCollapsed ? 'justify-center py-3' : 'justify-between px-3 py-2'">
-                <h3 x-show="!tilesCollapsed" class="text-sm font-semibold text-gray-800">
-                    Jobs
-                    <span class="text-xs font-normal text-gray-400 ml-1"
-                          x-text="'(' + availableTiles().length + ')'"></span>
-                </h3>
+                <div x-show="!tilesCollapsed">
+                    <h3 class="text-sm font-semibold text-gray-800">
+                        Jobs
+                        <span class="text-xs font-normal text-gray-400 ml-1"
+                              x-text="'(' + availableTiles().length + ')'"></span>
+                    </h3>
+                    <p class="text-[10px] text-gray-400 leading-tight">Double-click a tile to zoom</p>
+                </div>
                 <button @click="tilesCollapsed = !tilesCollapsed"
                         class="p-1 rounded hover:bg-gray-200 text-gray-500 transition-colors"
                         :title="tilesCollapsed ? 'Expand tiles' : 'Collapse tiles'">
@@ -193,7 +207,9 @@
                          :style="'border-left: 4px solid ' + statusColour(job.status)"
                          @mouseenter="hoverTile(job.id)"
                          @mouseleave="unhoverTile(job.id)"
-                         @click="routeMode ? addTileToRoute(job) : null">
+                         @click="routeMode ? addTileToRoute(job) : focusTile(job)"
+                         @dblclick.prevent="zoomToJob(job)"
+                         :title="routeMode ? 'Click to add to route' : 'Click to highlight \u2022 Double-click to zoom'">
 
                         <div class="px-3 py-2">
                             <!-- Title row -->

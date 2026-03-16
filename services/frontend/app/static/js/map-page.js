@@ -13,10 +13,15 @@
 
 /* global google, markerClusterer, authFetch */
 
-// ── Raw (non-proxied) marker storage ────────────────────────────────────────
+// ── Raw (non-proxied) storage ───────────────────────────────────────────────
 // Alpine.js wraps data properties in Proxy objects, which breaks Google Maps
-// API calls like marker.map = null and clusterer.setMap(null).  We keep raw
-// references at module scope so cleanup always operates on the real objects.
+// API calls like marker.map = null, clusterer.setMap(null), and — critically —
+// passing the map to AdvancedMarkerElement / MarkerClusterer constructors
+// (Google Maps uses identity checks / WeakMap internally which fail on Proxies).
+// We keep raw references at module scope so all Google Maps calls use the
+// real objects, not their Alpine wrappers.
+/** @type {google.maps.Map|null} */
+let _rawMap = null;
 /** @type {Array<google.maps.marker.AdvancedMarkerElement|google.maps.Marker>} */
 let _rawMarkers = [];
 /** @type {Object|null} */
@@ -24,25 +29,8 @@ let _rawClusterer = null;
 /** @type {Object<number, google.maps.marker.AdvancedMarkerElement|google.maps.Marker>} */
 let _rawMarkerByJobId = {};
 
-// ── Status → marker colour mapping ──────────────────────────────────────────
-
-/** @type {Record<string, string>} */
-const STATUS_COLOURS = {
-    scheduled: "#0d9488",   // teal-600
-    in_progress: "#2563eb", // blue-600
-    completed: "#16a34a",   // green-600
-    pending: "#d97706",     // amber-600
-    cancelled: "#dc2626",   // red-600
-};
-
-/** Human-readable status labels (underscores → spaces, title-case). */
-const STATUS_LABELS = {
-    scheduled: "Scheduled",
-    in_progress: "In Progress",
-    completed: "Completed",
-    pending: "Pending",
-    cancelled: "Cancelled",
-};
+// Status constants are now shared — defined in maps-utils.js:
+// STATUS_COLOURS, STATUS_LABELS
 
 /**
  * Alpine.js component for the Map View page.
@@ -158,16 +146,20 @@ function mapViewApp() {
                 mapTypeControl: true,
                 streetViewControl: false,
                 fullscreenControl: true,
+                gestureHandling: 'greedy',
+                clickableIcons: false,
             };
             if (mapId) mapOpts.mapId = mapId;
 
-            this.map = new google.maps.Map(canvas, mapOpts);
+            // Store the raw Map reference BEFORE Alpine proxies it
+            _rawMap = new google.maps.Map(canvas, mapOpts);
+            this.map = _rawMap;
 
             this.infoWindow = new google.maps.InfoWindow();
 
             // Re-render markers if the map rendering type changes
             // (e.g. UNINITIALIZED → VECTOR after tiles load).
-            this.map.addListener("renderingtype_changed", () => {
+            _rawMap.addListener("renderingtype_changed", () => {
                 if (this.markers.length > 0) this._renderMarkers();
             });
 
@@ -358,29 +350,8 @@ function mapViewApp() {
          *
          * @returns {boolean} True if the map is a vector map.
          */
-        _isVectorMap() {
-            if (!this.map) return false;
-            try {
-                const type = this.map.getRenderingType();
-                return type === "VECTOR" || type === google.maps.RenderingType?.VECTOR;
-            } catch (_) {
-                return false;
-            }
-        },
-
-        /**
-         * Build a coloured SVG data-URL for legacy Marker icons.
-         *
-         * @param {string} colour - Hex fill colour.
-         * @returns {string} Data-URL string.
-         */
-        _pinIcon(colour) {
-            const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="40" viewBox="0 0 28 40">` +
-                `<path d="M14 0C6.27 0 0 6.27 0 14c0 10.5 14 26 14 26s14-15.5 14-26C28 6.27 21.73 0 14 0z" fill="${colour}"/>` +
-                `<circle cx="14" cy="14" r="6" fill="#fff"/>` +
-                `</svg>`;
-            return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
-        },
+        // _isVectorMap and _pinIcon are now shared — see maps-utils.js:
+        // _isVectorMap(map), _pinIconDataUrl(colour)
 
         /**
          * Clear existing markers and render new ones for visibleJobs.
@@ -403,9 +374,7 @@ function mapViewApp() {
 
             // 2. Force-remove every tracked marker using RAW refs
             _rawMarkers.forEach((m) => {
-                // AdvancedMarkerElement uses .map property setter
                 try { m.map = null; } catch (_) {}
-                // Legacy Marker uses .setMap() method
                 if (typeof m.setMap === "function") {
                     try { m.setMap(null); } catch (_) {}
                 }
@@ -415,71 +384,37 @@ function mapViewApp() {
             this.markers = [];
             this.markerByJobId = {};
 
-            if (!this.map) return;
+            if (!_rawMap) return;
 
-            const useAdvanced = this._isVectorMap();
-            const bounds = new google.maps.LatLngBounds();
-            let hasMarkers = false;
+            const points = [];
 
             this.visibleJobs.forEach((job) => {
-                const lat = parseFloat(job.latitude);
-                const lng = parseFloat(job.longitude);
-                if (isNaN(lat) || isNaN(lng)) return;
+                // Pass raw map to avoid Alpine Proxy breaking Google Maps internals
+                const created = createJobMarker(job, _rawMap);
+                if (!created) return;
 
-                const pos = { lat, lng };
-                const colour = STATUS_COLOURS[job.status] || "#6b7280";
+                const marker = created.marker;
+                const isAdvanced = created.isAdvanced;
 
-                /** @type {google.maps.marker.AdvancedMarkerElement|google.maps.Marker} */
-                let marker;
-
-                if (useAdvanced) {
-                    // ── Vector map: AdvancedMarkerElement ──
-                    const pin = new google.maps.marker.PinElement({
-                        background: colour,
-                        borderColor: colour,
-                        glyphColor: "#FFFFFF",
-                        scale: 1.1,
-                    });
-                    marker = new google.maps.marker.AdvancedMarkerElement({
-                        position: pos,
-                        map: this.map,
-                        title: job.title,
-                        content: pin,
-                    });
-
-                    // Click: route-stop toggle or info window
+                // Attach page-specific event listeners
+                if (isAdvanced) {
                     marker.addEventListener("gmp-click", () => {
                         if (this.routeMode) { this._toggleRouteStop(job); return; }
                         this._showInfoWindow(marker, job);
                     });
-
-                    // Hover: cross-highlight with tiles panel
-                    marker.content.addEventListener("mouseenter", () => {
-                        this.hoveredJobId = job.id;
-                    });
-                    marker.content.addEventListener("mouseleave", () => {
-                        if (this.hoveredJobId === job.id) this.hoveredJobId = null;
-                    });
+                    if (marker.content) {
+                        marker.content.addEventListener("mouseenter", () => {
+                            this.hoveredJobId = job.id;
+                        });
+                        marker.content.addEventListener("mouseleave", () => {
+                            if (this.hoveredJobId === job.id) this.hoveredJobId = null;
+                        });
+                    }
                 } else {
-                    // ── Raster map: legacy google.maps.Marker ──
-                    marker = new google.maps.Marker({
-                        position: pos,
-                        map: this.map,
-                        title: job.title,
-                        icon: {
-                            url: this._pinIcon(colour),
-                            scaledSize: new google.maps.Size(28, 40),
-                            anchor: new google.maps.Point(14, 40),
-                        },
-                    });
-
-                    // Click: route-stop toggle or info window
                     marker.addListener("click", () => {
                         if (this.routeMode) { this._toggleRouteStop(job); return; }
                         this._showInfoWindow(marker, job);
                     });
-
-                    // Hover: cross-highlight with tiles panel
                     marker.addListener("mouseover", () => {
                         this.hoveredJobId = job.id;
                     });
@@ -493,27 +428,17 @@ function mapViewApp() {
                 _rawMarkers.push(marker);
                 this.markerByJobId[job.id] = marker;
                 this.markers.push(marker);
-                bounds.extend(pos);
-                hasMarkers = true;
+                points.push({ lat: parseFloat(job.latitude), lng: parseFloat(job.longitude) });
             });
 
-            // Set up clustering
+            // Set up clustering — use raw map to avoid proxy issues
             if (typeof markerClusterer !== "undefined" && markerClusterer.MarkerClusterer) {
-                /** @type {Object} */
-                const clusterOpts = { map: this.map, markers: _rawMarkers };
+                const useAdvanced = _isVectorMap(_rawMap);
+                const clusterOpts = { map: _rawMap, markers: _rawMarkers };
 
-                // Use custom AdvancedMarkerElement renderer only on vector maps
                 if (useAdvanced) {
                     clusterOpts.renderer = {
-                        /**
-                         * Custom cluster renderer using AdvancedMarkerElement.
-                         *
-                         * @param {{ count: number, position: google.maps.LatLng }} cluster
-                         * @param {object} _stats
-                         * @param {google.maps.Map} map
-                         * @returns {google.maps.marker.AdvancedMarkerElement}
-                         */
-                        render({ count, position }, _stats, map) {
+                        render({ count, position }) {
                             const size = count < 10 ? 34 : count < 50 ? 40 : 48;
                             const el = document.createElement("div");
                             el.textContent = String(count);
@@ -525,7 +450,7 @@ function mapViewApp() {
                             return new google.maps.marker.AdvancedMarkerElement({
                                 position,
                                 content: el,
-                                map,
+                                map: _rawMap,
                             });
                         },
                     };
@@ -535,15 +460,8 @@ function mapViewApp() {
                 this.clusterer = _rawClusterer;
             }
 
-            // Fit bounds if we have markers
-            if (hasMarkers) {
-                this.map.fitBounds(bounds);
-                // Don't zoom in too far for a single marker
-                const listener = google.maps.event.addListener(this.map, "idle", () => {
-                    if (this.map.getZoom() > 15) this.map.setZoom(15);
-                    google.maps.event.removeListener(listener);
-                });
-            }
+            // Fit bounds using raw map
+            fitMapBounds(_rawMap, points);
         },
 
         /**
@@ -581,7 +499,7 @@ function mapViewApp() {
             `;
 
             this.infoWindow.setContent(content);
-            this.infoWindow.open({ anchor: marker, map: this.map });
+            this.infoWindow.open({ anchor: marker, map: _rawMap });
         },
 
         // ── Route planning ───────────────────────────────────────
@@ -644,34 +562,19 @@ function mapViewApp() {
         calculateRoute() {
             if (this.routeStops.length < 2) return;
 
-            const origin = { lat: this.routeStops[0].lat, lng: this.routeStops[0].lng };
-            const dest = {
-                lat: this.routeStops[this.routeStops.length - 1].lat,
-                lng: this.routeStops[this.routeStops.length - 1].lng,
-            };
+            this._clearRoutePolyline();
 
-            const waypoints = this.routeStops.slice(1, -1).map((s) => ({
-                location: { lat: s.lat, lng: s.lng },
-                stopover: true,
-            }));
-
-            const svc = new google.maps.DirectionsService();
-            svc.route(
-                {
-                    origin,
-                    destination: dest,
-                    waypoints,
-                    travelMode: google.maps.TravelMode.DRIVING,
-                },
-                (result, status) => {
-                    if (status === "OK") {
-                        this._renderRoutePolyline(result);
-                        this._summariseRoute(result);
-                    } else {
-                        console.error("Directions request failed:", status);
-                    }
-                }
-            );
+            calculateRoute(this.routeStops, { map: _rawMap })
+                .then((result) => {
+                    this.routePolyline = result.polyline;
+                    this.routeInfo = {
+                        distance: result.summary.distance,
+                        duration: result.summary.duration,
+                    };
+                })
+                .catch((err) => {
+                    console.error("Directions request failed:", err.message);
+                });
         },
 
         /**
@@ -682,45 +585,29 @@ function mapViewApp() {
         optimizeRoute() {
             if (this.routeStops.length < 3) return;
 
-            const origin = { lat: this.routeStops[0].lat, lng: this.routeStops[0].lng };
-            const dest = {
-                lat: this.routeStops[this.routeStops.length - 1].lat,
-                lng: this.routeStops[this.routeStops.length - 1].lng,
-            };
+            this._clearRoutePolyline();
 
-            const waypoints = this.routeStops.slice(1, -1).map((s) => ({
-                location: { lat: s.lat, lng: s.lng },
-                stopover: true,
-            }));
-
-            const svc = new google.maps.DirectionsService();
-            svc.route(
-                {
-                    origin,
-                    destination: dest,
-                    waypoints,
-                    optimizeWaypoints: true,
-                    travelMode: google.maps.TravelMode.DRIVING,
-                },
-                (result, status) => {
-                    if (status === "OK") {
-                        // Reorder stops based on optimised order
-                        const order = result.routes[0].waypoint_order;
+            calculateRoute(this.routeStops, { optimize: true, map: _rawMap })
+                .then((result) => {
+                    // Reorder stops based on optimised order
+                    if (result.waypointOrder) {
                         const middleStops = this.routeStops.slice(1, -1);
-                        const reordered = order.map((i) => middleStops[i]);
+                        const reordered = result.waypointOrder.map((i) => middleStops[i]);
                         this.routeStops = [
                             this.routeStops[0],
                             ...reordered,
                             this.routeStops[this.routeStops.length - 1],
                         ];
-
-                        this._renderRoutePolyline(result);
-                        this._summariseRoute(result);
-                    } else {
-                        console.error("Optimised directions request failed:", status);
                     }
-                }
-            );
+                    this.routePolyline = result.polyline;
+                    this.routeInfo = {
+                        distance: result.summary.distance,
+                        duration: result.summary.duration,
+                    };
+                })
+                .catch((err) => {
+                    console.error("Optimised directions request failed:", err.message);
+                });
         },
 
         /**
@@ -729,24 +616,7 @@ function mapViewApp() {
          * @param {google.maps.DirectionsResult} result - The directions response.
          * @returns {void}
          */
-        _summariseRoute(result) {
-            const legs = result.routes[0].legs;
-            let totalDist = 0;
-            let totalSec = 0;
-            legs.forEach((leg) => {
-                totalDist += leg.distance.value;
-                totalSec += leg.duration.value;
-            });
-
-            const km = (totalDist / 1000).toFixed(1);
-            const hrs = Math.floor(totalSec / 3600);
-            const mins = Math.round((totalSec % 3600) / 60);
-
-            this.routeInfo = {
-                distance: `${km} km`,
-                duration: hrs > 0 ? `${hrs}h ${mins}m` : `${mins} min`,
-            };
-        },
+        // _summariseRoute is now shared — see summariseRoute() in maps-utils.js
 
         /**
          * Clear the route and all stops.
@@ -765,17 +635,7 @@ function mapViewApp() {
          * @param {google.maps.DirectionsResult} result - The directions response.
          * @returns {void}
          */
-        _renderRoutePolyline(result) {
-            this._clearRoutePolyline();
-            const path = result.routes[0].overview_path;
-            this.routePolyline = new google.maps.Polyline({
-                path: path,
-                strokeColor: "#0d9488",
-                strokeWeight: 4,
-                strokeOpacity: 0.8,
-                map: this.map,
-            });
-        },
+        // _renderRoutePolyline is now shared — see renderRoutePolyline() in maps-utils.js
 
         /**
          * Remove the route polyline from the map.
@@ -783,10 +643,8 @@ function mapViewApp() {
          * @returns {void}
          */
         _clearRoutePolyline() {
-            if (this.routePolyline) {
-                this.routePolyline.setMap(null);
-                this.routePolyline = null;
-            }
+            clearRoutePolyline(this.routePolyline);
+            this.routePolyline = null;
         },
 
         // ── Tiles panel helpers ───────────────────────────────────
@@ -860,6 +718,65 @@ function mapViewApp() {
         unhoverTile(jobId) {
             if (this.hoveredJobId === jobId) this.hoveredJobId = null;
             this._stopBounceMarker(jobId);
+        },
+
+        /**
+         * Zoom the map to a specific job's marker and open its info window.
+         * Triggered by double-clicking a tile in the jobs panel.
+         *
+         * @param {Object} job - The job object to zoom to.
+         * @returns {void}
+         */
+        zoomToJob(job) {
+            if (!_rawMap || !job.latitude || !job.longitude) return;
+
+            const pos = { lat: parseFloat(job.latitude), lng: parseFloat(job.longitude) };
+
+            // Smooth pan + zoom
+            _rawMap.panTo(pos);
+            _rawMap.setZoom(17);
+
+            // Open the info window on the marker
+            const marker = _rawMarkerByJobId[job.id];
+            if (marker) {
+                this._showInfoWindow(marker, job);
+                // Brief bounce to draw attention
+                this._bounceMarker(job.id);
+                setTimeout(() => this._stopBounceMarker(job.id), 1500);
+            }
+        },
+
+        /**
+         * Pan to a job's marker and show its info window (no zoom change).
+         * Triggered by single-clicking a tile.
+         *
+         * @param {Object} job - The job object to focus.
+         * @returns {void}
+         */
+        focusTile(job) {
+            if (!_rawMap || !job.latitude || !job.longitude) return;
+
+            const pos = { lat: parseFloat(job.latitude), lng: parseFloat(job.longitude) };
+            _rawMap.panTo(pos);
+
+            const marker = _rawMarkerByJobId[job.id];
+            if (marker) {
+                this._showInfoWindow(marker, job);
+            }
+        },
+
+        /**
+         * Reset the map view to fit all visible markers.
+         *
+         * @returns {void}
+         */
+        resetView() {
+            if (!_rawMap) return;
+            this.infoWindow && this.infoWindow.close();
+            const points = this.visibleJobs
+                .filter((j) => j.latitude != null && j.longitude != null)
+                .map((j) => ({ lat: parseFloat(j.latitude), lng: parseFloat(j.longitude) }));
+            fitMapBounds(_rawMap, points);
         },
 
         /**

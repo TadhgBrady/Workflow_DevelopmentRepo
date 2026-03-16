@@ -181,6 +181,7 @@ class CalendarEventResponse(BaseModel):
     status: JobStatus
     priority: JobPriority
     color: str | None
+    assigned_to: int | None = None
     customer_id: int | None
     location: str | None = None
     latitude: float | None = None

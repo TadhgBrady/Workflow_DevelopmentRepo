@@ -1541,7 +1541,7 @@ SELECT
     'scheduled', 'high',
     '2026-03-16 08:30:00+00'::timestamptz,
     '2026-03-18 17:00:00+00'::timestamptz,
-    '22 Grafton Street, Dublin 2', 'D02 VF25', 1440, '#10B981'
+    '22 Grafton Street, Dublin 2', 'D02 HK56', 1440, '#10B981'
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'sarah.obrien@example.com'
 WHERE o.email = 'owner@demo.com'
@@ -1614,16 +1614,84 @@ WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 -- ──────────────────────────────────────────
+-- April 1 2026 - Full day for employee@demo.com (demo day)
+-- ──────────────────────────────────────────
+
+-- Job 1: 08:30–10:00 - Morning call-out
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
+                  status, priority, start_time, end_time, location, eircode, estimated_duration, color, latitude, longitude)
+SELECT
+    'Smoke Alarm Replacement - Residential',
+    'Replace expired smoke alarms in hallway, kitchen and bedrooms. Test interconnect wiring.',
+    c.id, o.id, o.id,
+    'scheduled', 'high',
+    '2026-04-01 08:30:00+00'::timestamptz,
+    '2026-04-01 10:00:00+00'::timestamptz,
+    '15 Pembroke Road, Dublin 4', 'D04 N2R7', 90, '#EF4444', 53.3244, -6.2406
+FROM users o
+JOIN customers c ON c.owner_id = o.id AND c.email = 'john.smith@example.com'
+WHERE o.email = 'owner@demo.com'
+ON CONFLICT DO NOTHING;
+
+-- Job 2: 10:30–12:30 - Mid-morning
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
+                  status, priority, start_time, end_time, location, eircode, estimated_duration, color, latitude, longitude)
+SELECT
+    'Outdoor Patio Lighting Setup',
+    'Install 6 low-voltage LED garden lights along patio path and wire back to garage consumer unit.',
+    c.id, o.id, o.id,
+    'scheduled', 'normal',
+    '2026-04-01 10:30:00+00'::timestamptz,
+    '2026-04-01 12:30:00+00'::timestamptz,
+    '27 Clontarf Road, Dublin 3', 'D03 YK82', 120, '#3B82F6', 53.3638, -6.1902
+FROM users o
+JOIN customers c ON c.owner_id = o.id AND c.email = 'sarah.obrien@example.com'
+WHERE o.email = 'owner@demo.com'
+ON CONFLICT DO NOTHING;
+
+-- Job 3: 13:30–15:30 - Afternoon
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
+                  status, priority, start_time, end_time, location, eircode, estimated_duration, color, latitude, longitude)
+SELECT
+    'EV Charger Pre-Wire Inspection',
+    'Survey garage electrical capacity, check earthing, and pre-wire 32A dedicated circuit for future EV charger.',
+    c.id, o.id, o.id,
+    'scheduled', 'normal',
+    '2026-04-01 13:30:00+00'::timestamptz,
+    '2026-04-01 15:30:00+00'::timestamptz,
+    '5 Salthill Promenade, Galway', 'H91 FT56', 120, '#F59E0B', 53.2602, -9.0716
+FROM users o
+JOIN customers c ON c.owner_id = o.id AND c.email = 'tom.murphy@example.com'
+WHERE o.email = 'owner@demo.com'
+ON CONFLICT DO NOTHING;
+
+-- Job 4: 16:00–17:30 - Late afternoon
+INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
+                  status, priority, start_time, end_time, location, eircode, estimated_duration, color, latitude, longitude)
+SELECT
+    'Bathroom Extractor Fan Replacement',
+    'Remove faulty extractor fan, install new inline unit with humidity sensor and timer.',
+    c.id, o.id, o.id,
+    'scheduled', 'low',
+    '2026-04-01 16:00:00+00'::timestamptz,
+    '2026-04-01 17:30:00+00'::timestamptz,
+    '42 South Mall, Cork', 'T12 DH93', 90, '#10B981', 51.8969, -8.4713
+FROM users o
+JOIN customers c ON c.owner_id = o.id AND c.email = 'michael.byrne@example.com'
+WHERE o.email = 'owner@demo.com'
+ON CONFLICT DO NOTHING;
+
+-- ──────────────────────────────────────────
 -- Unscheduled (pending) jobs - appear in the job queue
 -- ──────────────────────────────────────────
 
 INSERT INTO jobs (title, description, customer_id, owner_id, created_by_id,
-                  status, priority, location, estimated_duration)
+                  status, priority, location, eircode, estimated_duration)
 SELECT
     'Follow-up Call - Kitchen Quote',
     'Call John Smith to finalise kitchen renovation quote and confirm start date.',
     c.id, o.id, o.id,
-    'pending', 'high', NULL, 15
+    'pending', 'high', '123 Main Street, Dublin 2', 'D02 XY45', 15
 FROM users o
 JOIN customers c ON c.owner_id = o.id AND c.email = 'john.smith@example.com'
 WHERE o.email = 'owner@demo.com'
@@ -1643,12 +1711,12 @@ WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
 
 INSERT INTO jobs (title, description, owner_id, created_by_id,
-                  status, priority, location, estimated_duration)
+                  status, priority, location, eircode, estimated_duration)
 SELECT
     'New Client Consultation',
     'Initial meeting with prospective commercial client. Discuss maintenance contract options.',
     o.id, o.id,
-    'pending', 'low', NULL, 60
+    'pending', 'low', 'Office - 456 Business Park, Dublin', 'D04 AB12', 60
 FROM users o
 WHERE o.email = 'owner@demo.com'
 ON CONFLICT DO NOTHING;
@@ -1750,7 +1818,11 @@ FROM (VALUES
     ('School Summer Works - Rewire Block B', 'employee3@demo.com'),
     ('Hotel Ballroom Lighting Refit', 'employee2@demo.com'),
     ('Annual PAT Testing - Full Site', 'employee3@demo.com'),
-    ('Emergency Lighting Certification - All Buildings', 'manager@demo.com')
+    ('Emergency Lighting Certification - All Buildings', 'manager@demo.com'),
+    ('Smoke Alarm Replacement - Residential', 'employee@demo.com'),
+    ('Outdoor Patio Lighting Setup', 'employee@demo.com'),
+    ('EV Charger Pre-Wire Inspection', 'employee@demo.com'),
+    ('Bathroom Extractor Fan Replacement', 'employee@demo.com')
 ) AS mapping(job_title, emp_email)
 JOIN users o ON o.email = 'owner@demo.com'
 JOIN jobs j ON j.title = mapping.job_title AND j.owner_id = o.id
@@ -1792,6 +1864,20 @@ WHERE o.email = 'owner@demo.com' AND u.email = 'viewer@demo.com'
 ON CONFLICT ON CONSTRAINT uq_user_permissions_owner_user_perm DO NOTHING;
 
 -- ============================================
+-- Backfill missing eircodes on all job locations
+-- ============================================
+UPDATE jobs SET eircode = 'D02 XY45' WHERE location = '123 Main Street, Dublin 2' AND eircode IS NULL;
+UPDATE jobs SET eircode = 'D02 VF25' WHERE location = '45 Grafton Street, Dublin 2' AND eircode IS NULL;
+UPDATE jobs SET eircode = 'D02 HK56' WHERE location = '22 Grafton Street, Dublin 2' AND eircode IS NULL;
+UPDATE jobs SET eircode = 'T12 W8KP' WHERE location = '8 Patrick Street, Cork' AND eircode IS NULL;
+UPDATE jobs SET eircode = 'V94 T28R' WHERE location = '12 O''Connell Street, Limerick' AND eircode IS NULL;
+UPDATE jobs SET eircode = 'H91 KT23' WHERE location = '67 Eyre Square, Galway' AND eircode IS NULL;
+UPDATE jobs SET eircode = 'H91 RD45' WHERE location = '5 Eyre Square, Galway' AND eircode IS NULL;
+UPDATE jobs SET eircode = 'X91 PK12' WHERE location = '33 The Quay, Waterford' AND eircode IS NULL;
+UPDATE jobs SET eircode = 'A91 X2T7' WHERE location = '15 Seatown Road, Dundalk' AND eircode IS NULL;
+UPDATE jobs SET eircode = 'D04 AB12' WHERE location = 'Office - 456 Business Park, Dublin' AND eircode IS NULL;
+
+-- ============================================
 -- Geocode job locations (latitude/longitude for map view)
 -- ============================================
 UPDATE jobs SET latitude = 53.3420, longitude = -6.2598 WHERE location = '123 Main Street, Dublin 2' AND latitude IS NULL;
@@ -1804,5 +1890,111 @@ UPDATE jobs SET latitude = 53.2750, longitude = -9.0490 WHERE location = '67 Eyr
 UPDATE jobs SET latitude = 52.2593, longitude = -7.1101 WHERE location = '33 The Quay, Waterford' AND latitude IS NULL;
 UPDATE jobs SET latitude = 53.9967, longitude = -6.4033 WHERE location = '15 Seatown Road, Dundalk' AND latitude IS NULL;
 UPDATE jobs SET latitude = 53.3558, longitude = -6.2420 WHERE location = 'Office - 456 Business Park, Dublin' AND latitude IS NULL;
+
+-- ============================================
+-- Diversify job locations: ensure no two jobs share the same address/eircode
+-- Keeps one job per original customer address; reassigns the rest to unique
+-- Irish locations so every job has a distinct map pin.
+-- ============================================
+WITH address_pool(seq, addr, eircode, lat, lng) AS (VALUES
+    -- Dublin (30)
+    (1,  '10 Pearse Street, Dublin 2',          'D02 TN83', 53.3438, -6.2490),
+    (2,  '27 Baggot Street Lower, Dublin 2',    'D02 KX74', 53.3380, -6.2482),
+    (3,  '14 Harcourt Street, Dublin 2',         'D02 PW29', 53.3348, -6.2620),
+    (4,  '5 Merrion Square, Dublin 2',           'D02 AF81', 53.3393, -6.2480),
+    (5,  '38 Camden Street, Dublin 2',           'D02 EK47', 53.3337, -6.2645),
+    (6,  '19 Dawson Street, Dublin 2',           'D02 HT63', 53.3405, -6.2577),
+    (7,  '3 Aungier Street, Dublin 2',           'D02 NP52', 53.3377, -6.2662),
+    (8,  '42 Wexford Street, Dublin 2',          'D02 RC95', 53.3345, -6.2674),
+    (9,  '11 South William Street, Dublin 2',    'D02 WL38', 53.3414, -6.2622),
+    (10, '29 Drury Street, Dublin 2',            'D02 FA67', 53.3424, -6.2637),
+    (11, '7 Ranelagh Road, Dublin 6',            'D06 YH93', 53.3268, -6.2620),
+    (12, '15 Rathmines Road, Dublin 6',          'D06 BT15', 53.3235, -6.2635),
+    (13, '21 Donnybrook Road, Dublin 4',         'D04 PK82', 53.3190, -6.2350),
+    (14, '55 Clanbrassil Street, Dublin 8',      'D08 XR47', 53.3360, -6.2730),
+    (15, '33 Thomas Street, Dublin 8',           'D08 HW63', 53.3432, -6.2835),
+    (16, '9 Phibsborough Road, Dublin 7',        'D07 TN52', 53.3575, -6.2720),
+    (17, '40 Dorset Street, Dublin 1',           'D01 YK38', 53.3565, -6.2645),
+    (18, '17 Amiens Street, Dublin 1',           'D01 VR84', 53.3510, -6.2485),
+    (19, '6 Capel Street, Dublin 1',             'D01 CW72', 53.3482, -6.2715),
+    (20, '24 Talbot Street, Dublin 1',           'D01 NK59', 53.3505, -6.2565),
+    (21, '8 Ballsbridge Terrace, Dublin 4',      'D04 FE23', 53.3280, -6.2290),
+    (22, '31 Sandymount Road, Dublin 4',         'D04 WR91', 53.3285, -6.2160),
+    (23, '12 Stillorgan Road, Dublin 4',         'D04 JH67', 53.3120, -6.2260),
+    (24, '45 Clontarf Road, Dublin 3',           'D03 PN48', 53.3630, -6.2140),
+    (25, '18 Drumcondra Road, Dublin 9',         'D09 XH35', 53.3680, -6.2590),
+    (26, '52 Howth Road, Dublin 5',              'D05 BK72', 53.3670, -6.1860),
+    (27, '2 Glasnevin Avenue, Dublin 11',        'D11 TW94', 53.3705, -6.2710),
+    (28, '36 Terenure Road, Dublin 6W',          'D6W RK29', 53.3115, -6.2800),
+    (29, '23 Harolds Cross Road, Dublin 6W',     'D6W LN46', 53.3275, -6.2750),
+    (30, '14 Rathgar Road, Dublin 6',            'D06 FP83', 53.3180, -6.2700),
+    -- Cork (15)
+    (31, '22 South Mall, Cork',                  'T12 FK83', 51.8975, -8.4700),
+    (32, '15 Oliver Plunkett Street, Cork',      'T12 RN47', 51.8982, -8.4730),
+    (33, '9 Washington Street, Cork',            'T12 HE52', 51.8967, -8.4805),
+    (34, '37 MacCurtain Street, Cork',           'T23 AK68', 51.9010, -8.4735),
+    (35, '4 Grand Parade, Cork',                 'T12 WT91', 51.8970, -8.4760),
+    (36, '28 Bandon Road, Cork',                 'T12 XV34', 51.8895, -8.4855),
+    (37, '11 Douglas Street, Cork',              'T12 LC78', 51.8925, -8.4795),
+    (38, '20 Barrack Street, Cork',              'T12 PE49', 51.8945, -8.4825),
+    (39, '6 Summerhill North, Cork',             'T23 DN63', 51.9025, -8.4760),
+    (40, '31 Blarney Street, Cork',              'T23 YF87', 51.9005, -8.4840),
+    (41, '45 Blackpool Road, Cork',              'T23 KR54', 51.9070, -8.4775),
+    (42, '13 Ballincollig Main Street, Cork',    'P31 AX28', 51.8880, -8.5895),
+    (43, '8 Midleton Main Street, Cork',         'P25 NK67', 51.9145, -8.1715),
+    (44, '17 Cobh Promenade, Cork',              'P24 RW43', 51.8505, -8.2940),
+    (45, '25 Mallow Main Street, Cork',          'P51 TH82', 52.1345, -8.6370),
+    -- Galway (10)
+    (46, '14 Shop Street, Galway',               'H91 PN47', 53.2738, -9.0530),
+    (47, '8 Quay Street, Galway',                'H91 XE83', 53.2710, -9.0530),
+    (48, '22 Salthill Promenade, Galway',        'H91 FK56', 53.2570, -9.0750),
+    (49, '3 Dominick Street, Galway',            'H91 WN29', 53.2752, -9.0567),
+    (50, '31 Prospect Hill, Galway',             'H91 DC68', 53.2760, -9.0550),
+    (51, '16 Fr Griffin Road, Galway',           'H91 LT42', 53.2650, -9.0600),
+    (52, '9 Bohermore Road, Galway',             'H91 YK75', 53.2790, -9.0440),
+    (53, '44 Headford Road, Galway',             'H91 AW14', 53.2810, -9.0560),
+    (54, '7 Knocknacarra Road, Galway',          'H91 PM83', 53.2720, -9.0910),
+    (55, '20 Oranmore Main Street, Galway',      'H91 TX37', 53.2675, -8.9305),
+    -- Limerick (10)
+    (56, '7 William Street, Limerick',           'V94 WK58', 52.6630, -8.6235),
+    (57, '18 Catherine Street, Limerick',        'V94 XN73', 52.6620, -8.6260),
+    (58, '25 Henry Street, Limerick',            'V94 HK42', 52.6640, -8.6220),
+    (59, '11 Roches Street, Limerick',           'V94 PD87', 52.6615, -8.6270),
+    (60, '33 Mulgrave Street, Limerick',         'V94 TR94', 52.6605, -8.6175),
+    (61, '6 Parnell Street, Limerick',           'V94 BN35', 52.6648, -8.6245),
+    (62, '14 Denmark Street, Limerick',          'V94 KC61', 52.6655, -8.6218),
+    (63, '40 Ennis Road, Limerick',              'V94 FW28', 52.6715, -8.6410),
+    (64, '8 Childers Road, Limerick',            'V94 AH53', 52.6510, -8.6355),
+    (65, '22 Dooradoyle Road, Limerick',         'V94 YN68', 52.6415, -8.6560),
+    -- Waterford (10)
+    (66, '15 Barronstrand Street, Waterford',    'X91 HE45', 52.2600, -7.1090),
+    (67, '9 John Street, Waterford',             'X91 TK27', 52.2585, -7.1060),
+    (68, '21 Broad Street, Waterford',           'X91 WN84', 52.2608, -7.1065),
+    (69, '5 Michael Street, Waterford',          'X91 PA63', 52.2595, -7.1040),
+    (70, '30 Manor Street, Waterford',           'X91 KR57', 52.2575, -7.1115),
+    (71, '12 Peter Street, Waterford',           'X91 DF48', 52.2580, -7.1085),
+    (72, '7 Parnell Street, Waterford',          'X91 NC92', 52.2610, -7.1105),
+    (73, '18 Patrick Street, Waterford',         'X91 BW36', 52.2590, -7.1050),
+    (74, '40 Cork Road, Waterford',              'X91 FH71', 52.2520, -7.1185),
+    (75, '25 Tramore Road, Waterford',           'X91 LK89', 52.2465, -7.1210)
+),
+jobs_to_move AS (
+    SELECT id, ROW_NUMBER() OVER (ORDER BY id) as seq
+    FROM (
+        SELECT id,
+               ROW_NUMBER() OVER (PARTITION BY location ORDER BY id) as rn
+        FROM jobs
+        WHERE location IS NOT NULL
+    ) sub
+    WHERE rn > 1
+)
+UPDATE jobs
+SET location  = ap.addr,
+    eircode   = ap.eircode,
+    latitude  = ap.lat,
+    longitude = ap.lng
+FROM jobs_to_move jtm
+JOIN address_pool ap ON ap.seq = jtm.seq
+WHERE jobs.id = jtm.id;
 
 DO $$ BEGIN RAISE NOTICE 'Demo seed data loaded successfully!'; END $$;

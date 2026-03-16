@@ -8,6 +8,7 @@ import sys
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 sys.path.append("../../../shared")
@@ -30,6 +31,7 @@ from ..crud import (
     update_job_status,
 )
 from ..models.job import JobPriority, JobStatus
+from ..models.job_employee import JobEmployee
 from ..schemas import (
     CalendarEventResponse,
     CalendarViewResponse,
@@ -174,11 +176,31 @@ async def get_calendar_view(
     Get jobs for calendar view.
 
     Returns jobs within the specified date range, optimised for calendar display.
+    Includes ``assigned_to`` (first employee from the job_employees junction
+    table) so the frontend can filter by employee.
     """
     jobs = await get_jobs_for_calendar(db, owner_id, start_date, end_date, employee_id)
 
+    # Batch-fetch employee assignments so each event carries assigned_to.
+    job_ids = [j.id for j in jobs]
+    emp_map: dict[int, int] = {}
+    if job_ids:
+        rows = await db.execute(
+            select(JobEmployee.job_id, JobEmployee.employee_id)
+            .where(JobEmployee.job_id.in_(job_ids))
+            .order_by(JobEmployee.id)
+        )
+        for row in rows:
+            emp_map.setdefault(row.job_id, row.employee_id)
+
+    events = []
+    for j in jobs:
+        ev = CalendarEventResponse.model_validate(j)
+        ev.assigned_to = emp_map.get(j.id)
+        events.append(ev)
+
     return CalendarViewResponse(
-        events=[CalendarEventResponse.model_validate(j) for j in jobs],
+        events=events,
         start_date=start_date,
         end_date=end_date,
         total=len(jobs),

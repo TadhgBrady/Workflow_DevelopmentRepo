@@ -389,6 +389,34 @@ async def fetch_employees(
     return []
 
 
+async def fetch_company(
+    request: Request,
+) -> dict[str, Any] | None:
+    """Fetch the company profile from user-bl-service.
+
+    Calls ``GET /api/v1/company`` and returns the company dict
+    (includes ``address``, ``eircode``, etc.).  Returns ``None`` on
+    failure so callers can degrade gracefully.
+    """
+    try:
+        response = await _http_client.get(
+            f"{_USER_BL_URL}/api/v1/company",
+            headers=await _ensure_auth(request),
+        )
+        if response.status_code == 200:
+            return response.json()  # type: ignore[return-value]
+
+        logger.warning(
+            "user-bl-service /company returned %s: %s",
+            response.status_code,
+            response.text[:200],
+        )
+    except httpx.RequestError as exc:
+        logger.warning("Failed to reach user-bl-service (company): %s", exc)
+
+    return None
+
+
 async def fetch_customers(
     request: Request,
 ) -> list[dict[str, Any]]:

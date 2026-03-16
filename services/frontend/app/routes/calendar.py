@@ -1232,9 +1232,10 @@ async def day_view(
         Rendered ``partials/day_view.html`` fragment.
     """
     day_date = datetime.strptime(date_str, "%Y-%m-%d")
-    events, employees = await asyncio.gather(
+    events, employees, company = await asyncio.gather(
         service_client.fetch_day_events(request, day_date.date()),
         service_client.fetch_employees(request),
+        service_client.fetch_company(request),
     )
 
     # Convert raw ISO timestamps to HH:MM strings for the template.
@@ -1252,6 +1253,7 @@ async def day_view(
             "employees": employees,
             "events_json": json.dumps(events),
             "employees_json": json.dumps(employees),
+            "company_json": json.dumps(company),
         },
     )
 
