@@ -48,6 +48,12 @@ variables:
   # Fresh clone avoids shallow.lock race conditions when concurrent jobs
   # share the same runner build directory (GIT_DEPTH keeps it shallow/fast).
   GIT_STRATEGY: clone
+  # Image prefix — use Dependency Proxy when available, Docker Hub otherwise.
+  # To re-enable the proxy, set this CI/CD variable in GitLab UI
+  # (Settings → CI/CD → Variables):
+  #   IMG_PFX = $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/
+  # Leave it unset (default "") to pull from Docker Hub directly.
+  IMG_PFX: ""
   # Container registry — works with GitLab CR or Docker Hub
   # For Docker Hub: Set CI_REGISTRY_IMAGE = username/repository
   IMAGE_TAG: "$CI_REGISTRY_IMAGE"
@@ -64,7 +70,7 @@ variables:
 # =============================================================================
 
 default:
-  image: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/python:3.11-slim
+  image: ${IMG_PFX}python:3.11-slim
   cache:
     key:
       files:
@@ -532,7 +538,7 @@ trivy-code-scan:
   stage: test
   needs: []
   image:
-    name: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/aquasec/trivy:latest
+    name: ${IMG_PFX}aquasec/trivy:latest
     entrypoint: [""]
   before_script: []  # Override default — Trivy doesn't need pip
   script:
@@ -740,7 +746,7 @@ gitleaks-scan:
   stage: test
   needs: []
   image:
-    name: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/zricethezav/gitleaks:latest
+    name: ${IMG_PFX}zricethezav/gitleaks:latest
     entrypoint: [""]
   before_script: []  # Override default — Gitleaks doesn't need pip
   variables:
@@ -853,7 +859,7 @@ gitleaks-scan:
 # --- Feature branch integration tests (local build) ---
 integration-tests:
   stage: integration
-  image: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/docker:27
+  image: ${IMG_PFX}docker:27
   needs: []
   retry:
     max: 1
@@ -940,7 +946,7 @@ integration-tests:
 # --- Main branch integration tests (use pre-built RC images) ---
 integration-tests-main:
   stage: integration
-  image: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/docker:27
+  image: ${IMG_PFX}docker:27
   needs:
     - build-scan
   retry:
@@ -1066,7 +1072,7 @@ sonarcloud-analysis:
     - test:frontend
     - test:maps-access-service
   image:
-    name: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/sonarsource/sonar-scanner-cli:11
+    name: ${IMG_PFX}sonarsource/sonar-scanner-cli:11
     entrypoint: [""]
   variables:
     SONAR_USER_HOME: "${CI_PROJECT_DIR}/.sonar"
@@ -1128,9 +1134,9 @@ sonarcloud-analysis:
 
 build-scan:
   stage: build
-  image: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/docker:27
+  image: ${IMG_PFX}docker:27
   services:
-    - name: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/docker:27-dind
+    - name: ${IMG_PFX}docker:27-dind
       alias: docker
   variables:
     DOCKER_TLS_CERTDIR: "/certs"
@@ -1354,9 +1360,9 @@ build-scan:
 
 push-images:
   stage: push
-  image: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/docker:27
+  image: ${IMG_PFX}docker:27
   services:
-    - name: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/docker:27-dind
+    - name: ${IMG_PFX}docker:27-dind
       alias: docker
   needs:
     - build-scan
@@ -1457,7 +1463,7 @@ push-images:
 
 aikido-release-gate:
   stage: release
-  image: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/node:22
+  image: ${IMG_PFX}node:22
   needs:
     - push-images
     - integration-tests-main
@@ -1547,7 +1553,7 @@ aikido-release-gate:
 
 update-manifests:
   stage: deploy
-  image: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/alpine:latest
+  image: ${IMG_PFX}alpine:latest
   needs:
     - push-images
   before_script:
