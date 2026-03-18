@@ -48,12 +48,11 @@ variables:
   # Fresh clone avoids shallow.lock race conditions when concurrent jobs
   # share the same runner build directory (GIT_DEPTH keeps it shallow/fast).
   GIT_STRATEGY: clone
-  # Image prefix — use Dependency Proxy when available, Docker Hub otherwise.
-  # To re-enable the proxy, set this CI/CD variable in GitLab UI
-  # (Settings → CI/CD → Variables):
-  #   IMG_PFX = $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/
-  # Leave it unset (default "") to pull from Docker Hub directly.
-  IMG_PFX: ""
+  # Image prefix — routes Docker Hub pulls through GitLab's Dependency Proxy
+  # to avoid rate limits and cache layers.  Falls back to Docker Hub if the
+  # proxy is unavailable.  Override in CI/CD Variables (Settings → CI/CD):
+  #   IMG_PFX = ""            ← pull from Docker Hub directly
+  IMG_PFX: "$CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/"
   # Container registry — works with GitLab CR or Docker Hub
   # For Docker Hub: Set CI_REGISTRY_IMAGE = username/repository
   IMAGE_TAG: "$CI_REGISTRY_IMAGE"
