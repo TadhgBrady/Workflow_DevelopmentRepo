@@ -34,7 +34,7 @@ stages:
   - quality          # SonarCloud dashboard analysis (main only, informational)
   - build            # Build + Trivy image scan + push if clean (main only)
   - release          # Aikido dashboard scan (main only, informational)
-  - deploy           # Trigger deployment repo (main only, manual gate)
+  - deploy           # Trigger deployment repo (main only, automatic)
 
 variables:
   DOCKER_DRIVER: overlay2
@@ -1269,11 +1269,13 @@ aikido-release-gate:
 # STAGE 6: DEPLOY — trigger deployment repo (main only)
 # =============================================================================
 # After all tests and scans pass, trigger the deployment repository pipeline.
-# Manual gate — a human must click "play" to deploy.
+# Automatic — fires as soon as images are built and integration tests pass.
+# The deployment repo has its own manual gate before spinning up infrastructure.
 #
-# Decision: Manual gate because this pushes to the deployment repo at
-# gitlab.comp.dkit.ie/finalproject/Prototypes/yr4-projectdeploymentrepo.
-# Automatic deployment to prod is risky for a microservices app with 11 services.
+# Decision: Safe to auto-trigger because the deploy repo pipeline has a MANUAL
+# gate before bring-up of staging infrastructure (trigger-infra-staging).
+# Production requires a second manual gate (promote-to-production) after
+# staging tests pass. So this trigger only starts validation + tag updates.
 #
 # Note: Deploy depends only on build-scan-push and integration-tests (hard gates).
 # It does NOT depend on Aikido (soft gate) — free-tier quota exhaustion
@@ -1441,3 +1443,34 @@ update-manifests:
   environment:
     name: deployment-repo
     url: "${DEPLOY_REPO_URL}"
+
+# =============================================================================
+# STAGE 6b: TRIGGER DEPLOY — fire deployment repo pipeline (main only)
+# =============================================================================
+# Uses GitLab native cross-project trigger to start the CD pipeline.
+# Passes image details so the deploy repo knows what version to deploy.
+#
+# The deploy repo pipeline validates manifests, updates staging tags,
+# then WAITS for manual approval before spinning up infra and deploying.
+#
+# REQUIRED CI/CD VARIABLES (set in GitLab > Settings > CI/CD > Variables):
+#   DEPLOY_REPO_TRIGGER_TOKEN — Pipeline trigger token from the deploy repo
+#   DEPLOY_REPO_TRIGGER_URL   — Trigger API URL for the deploy repo
+
+trigger-deploy:
+  stage: deploy
+  needs:
+    - build-scan-push
+    - integration-tests
+  trigger:
+    project: finalproject/Prototypes/yr4-projectdeploymentrepo
+    branch: main
+    strategy: depend
+  variables:
+    IMAGE_TAG: $IMAGE_TAG
+    IMAGE_VERSION: $IMAGE_VERSION
+    SOURCE_COMMIT: $CI_COMMIT_SHA
+    SOURCE_BRANCH: $CI_COMMIT_BRANCH
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: on_success
