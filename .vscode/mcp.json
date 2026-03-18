@@ -96,6 +96,34 @@
             "env": {}
         },
 
+        // ─── Canva AI Connector ──────────────────────────────────────
+        // Create designs, find existing designs, export as PDF/images directly
+        // from Copilot Chat. Connects to your Canva account via OAuth.
+        // Free Canva account works for: create, find, export designs.
+        // Paid plan required for: autofill templates (Enterprise only).
+        // First use will open a browser to log in to your Canva account.
+        // Requires: Node.js 22.16+
+        "Canva": {
+            "type": "stdio",
+            "command": "npx",
+            "args": ["-y", "mcp-remote@latest", "https://mcp.canva.com/mcp"],
+            "disabled": false,
+            "env": {}
+        },
+
+        // ─── Canva Dev MCP ──────────────────────────────────────────
+        // Provides AI-assisted development help for Canva apps/integrations.
+        // Fetches Canva documentation from canva.dev locally — no auth required.
+        // Examples: "show Canva Apps SDK components", "Canva Connect API docs"
+        // Requires: Node.js 20+
+        "canva-dev": {
+            "type": "stdio",
+            "command": "npx",
+            "args": ["-y", "@canva/cli@latest", "mcp"],
+            "disabled": false,
+            "env": {}
+        },
+
         // ─── GitHub MCP ─────────────────────────────────────────────
         // Create issues, PRs, search repos, manage branches from Copilot Chat.
         // Examples: "create an issue for the auth bug", "list open PRs"
