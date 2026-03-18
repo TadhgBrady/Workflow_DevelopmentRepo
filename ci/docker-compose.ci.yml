@@ -22,7 +22,7 @@ services:
     # image (main branch).  The build-scan stage bakes in the production conf
     # by default; this mount overrides it for all CI runs.
     volumes:
-      - ../services/nginx/nginx-ci.conf:/etc/nginx/nginx.conf:ro
+      - ./services/nginx/nginx-ci.conf:/etc/nginx/nginx.conf:ro
     build:
       context: ./services
       dockerfile: nginx/Dockerfile
