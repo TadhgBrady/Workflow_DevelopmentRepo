@@ -34,7 +34,7 @@ stages:
   - quality          # SonarCloud dashboard analysis (main only, informational)
   - build            # Build + Trivy image scan + push if clean (main only)
   - release          # Aikido dashboard scan (main only, informational)
-  - deploy           # Trigger deployment repo (main only, manual gate)
+  - deploy           # Trigger deployment repo (main only, automatic)
 
 variables:
   DOCKER_DRIVER: overlay2
@@ -47,13 +47,12 @@ variables:
   # For Docker Hub: Set CI_REGISTRY_IMAGE = username/repository
   IMAGE_TAG: "$CI_REGISTRY_IMAGE"
   IMAGE_VERSION: "$CI_COMMIT_SHORT_SHA"
-  # Deployment repository settings — required for update-manifests job
-  # Set these in GitLab Project → Settings → CI/CD → Variables
-  # DEPLOY_REPO_URL — Git URL to deployment repo (with embedded token)
-  # DEPLOY_REPO_BRANCH — Target branch in deployment repo (default: main)
-  # Example:
-  #   DEPLOY_REPO_URL = https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.comp.dkit.ie/...yr4-projectdeploymentrepo.git
-  #   DEPLOY_REPO_BRANCH = main
+  # Deployment repository settings
+  # The job automatically uses CI_JOB_TOKEN (GitLab's built-in authentication)
+  # No additional CI/CD variables required to clone the deployment repo.
+  #
+  # Optional CI/CD variable to customize:
+  #   DEPLOY_REPO_BRANCH — Target branch in deployment repo (default: main)
 
 # =============================================================================
 # DEFAULT — shared settings for Python-based jobs
@@ -1270,11 +1269,13 @@ aikido-release-gate:
 # STAGE 6: DEPLOY — trigger deployment repo (main only)
 # =============================================================================
 # After all tests and scans pass, trigger the deployment repository pipeline.
-# Manual gate — a human must click "play" to deploy.
+# Automatic — fires as soon as images are built and integration tests pass.
+# The deployment repo has its own manual gate before spinning up infrastructure.
 #
-# Decision: Manual gate because this pushes to the deployment repo at
-# gitlab.comp.dkit.ie/finalproject/Prototypes/yr4-projectdeploymentrepo.
-# Automatic deployment to prod is risky for a microservices app with 11 services.
+# Decision: Safe to auto-trigger because the deploy repo pipeline has a MANUAL
+# gate before bring-up of staging infrastructure (trigger-infra-staging).
+# Production requires a second manual gate (promote-to-production) after
+# staging tests pass. So this trigger only starts validation + tag updates.
 #
 # Note: Deploy depends only on build-scan-push and integration-tests (hard gates).
 # It does NOT depend on Aikido (soft gate) — free-tier quota exhaustion
@@ -1284,8 +1285,8 @@ aikido-release-gate:
 # STAGE 6a: UPDATE MANIFESTS — auto-update Kustomize image tags (main only)
 # =============================================================================
 # After Docker images are successfully built and pushed, automatically update
-# the Kustomize overlay files with the new image tag for dev and staging.
-# Production manifests remain unchanged and must be updated manually.
+# the Kustomize overlay files with the new image tag for dev environment only.
+# Staging and production manifests remain unchanged and must be updated manually.
 #
 # This implements a GitOps-style workflow where deployment manifests stay
 # in sync with the latest built images.
@@ -1293,9 +1294,8 @@ aikido-release-gate:
 # Flow:
 #   1. Clone deployment repo (yr4-projectdeploymentrepo)
 #   2. Update image tag in kubernetes/overlays/dev/kustomization.yaml
-#   3. Update image tag in kubernetes/overlays/staging/kustomization.yaml
-#   4. Commit and push changes back to deployment repo
-#   5. Production remains untouched (manual promotion workflow)
+#   3. Commit and push changes back to deployment repo
+#   4. Staging and Production remain untouched (manual promotion workflow)
 #
 # Prerequisites:
 #   - DEPLOY_REPO_URL — git URL to deployment repo (HTTPS with embedded token)
@@ -1315,15 +1315,21 @@ update-manifests:
       echo "Updating Kustomize manifests with new image tags"
       echo "========================================="
       echo ""
+
+      # Construct deployment repo URL using CI_JOB_TOKEN (automatically provided by GitLab)
+      # GitLab CI/CD variables don't expand other variables, so we do it here
+      DEPLOY_REPO_URL="https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.comp.dkit.ie/finalproject/Prototypes/yr4-projectdeploymentrepo.git"
+      DEPLOY_REPO_BRANCH="${DEPLOY_REPO_BRANCH:-main}"
+
       echo "Image tag: $IMAGE_TAG:*-$IMAGE_VERSION"
-      echo "Dev/Staging branch: ${DEPLOY_REPO_BRANCH:-main}"
+      echo "Dev environment branch: $DEPLOY_REPO_BRANCH"
       echo ""
 
       # Clone the deployment repository
       echo "Cloning deployment repository..."
       git clone --depth 1 \
-        --branch "${DEPLOY_REPO_BRANCH:-main}" \
-        "${DEPLOY_REPO_URL}" \
+        --branch "$DEPLOY_REPO_BRANCH" \
+        "$DEPLOY_REPO_URL" \
         deployment-repo
 
       cd deployment-repo
@@ -1372,45 +1378,13 @@ update-manifests:
       fi
       echo ""
 
-      # ── Phase 2: Update STAGING environment ──
+      # ── Phase 2: Commit and push changes ──
       echo "========================================="
-      echo "Phase 2: Updating staging environment"
-      echo "========================================="
-
-      STAGING_KUSTOMIZE="kubernetes/overlays/staging/kustomization.yaml"
-      if [ -f "$STAGING_KUSTOMIZE" ]; then
-        echo "Found: $STAGING_KUSTOMIZE"
-
-        # Extract current tag
-        CURRENT_TAG=$(grep -A 1 "name: bencev04/4th-year-proj-tadgh-bence" "$STAGING_KUSTOMIZE" | grep "newTag:" | awk '{print $2}' || echo "unknown")
-        echo "Current tag: $CURRENT_TAG"
-        echo "New tag: $IMAGE_VERSION"
-
-        # Update the newTag field for the staging image
-        if grep -q "newTag:" "$STAGING_KUSTOMIZE"; then
-          # Update existing newTag
-          sed -i "/name: bencev04\/4th-year-proj-tadgh-bence/,/newTag:/{
-            /newTag:/ s/.*/    newTag: $IMAGE_VERSION/
-          }" "$STAGING_KUSTOMIZE"
-        else
-          # Add newTag if it doesn't exist
-          sed -i "/name: bencev04\/4th-year-proj-tadgh-bence/a\\    newTag: $IMAGE_VERSION" "$STAGING_KUSTOMIZE"
-        fi
-
-        echo "✅ Updated staging environment"
-      else
-        echo "❌ File not found: $STAGING_KUSTOMIZE"
-        exit 1
-      fi
-      echo ""
-
-      # ── Phase 3: Commit and push changes ──
-      echo "========================================="
-      echo "Phase 3: Committing and pushing changes"
+      echo "Phase 2: Committing and pushing changes"
       echo "========================================="
 
       # Stage the updated files
-      git add kubernetes/overlays/dev/kustomization.yaml kubernetes/overlays/staging/kustomization.yaml
+      git add kubernetes/overlays/dev/kustomization.yaml
 
       # Check if there are any changes to commit
       if git diff --cached --quiet; then
@@ -1424,20 +1398,19 @@ update-manifests:
         echo "Current image tag: $IMAGE_TAG:*-$IMAGE_VERSION"
         echo "Environments updated:"
         echo "  ✓ Dev (kubernetes/overlays/dev/kustomization.yaml)"
-        echo "  ✓ Staging (kubernetes/overlays/staging/kustomization.yaml)"
+        echo "  ✗ Staging (remains unchanged for manual promotion)"
         echo "  ✗ Production (remains unchanged for manual promotion)"
         echo ""
       else
         # Commit with descriptive message including commit info
-        COMMIT_MSG="chore: update image tags to $IMAGE_VERSION
+        COMMIT_MSG="chore: update dev image tag to $IMAGE_VERSION
 
         Triggered by build-scan-push job (commit: ${CI_COMMIT_SHA:0:8})
         Source branch: $CI_COMMIT_BRANCH
         Updated environments:
           - kubernetes/overlays/dev/kustomization.yaml
-          - kubernetes/overlays/staging/kustomization.yaml
 
-        Production remains unchanged and requires manual promotion."
+        Staging and Production remain unchanged and require manual promotion."
 
         git commit -m "$COMMIT_MSG"
 
@@ -1449,19 +1422,18 @@ update-manifests:
         echo "========================================="
         echo "UPDATE MANIFESTS SUMMARY"
         echo "========================================="
-        echo "✅ Manifests updated and deployed automatically"
+        echo "✅ Dev environment manifests updated and deployed automatically"
         echo ""
         echo "Image tag: $IMAGE_TAG:*-$IMAGE_VERSION"
         echo "Environments updated:"
         echo "  ✓ Dev (kubernetes/overlays/dev/kustomization.yaml)"
-        echo "  ✓ Staging (kubernetes/overlays/staging/kustomization.yaml)"
+        echo "  ✗ Staging (remains unchanged for manual promotion)"
         echo "  ✗ Production (remains unchanged for manual promotion)"
         echo ""
         echo "Deployment repo: ${DEPLOY_REPO_URL}"
         echo "Next steps:"
-        echo "  1. Monitor dev/staging deployments to verify image updates"
-        echo "  2. Test new features in staging"
-        echo "  3. When ready, manually update production manifests"
+        echo "  1. Monitor dev deployment to verify image update"
+        echo "  2. When ready, manually update staging/production manifests"
         echo ""
       fi
   rules:
@@ -1472,25 +1444,33 @@ update-manifests:
     name: deployment-repo
     url: "${DEPLOY_REPO_URL}"
 
+# =============================================================================
+# STAGE 6b: TRIGGER DEPLOY — fire deployment repo pipeline (main only)
+# =============================================================================
+# Uses GitLab native cross-project trigger to start the CD pipeline.
+# Passes image details so the deploy repo knows what version to deploy.
+#
+# The deploy repo pipeline validates manifests, updates staging tags,
+# then WAITS for manual approval before spinning up infra and deploying.
+#
+# REQUIRED CI/CD VARIABLES (set in GitLab > Settings > CI/CD > Variables):
+#   DEPLOY_REPO_TRIGGER_TOKEN — Pipeline trigger token from the deploy repo
+#   DEPLOY_REPO_TRIGGER_URL   — Trigger API URL for the deploy repo
+
 trigger-deploy:
   stage: deploy
-  image: alpine:latest
   needs:
     - build-scan-push
     - integration-tests
-  before_script: []
-  script:
-    - apk add --no-cache curl
-    - >
-      curl --fail --request POST
-      --form "token=${DEPLOY_REPO_TRIGGER_TOKEN}"
-      --form "ref=main"
-      --form "variables[IMAGE_TAG]=${IMAGE_TAG}"
-      --form "variables[IMAGE_VERSION]=${IMAGE_VERSION}"
-      --form "variables[SOURCE_COMMIT]=${CI_COMMIT_SHA}"
-      --form "variables[SOURCE_BRANCH]=${CI_COMMIT_BRANCH}"
-      "${DEPLOY_REPO_TRIGGER_URL}"
+  trigger:
+    project: finalproject/Prototypes/yr4-projectdeploymentrepo
+    branch: main
+    strategy: depend
+  variables:
+    IMAGE_TAG: $IMAGE_TAG
+    IMAGE_VERSION: $IMAGE_VERSION
+    SOURCE_COMMIT: $CI_COMMIT_SHA
+    SOURCE_BRANCH: $CI_COMMIT_BRANCH
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
-      when: manual
-      allow_failure: false
+      when: on_success
