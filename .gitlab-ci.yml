@@ -64,7 +64,7 @@ variables:
 # =============================================================================
 
 default:
-  image: python:3.11-slim
+  image: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/python:3.11-slim
   cache:
     key:
       files:
@@ -532,7 +532,7 @@ trivy-code-scan:
   stage: test
   needs: []
   image:
-    name: aquasec/trivy:latest
+    name: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/aquasec/trivy:latest
     entrypoint: [""]
   before_script: []  # Override default — Trivy doesn't need pip
   script:
@@ -740,7 +740,7 @@ gitleaks-scan:
   stage: test
   needs: []
   image:
-    name: zricethezav/gitleaks:latest
+    name: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/zricethezav/gitleaks:latest
     entrypoint: [""]
   before_script: []  # Override default — Gitleaks doesn't need pip
   variables:
@@ -853,7 +853,7 @@ gitleaks-scan:
 # --- Feature branch integration tests (local build) ---
 integration-tests:
   stage: integration
-  image: docker:27
+  image: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/docker:27
   needs: []
   retry:
     max: 1
@@ -940,7 +940,7 @@ integration-tests:
 # --- Main branch integration tests (use pre-built RC images) ---
 integration-tests-main:
   stage: integration
-  image: docker:27
+  image: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/docker:27
   needs:
     - build-scan
   retry:
@@ -1066,7 +1066,7 @@ sonarcloud-analysis:
     - test:frontend
     - test:maps-access-service
   image:
-    name: sonarsource/sonar-scanner-cli:11
+    name: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/sonarsource/sonar-scanner-cli:11
     entrypoint: [""]
   variables:
     SONAR_USER_HOME: "${CI_PROJECT_DIR}/.sonar"
@@ -1128,9 +1128,9 @@ sonarcloud-analysis:
 
 build-scan:
   stage: build
-  image: docker:27
+  image: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/docker:27
   services:
-    - name: docker:27-dind
+    - name: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/docker:27-dind
       alias: docker
   variables:
     DOCKER_TLS_CERTDIR: "/certs"
@@ -1354,9 +1354,9 @@ build-scan:
 
 push-images:
   stage: push
-  image: docker:27
+  image: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/docker:27
   services:
-    - name: docker:27-dind
+    - name: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/docker:27-dind
       alias: docker
   needs:
     - build-scan
@@ -1457,7 +1457,7 @@ push-images:
 
 aikido-release-gate:
   stage: release
-  image: node:22
+  image: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/node:22
   needs:
     - push-images
     - integration-tests-main
@@ -1547,7 +1547,7 @@ aikido-release-gate:
 
 update-manifests:
   stage: deploy
-  image: alpine:latest
+  image: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/alpine:latest
   needs:
     - push-images
   before_script:

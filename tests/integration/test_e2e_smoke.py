@@ -254,3 +254,27 @@ class TestNginxRouting:
         assert resp.status_code in (403, 404, 405), (
             f"Internal route NOT blocked! Got {resp.status_code}"
         )
+
+    def test_maps_service_not_exposed(
+        self, http_client: httpx.Client
+    ) -> None:
+        """
+        Test that the maps-access-service is NOT reachable through NGINX.
+
+        The maps service is internal-only (used by BL services, not by
+        clients). NGINX has no upstream or location block for it.
+
+        Verifies:
+        - /api/v1/maps/* does NOT proxy to maps-access-service
+        - Response is 404 or falls through to frontend (not 200 with
+          geocode capabilities)
+        """
+        resp = http_client.post(
+            "/api/v1/maps/geocode",
+            json={"address": "Dublin, Ireland"},
+        )
+        # Should NOT reach maps-access-service — expect 404/405 from
+        # frontend fallback or NGINX, not a geocode response
+        assert resp.status_code != 200 or "result" not in resp.json(), (
+            "Maps service should NOT be exposed through NGINX"
+        )

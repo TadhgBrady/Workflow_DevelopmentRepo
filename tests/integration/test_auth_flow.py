@@ -486,6 +486,94 @@ class TestResetPassword:
         )
         assert resp.status_code == 403
 
+    def test_superadmin_can_reset_any_password(
+        self,
+        http_client: httpx.Client,
+        superadmin_headers: dict[str, str],
+        employee_user_id: int,
+    ) -> None:
+        """
+        Test that superadmin can reset passwords across tenants.
+
+        Verifies:
+        - Superadmin bypasses tenant ownership check
+        - New password is functional afterward
+        """
+        new_password = "SuperReset999!"
+
+        try:
+            resp = http_client.post(
+                "/api/v1/auth/reset-password",
+                headers=superadmin_headers,
+                json={
+                    "user_id": employee_user_id,
+                    "new_password": new_password,
+                },
+            )
+            assert resp.status_code == 200, (
+                f"Superadmin reset failed: {resp.status_code} — {resp.text}"
+            )
+
+            # Verify new password works
+            login = http_client.post(
+                "/api/v1/auth/login",
+                json={"email": "employee@demo.com", "password": new_password},
+            )
+            assert login.status_code == 200
+        finally:
+            # Restore original password
+            http_client.post(
+                "/api/v1/auth/reset-password",
+                headers=superadmin_headers,
+                json={
+                    "user_id": employee_user_id,
+                    "new_password": "password123",
+                },
+            )
+
+    def test_owner_cannot_reset_cross_tenant_password(
+        self,
+        http_client: httpx.Client,
+        owner2_headers: dict[str, str],
+        employee_user_id: int,
+    ) -> None:
+        """
+        Test that owner of tenant 2 cannot reset a tenant 1 user.
+
+        Verifies:
+        - Cross-tenant password reset is rejected with 403
+        """
+        resp = http_client.post(
+            "/api/v1/auth/reset-password",
+            headers=owner2_headers,
+            json={
+                "user_id": employee_user_id,
+                "new_password": "CrossTenantHack!",
+            },
+        )
+        assert resp.status_code == 403
+
+    def test_reset_nonexistent_user_returns_404(
+        self,
+        http_client: httpx.Client,
+        owner_headers: dict[str, str],
+    ) -> None:
+        """
+        Test that resetting password for a non-existent user returns 404.
+
+        Verifies:
+        - Invalid user_id is handled gracefully, not a 500
+        """
+        resp = http_client.post(
+            "/api/v1/auth/reset-password",
+            headers=owner_headers,
+            json={
+                "user_id": 999999,
+                "new_password": "DoesNotMatter123!",
+            },
+        )
+        assert resp.status_code == 404
+
 
 class TestRevokeAllSessions:
     """
