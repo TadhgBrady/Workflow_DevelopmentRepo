@@ -897,7 +897,34 @@ integration-tests:
 
   after_script:
     - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml cp integration-runner:/tests/results/integration-junit.xml ./integration-junit.xml || true
+    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml logs integration-runner 2>&1 | tail -80 || true
     - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml logs --tail=100 > integration-logs.txt 2>&1 || true
+    - |
+      echo ""
+      echo "═══════════════════════════════════════════════════════════════"
+      echo "  INTEGRATION TEST SUMMARY"
+      echo "═══════════════════════════════════════════════════════════════"
+      if [ -f integration-junit.xml ]; then
+        TESTS=$(grep -o 'tests="[0-9]*"' integration-junit.xml | head -1 | grep -o '[0-9]*')
+        FAILURES=$(grep -o 'failures="[0-9]*"' integration-junit.xml | head -1 | grep -o '[0-9]*')
+        ERRORS=$(grep -o 'errors="[0-9]*"' integration-junit.xml | head -1 | grep -o '[0-9]*')
+        TIME=$(grep -o 'time="[0-9.]*"' integration-junit.xml | head -1 | grep -o '[0-9.]*')
+        PASSED=$((TESTS - FAILURES - ERRORS))
+        echo "  Total: $TESTS | ✅ Passed: $PASSED | ❌ Failed: $FAILURES | ⚠️  Errors: $ERRORS | ⏱  ${TIME}s"
+        echo "═══════════════════════════════════════════════════════════════"
+        if [ "$FAILURES" != "0" ] || [ "$ERRORS" != "0" ]; then
+          echo ""
+          echo "  FAILED TESTS:"
+          grep '<testcase' integration-junit.xml | grep -B0 -A0 '<failure\|<error' | sed 's/.*name="\([^"]*\)".*/    ✗ \1/' || true
+          # Fallback: show failure messages directly
+          grep -A2 '<failure' integration-junit.xml | grep 'message=' | sed 's/.*message="\([^"]*\)".*/    → \1/' | head -20 || true
+          echo "═══════════════════════════════════════════════════════════════"
+        fi
+      else
+        echo "  ⚠️  No JUnit XML found — integration runner may have crashed"
+        echo "  Check integration-logs.txt artifact for details"
+        echo "═══════════════════════════════════════════════════════════════"
+      fi
     - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml down -v || true
   artifacts:
     paths:
@@ -964,7 +991,34 @@ integration-tests-main:
 
   after_script:
     - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml -f ci/docker-compose.prebuilt.yml cp integration-runner:/tests/results/integration-junit.xml ./integration-junit.xml || true
+    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml -f ci/docker-compose.prebuilt.yml logs integration-runner 2>&1 | tail -80 || true
     - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml -f ci/docker-compose.prebuilt.yml logs --tail=100 > integration-logs.txt 2>&1 || true
+    - |
+      echo ""
+      echo "═══════════════════════════════════════════════════════════════"
+      echo "  INTEGRATION TEST SUMMARY"
+      echo "═══════════════════════════════════════════════════════════════"
+      if [ -f integration-junit.xml ]; then
+        TESTS=$(grep -o 'tests="[0-9]*"' integration-junit.xml | head -1 | grep -o '[0-9]*')
+        FAILURES=$(grep -o 'failures="[0-9]*"' integration-junit.xml | head -1 | grep -o '[0-9]*')
+        ERRORS=$(grep -o 'errors="[0-9]*"' integration-junit.xml | head -1 | grep -o '[0-9]*')
+        TIME=$(grep -o 'time="[0-9.]*"' integration-junit.xml | head -1 | grep -o '[0-9.]*')
+        PASSED=$((TESTS - FAILURES - ERRORS))
+        echo "  Total: $TESTS | ✅ Passed: $PASSED | ❌ Failed: $FAILURES | ⚠️  Errors: $ERRORS | ⏱  ${TIME}s"
+        echo "═══════════════════════════════════════════════════════════════"
+        if [ "$FAILURES" != "0" ] || [ "$ERRORS" != "0" ]; then
+          echo ""
+          echo "  FAILED TESTS:"
+          grep '<testcase' integration-junit.xml | grep -B0 -A0 '<failure\|<error' | sed 's/.*name="\([^"]*\)".*/    ✗ \1/' || true
+          # Fallback: show failure messages directly
+          grep -A2 '<failure' integration-junit.xml | grep 'message=' | sed 's/.*message="\([^"]*\)".*/    → \1/' | head -20 || true
+          echo "═══════════════════════════════════════════════════════════════"
+        fi
+      else
+        echo "  ⚠️  No JUnit XML found — integration runner may have crashed"
+        echo "  Check integration-logs.txt artifact for details"
+        echo "═══════════════════════════════════════════════════════════════"
+      fi
     - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml -f ci/docker-compose.prebuilt.yml down -v || true
   artifacts:
     paths:
