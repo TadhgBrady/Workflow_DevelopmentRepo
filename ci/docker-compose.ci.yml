@@ -17,12 +17,9 @@ services:
   # ---------------------------------------------------------------------------
   nginx-gateway:
     restart: "no"
-    # Mount nginx-ci.conf at runtime so the correct conf is used whether the
-    # container was built locally (feature branch) or pulled as a pre-built RC
-    # image (main branch).  The build-scan stage bakes in the production conf
-    # by default; this mount overrides it for all CI runs.
-    volumes:
-      - ./services/nginx/nginx-ci.conf:/etc/nginx/nginx.conf:ro
+    # The CI config is baked into the image at build time via the NGINX_CONF
+    # build arg below.  Do NOT use a volume bind mount here — it breaks in
+    # Docker-socket CI runners where /builds/... doesn't exist on the host.
     build:
       context: ./services
       dockerfile: nginx/Dockerfile

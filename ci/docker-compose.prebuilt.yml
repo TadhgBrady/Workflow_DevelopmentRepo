@@ -17,8 +17,10 @@
 #   Compose v2 uses the image if found locally (we pre-pull in the CI script).
 
 services:
-  nginx-gateway:
-    image: ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:nginx-rc
+  # nginx-gateway is intentionally NOT listed here.
+  # It builds from source using the NGINX_CONF=nginx/nginx-ci.conf build arg
+  # in docker-compose.ci.yml so that CI-specific rate limits are applied.
+  # (Bind-mount overrides don't work in Docker-socket CI runners.)
 
   user-db-access-service:
     image: ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:user-db-access-service-rc
