@@ -1144,11 +1144,14 @@ sonarcloud-analysis:
 # =============================================================================
 # STAGE 3: BUILD — build + scan images, push RC tags (main only)
 # =============================================================================
-# Builds all 11 service images using Docker-in-Docker, scans each with Trivy
-# for OS-level and application-layer vulnerabilities, and pushes "release
-# candidate" (RC) tags to the registry. The integration stage then pulls
-# these RC images to test them. Final tags are only pushed in the push stage
-# AFTER integration tests pass.
+# Builds all 11 service images, scans each with Trivy for OS-level and
+# application-layer vulnerabilities, and pushes "release candidate" (RC)
+# tags to the registry. The integration stage then pulls these RC images
+# to test them. Final tags are only pushed in the push stage AFTER
+# integration tests pass.
+#
+# Uses the host Docker socket (mounted by the runner) instead of DinD
+# for compatibility across runner configurations.
 #
 # Flow: build all → scan all → push RC tags
 # CRITICAL severity = pipeline fail (no push). HIGH = report artifact only.
@@ -1156,12 +1159,11 @@ sonarcloud-analysis:
 build-scan:
   stage: build
   image: ${IMG_PFX}docker:27
-  services:
-    - name: ${IMG_PFX}docker:27-dind
-      alias: docker
   variables:
-    DOCKER_TLS_CERTDIR: "/certs"
+    DOCKER_HOST: unix:///var/run/docker.sock
+    DOCKER_TLS_CERTDIR: ""
     DOCKER_BUILDKIT: "1"
+    COMPOSE_DOCKER_CLI_BUILD: "1"
     BUILDKIT_PROGRESS: "plain"
   before_script: []  # Override default — Docker job, not Python
   script:
@@ -1391,14 +1393,12 @@ build-scan:
 push-images:
   stage: push
   image: ${IMG_PFX}docker:27
-  services:
-    - name: ${IMG_PFX}docker:27-dind
-      alias: docker
   needs:
     - build-scan
     - integration-tests-main
   variables:
-    DOCKER_TLS_CERTDIR: "/certs"
+    DOCKER_HOST: unix:///var/run/docker.sock
+    DOCKER_TLS_CERTDIR: ""
   before_script: []
   script:
     - |
