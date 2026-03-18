@@ -1,4 +1,14 @@
-<!-- Day View Modal (HTMX partial) -->
+<!-- Day View Modal (HTMX partial)
+     ─────────────────────────────────────────────────────────────
+     Layout:
+       1. Header — day name, date, close button
+       2. Starting Point Bar — toggle between Company / Eircode
+       3. Two-column body:
+          • Left  — filters, event cards, route stats panel
+          • Right — Google Map (full height)
+       4. Footer — "Add Job" action
+     ─────────────────────────────────────────────────────────────
+-->
 
 <!-- JSON data in script tags to avoid breaking HTML attribute quotes -->
 <script id="day-events-data" type="application/json">{{ events_json | safe }}</script>
@@ -10,31 +20,39 @@
 
 <div class="fixed inset-0 z-50 overflow-y-auto"
      x-data="{
+        /* ── Core state ── */
         open: true,
         events: [],
         employees: [],
         company: null,
         filterEmployee: '',
         filterStatus: '',
+
         /* ── Map state ── */
         map: null,
         _rawMarkers: [],
         _routePolylines: [],
+        mapReady: false,
+
+        /* ── Starting-point selector ── */
+        startMode: 'company',          /* 'company' | 'custom' */
+        customStartInput: '',          /* bound to the eircode/address text field */
+        _startLatLng: null,            /* resolved {lat, lng} for custom address */
+        _startAutocomplete: null,      /* Google Places Autocomplete instance */
+        resolvingAddress: false,       /* spinner while geocoding */
+
+        /* ── Route stats (shown in left-side panel) ── */
         routeSummary: null,
         calculatingRoute: false,
-        mapReady: false,
-        routeStartType: 'company',
-        routeEndType: 'company',
-        customStartAddress: '',
-        customEndAddress: '',
-        _startAutocomplete: null,
-        _endAutocomplete: null,
-        _customStartLatLng: null,
-        _customEndLatLng: null,
 
         /* ── Route colours per employee ── */
         _empRouteColours: ['#0d9488','#6366f1','#ec4899','#f59e0b','#10b981','#ef4444','#8b5cf6','#3b82f6'],
 
+        /* ───────────────────────────────
+         *  Computed helpers
+         * ─────────────────────────────── */
+
+        /** Return events matching the active filters. */
         filteredEvents() {
             return this.events.filter((event) => {
                 const matchesEmployee = !this.filterEmployee ||
@@ -45,31 +63,122 @@
             });
         },
 
+        /** Return only the filtered events that have valid lat/lng. */
         geoJobs() {
             return this.filteredEvents().filter(
                 (e) => e.latitude && e.longitude && !isNaN(parseFloat(e.latitude)) && !isNaN(parseFloat(e.longitude))
             );
         },
 
-        /* ── Map lifecycle ── */
+        /* ───────────────────────────────
+         *  Starting-point logic
+         * ─────────────────────────────── */
+
+        /** Switch the starting-point mode and recalculate routes. */
+        setStartMode(mode) {
+            this.startMode = mode;
+            /* Reset custom coords when switching back to company */
+            if (mode === 'company') {
+                this._startLatLng = null;
+                this.customStartInput = '';
+                this.updateMap();
+            }
+            /* When switching to custom, wait for user input */
+        },
+
+        /** Resolve the current starting point to a {lat,lng} object.
+         *  Returns null if the address cannot be resolved. */
+        async _resolveStartPoint() {
+            /* Company mode: geocode the stored company address */
+            if (this.startMode === 'company') {
+                if (this.company && this.company.address) {
+                    try {
+                        return await geocodeAddress(this.company.address);
+                    } catch (_) { return null; }
+                }
+                return null;
+            }
+            /* Custom mode: use the already-resolved coordinates */
+            return this._startLatLng;
+        },
+
+        /** Init the Google Places Autocomplete for the custom address input.
+         *  Also listens for Enter key to geocode plain Eircodes. */
+        _initStartAutocomplete() {
+            const inputEl = this.$refs.startAddressInput;
+            if (!inputEl || !window.mapsReady) return;
+
+            /* Google Places Autocomplete (restricted to Ireland) */
+            const ac = new google.maps.places.Autocomplete(inputEl, {
+                componentRestrictions: { country: 'ie' },
+                fields: ['geometry', 'formatted_address'],
+            });
+            ac.addListener('place_changed', () => {
+                const place = ac.getPlace();
+                if (place.geometry && place.geometry.location) {
+                    this._startLatLng = {
+                        lat: place.geometry.location.lat(),
+                        lng: place.geometry.location.lng(),
+                    };
+                    this.updateMap();
+                }
+            });
+            this._startAutocomplete = ac;
+
+            /* Fallback: if user types an Eircode and presses Enter,
+             * geocode it via the standard geocoder. */
+            inputEl.addEventListener('keydown', async (e) => {
+                if (e.key !== 'Enter') return;
+                e.preventDefault();
+                const query = inputEl.value.trim();
+                if (!query) return;
+                this.resolvingAddress = true;
+                try {
+                    const coords = await geocodeAddress(query + ', Ireland');
+                    if (coords) {
+                        this._startLatLng = { lat: coords.lat, lng: coords.lng };
+                        this.updateMap();
+                    }
+                } finally {
+                    this.resolvingAddress = false;
+                }
+            });
+        },
+
+        /* ───────────────────────────────
+         *  Map lifecycle
+         * ─────────────────────────────── */
+
+        /** Create the Google Map when the DOM is ready. */
         initMap() {
             const el = this.$refs.dayMap;
             if (!el || this.map) return;
-            const opts = { center: { lat: 53.35, lng: -6.26 }, zoom: 7, disableDefaultUI: true, zoomControl: true, mapTypeControl: false, streetViewControl: false };
+
+            const opts = {
+                center: { lat: 53.35, lng: -6.26 },
+                zoom: 7,
+                disableDefaultUI: true,
+                zoomControl: true,
+                mapTypeControl: false,
+                streetViewControl: false,
+            };
             {% if google_maps_map_id %}
             opts.mapId = '{{ google_maps_map_id }}';
             {% endif %}
+
             _dayViewRawMap = new google.maps.Map(el, opts);
             this.map = _dayViewRawMap;
             this.mapReady = true;
             this.updateMap();
         },
 
+        /** Re-render markers and routes after a filter or start-point change. */
         updateMap() {
             if (!this.mapReady) return;
             this._clearMarkers();
             this._clearRoutes();
             this.routeSummary = null;
+
             if (this.filterEmployee) {
                 this._renderEmployeeRoute();
             } else {
@@ -78,7 +187,10 @@
         },
 
         _clearMarkers() {
-            this._rawMarkers.forEach((m) => { try { m.map = null; } catch(_){} if (typeof m.setMap === 'function') { try { m.setMap(null); } catch(_){} } });
+            this._rawMarkers.forEach((m) => {
+                try { m.map = null; } catch(_){}
+                if (typeof m.setMap === 'function') { try { m.setMap(null); } catch(_){} }
+            });
             this._rawMarkers = [];
         },
 
@@ -87,11 +199,18 @@
             this._routePolylines = [];
         },
 
-        /* Show all markers and draw a route per employee */
+        /* ───────────────────────────────
+         *  Route rendering
+         * ─────────────────────────────── */
+
+        /** Show all markers and draw one colour-coded route per employee.
+         *  Aggregates totals into a combined route summary. */
         async _renderAllRoutes() {
             const map = _dayViewRawMap;
             const jobs = this.geoJobs();
             const points = [];
+
+            /* Place markers for every geo-tagged job */
             jobs.forEach((job) => {
                 const created = createJobMarker(job, map);
                 if (!created) return;
@@ -100,7 +219,7 @@
             });
             fitMapBounds(map, points);
 
-            /* Group jobs by assigned_to and draw a route for each employee */
+            /* Group jobs by their assigned employee */
             const byEmployee = {};
             jobs.forEach((job) => {
                 const empId = job.assigned_to || 'unassigned';
@@ -111,66 +230,125 @@
             const empIds = Object.keys(byEmployee).filter((k) => k !== 'unassigned');
             if (empIds.length === 0) return;
 
-            const start = await this._resolveEndpoint('start');
-            const end = await this._resolveEndpoint('end');
-            if (!start || !end) return;
+            /* Resolve the starting point (used as both origin and destination) */
+            const start = await this._resolveStartPoint();
+            if (!start) return;
 
             this.calculatingRoute = true;
             try {
+                /* Accumulate route stats across all employees */
+                let totalDist = 0;
+                let totalSec = 0;
+                let totalTrafficSec = 0;
+                let hasTraffic = false;
+                let totalStops = 0;
+
                 for (let i = 0; i < empIds.length; i++) {
                     const empJobs = byEmployee[empIds[i]];
                     if (empJobs.length === 0) continue;
-                    const sorted = [...empJobs].sort((a, b) => (a.start_time || '').localeCompare(b.start_time || ''));
+
+                    /* Sort by scheduled start time for logical route order */
+                    const sorted = [...empJobs].sort((a, b) =>
+                        (a.start_time || '').localeCompare(b.start_time || ''));
+
+                    /* Build stops: start → jobs → back to start (round trip) */
                     const stops = [
                         { lat: start.lat, lng: start.lng },
                         ...sorted.map((j) => ({ lat: parseFloat(j.latitude), lng: parseFloat(j.longitude) })),
-                        { lat: end.lat, lng: end.lng },
+                        { lat: start.lat, lng: start.lng },
                     ];
                     if (stops.length < 2) continue;
+
                     const colour = this._empRouteColours[i % this._empRouteColours.length];
                     try {
-                        const result = await calculateRoute(stops, { optimize: true, map: map, strokeColor: colour });
+                        const result = await calculateRoute(stops, {
+                            optimize: true,
+                            map: map,
+                            strokeColor: colour,
+                            traffic: true,
+                        });
                         if (result.polyline) this._routePolylines.push(result.polyline);
-                    } catch (_) { /* skip this employee's route */ }
+
+                        /* Accumulate totals from each employee's route */
+                        if (result.summary) {
+                            totalDist += result.summary.distanceMetres;
+                            totalSec += result.summary.durationSeconds;
+                            totalStops += sorted.length;
+                            if (result.summary.durationInTrafficSeconds) {
+                                totalTrafficSec += result.summary.durationInTrafficSeconds;
+                                hasTraffic = true;
+                            }
+                        }
+                    } catch (_) { /* skip this employee's route on error */ }
+                }
+
+                /* Build a combined summary for the stats panel */
+                if (totalStops > 0) {
+                    const km = (totalDist / 1000).toFixed(1);
+                    const hrs = Math.floor(totalSec / 3600);
+                    const mins = Math.round((totalSec % 3600) / 60);
+                    let trafficStr = null;
+                    if (hasTraffic) {
+                        const tHrs = Math.floor(totalTrafficSec / 3600);
+                        const tMins = Math.round((totalTrafficSec % 3600) / 60);
+                        trafficStr = tHrs > 0 ? tHrs + 'h ' + tMins + 'm' : tMins + ' min';
+                    }
+                    this.routeSummary = {
+                        distance: km + ' km',
+                        duration: hrs > 0 ? hrs + 'h ' + mins + 'm' : mins + ' min',
+                        stopCount: totalStops,
+                        durationInTraffic: trafficStr,
+                    };
                 }
             } finally {
                 this.calculatingRoute = false;
             }
         },
 
+        /** Render route for a single filtered employee with traffic info. */
         async _renderEmployeeRoute() {
             const map = _dayViewRawMap;
             const jobs = this.geoJobs();
             if (jobs.length === 0) { fitMapBounds(map, []); return; }
 
-            /* Place markers for all jobs */
+            /* Place markers for all matching jobs */
             const points = [];
             jobs.forEach((job) => {
                 const created = createJobMarker(job, map);
-                if (created) { this._rawMarkers.push(created.marker); points.push({ lat: parseFloat(job.latitude), lng: parseFloat(job.longitude) }); }
+                if (created) {
+                    this._rawMarkers.push(created.marker);
+                    points.push({ lat: parseFloat(job.latitude), lng: parseFloat(job.longitude) });
+                }
             });
 
             /* Sort jobs by start_time for logical route order */
-            const sorted = [...jobs].sort((a, b) => (a.start_time || '').localeCompare(b.start_time || ''));
+            const sorted = [...jobs].sort((a, b) =>
+                (a.start_time || '').localeCompare(b.start_time || ''));
 
-            /* Build stops: start → jobs → end */
-            const start = await this._resolveEndpoint('start');
-            const end = await this._resolveEndpoint('end');
-            if (!start || !end) { fitMapBounds(map, points); return; }
+            /* Resolve start point (used as both origin and destination) */
+            const start = await this._resolveStartPoint();
+            if (!start) { fitMapBounds(map, points); return; }
 
+            /* Build stops: start → jobs → back to start (round trip) */
             const stops = [
                 { lat: start.lat, lng: start.lng },
                 ...sorted.map((j) => ({ lat: parseFloat(j.latitude), lng: parseFloat(j.longitude) })),
-                { lat: end.lat, lng: end.lng },
+                { lat: start.lat, lng: start.lng },
             ];
 
             if (stops.length < 2) { fitMapBounds(map, points); return; }
 
             this.calculatingRoute = true;
             try {
-                const result = await calculateRoute(stops, { optimize: true, map: map });
+                const result = await calculateRoute(stops, {
+                    optimize: true,
+                    map: map,
+                    traffic: true,
+                });
                 if (result.polyline) this._routePolylines.push(result.polyline);
-                this.routeSummary = result.summary;
+                /* Override stopCount — summariseRoute counts route legs,
+                 * but we want the number of job stops (excluding start/end). */
+                this.routeSummary = { ...result.summary, stopCount: sorted.length };
             } catch (err) {
                 console.error('Day view route calculation failed:', err.message);
                 fitMapBounds(map, points);
@@ -179,44 +357,11 @@
             }
         },
 
-        async _resolveEndpoint(which) {
-            const type = which === 'start' ? this.routeStartType : this.routeEndType;
-            if (type === 'company' && this.company && this.company.address) {
-                try {
-                    const coords = await geocodeAddress(this.company.address);
-                    return coords;
-                } catch (_) { return null; }
-            }
-            if (type === 'custom') {
-                const latLng = which === 'start' ? this._customStartLatLng : this._customEndLatLng;
-                return latLng;
-            }
-            /* Job id as endpoint */
-            const job = this.events.find((e) => String(e.id) === String(type));
-            if (job && job.latitude && job.longitude) {
-                return { lat: parseFloat(job.latitude), lng: parseFloat(job.longitude) };
-            }
-            return null;
-        },
+        /* ───────────────────────────────
+         *  Helpers
+         * ─────────────────────────────── */
 
-        _initAutocomplete(which) {
-            const inputRef = which === 'start' ? this.$refs.customStartInput : this.$refs.customEndInput;
-            if (!inputRef) return;
-            const ac = new google.maps.places.Autocomplete(inputRef, { componentRestrictions: { country: 'ie' }, fields: ['geometry'] });
-            ac.addListener('place_changed', () => {
-                const place = ac.getPlace();
-                if (place.geometry && place.geometry.location) {
-                    const latLng = { lat: place.geometry.location.lat(), lng: place.geometry.location.lng() };
-                    if (which === 'start') this._customStartLatLng = latLng;
-                    else this._customEndLatLng = latLng;
-                    this.updateMap();
-                }
-            });
-            if (which === 'start') this._startAutocomplete = ac;
-            else this._endAutocomplete = ac;
-        },
-
-        /* Open a job modal and return to day view when it closes */
+        /** Open a job modal and return to day view when it closes. */
         openJobModal(url) {
             const container = document.getElementById('modal-container');
             const dateStr = '{{ date_str }}';
@@ -231,9 +376,12 @@
         }
      }"
      x-init="
+        /* Parse server-injected JSON data */
         events = JSON.parse(document.getElementById('day-events-data').textContent);
         employees = JSON.parse(document.getElementById('day-employees-data').textContent);
         company = JSON.parse(document.getElementById('day-company-data').textContent);
+
+        /* Initialise the map once Google Maps API is ready */
         $nextTick(() => {
             if (window.mapsReady) { initMap(); }
             else { document.addEventListener('maps-ready', () => initMap(), { once: true }); }
@@ -242,19 +390,23 @@
      x-show="open"
      x-transition>
 
-    <!-- Backdrop -->
+    <!-- ═══════════════════════════════════════════════════════════
+         Backdrop — click to close
+         ═══════════════════════════════════════════════════════════ -->
     <div class="fixed inset-0 bg-black bg-opacity-50"
          @click="open = false; setTimeout(() => document.getElementById('modal-container').innerHTML = '', 200)">
     </div>
 
-    <!-- Modal Content -->
+    <!-- ═══════════════════════════════════════════════════════════
+         Modal Panel
+         ═══════════════════════════════════════════════════════════ -->
     <div class="flex min-h-full items-center justify-center p-4">
         <div class="relative bg-white rounded-xl shadow-2xl max-w-6xl w-full"
              @click.stop
              x-transition>
 
-            <!-- Modal Header -->
-            <div class="px-6 py-4 border-b bg-gray-50 flex items-center justify-between">
+            <!-- ─── Header ───────────────────────────────────── -->
+            <div class="px-6 py-4 border-b bg-gray-50 rounded-t-xl flex items-center justify-between">
                 <div>
                     <h3 class="text-lg font-semibold text-gray-900">
                         {{ date.strftime('%A') }}
@@ -264,15 +416,81 @@
                     </p>
                 </div>
                 <button @click="open = false; setTimeout(() => document.getElementById('modal-container').innerHTML = '', 200)"
-                        class="text-gray-400 hover:text-gray-600">
+                        class="text-gray-400 hover:text-gray-600 transition-colors">
                     <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
                     </svg>
                 </button>
             </div>
 
-            <!-- Filter Controls -->
-            <div class="px-6 pt-4 pb-2 border-b bg-white">
+            <!-- ─── Starting Point Bar ───────────────────────── -->
+            <!-- Two toggle buttons let the user choose the route origin:
+                 • Company Location — uses the company address on file
+                 • Enter Eircode / Address — free-text with autocomplete -->
+            <div class="px-6 py-3 border-b bg-white">
+                <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Starting Point</label>
+                <div class="flex flex-col sm:flex-row items-start sm:items-center gap-3">
+                    <!-- Toggle button group -->
+                    <div class="inline-flex rounded-lg border border-gray-200 p-0.5 bg-gray-100">
+                        <!-- Company Location button -->
+                        <button @click="setStartMode('company')"
+                                :class="startMode === 'company'
+                                    ? 'bg-teal-600 text-white shadow-sm'
+                                    : 'text-gray-600 hover:text-gray-800 hover:bg-gray-50'"
+                                class="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-md transition-all duration-150">
+                            <!-- Building/office icon -->
+                            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                      d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                            </svg>
+                            Company Location
+                        </button>
+                        <!-- Custom address button -->
+                        <button @click="setStartMode('custom')"
+                                :class="startMode === 'custom'
+                                    ? 'bg-teal-600 text-white shadow-sm'
+                                    : 'text-gray-600 hover:text-gray-800 hover:bg-gray-50'"
+                                class="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-md transition-all duration-150">
+                            <!-- Map pin icon -->
+                            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                      d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                      d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                            </svg>
+                            Enter Eircode / Address
+                        </button>
+                    </div>
+
+                    <!-- Custom address input — shown only in custom mode -->
+                    <template x-if="startMode === 'custom'">
+                        <div class="relative flex-1 w-full sm:max-w-sm">
+                            <input type="text"
+                                   x-ref="startAddressInput"
+                                   x-model="customStartInput"
+                                   x-init="$nextTick(() => _initStartAutocomplete())"
+                                   placeholder="e.g. D08 XY12 or 123 Main St, Dublin"
+                                   class="block w-full border border-gray-300 rounded-lg text-sm py-2 pl-3 pr-10 placeholder-gray-400
+                                          focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 transition-shadow" />
+                            <!-- Resolving spinner (shown while geocoding) -->
+                            <div x-show="resolvingAddress" class="absolute inset-y-0 right-0 flex items-center pr-3">
+                                <svg class="animate-spin h-4 w-4 text-teal-500" viewBox="0 0 24 24">
+                                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"/>
+                                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
+                                </svg>
+                            </div>
+                        </div>
+                    </template>
+
+                    <!-- Company address preview (read-only hint) -->
+                    <template x-if="startMode === 'company' && company && company.address">
+                        <p class="text-xs text-gray-400 truncate max-w-xs" x-text="company.address"></p>
+                    </template>
+                </div>
+            </div>
+
+            <!-- ─── Filter Controls ──────────────────────────── -->
+            <div class="px-6 pt-3 pb-2 border-b bg-white">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                         <label class="block text-xs font-semibold text-gray-600 mb-1">Employee</label>
@@ -301,12 +519,16 @@
                 </div>
             </div>
 
-            <!-- Two-Column Body: Left = Events List, Right = Map -->
+            <!-- ═══════════════════════════════════════════════════
+                 Two-Column Body: Left = Events + Stats, Right = Map
+                 ═══════════════════════════════════════════════════ -->
             <div class="flex flex-col lg:flex-row">
 
-                <!-- Left Panel: Events List -->
-                <div class="lg:w-2/5 border-r border-gray-200">
-                    <div class="px-6 py-4 max-h-[32rem] overflow-y-auto">
+                <!-- ─── Left Panel: Events List + Route Stats ─── -->
+                <div class="lg:w-2/5 border-r border-gray-200 flex flex-col">
+
+                    <!-- Scrollable events list -->
+                    <div class="px-6 py-4 flex-1 max-h-[24rem] overflow-y-auto">
                         {% if events %}
                         <div class="space-y-3">
                             <template x-for="event in filteredEvents()" :key="event.id">
@@ -347,93 +569,124 @@
                         </div>
                         {% endif %}
                     </div>
+
+                    <!-- ─── Route Stats Panel ──────────────────── -->
+                    <!-- Always-visible panel below the event list.
+                         Shows route statistics (stops, distance, time,
+                         traffic-adjusted time) once calculated. -->
+                    <div class="border-t bg-gray-50 px-6 py-4">
+                        <h4 class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Route Summary</h4>
+
+                        <!-- Calculating spinner -->
+                        <div x-show="calculatingRoute" x-cloak class="flex items-center gap-2 text-sm text-gray-500 py-2">
+                            <svg class="animate-spin h-4 w-4 text-teal-500" viewBox="0 0 24 24">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"/>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
+                            </svg>
+                            Calculating route&hellip;
+                        </div>
+
+                        <!-- Stats grid — shown when route summary is available -->
+                        <div x-show="routeSummary && !calculatingRoute" x-cloak class="grid grid-cols-2 gap-3">
+                            <!-- Stops -->
+                            <div class="bg-white rounded-lg p-3 border border-gray-200 shadow-sm">
+                                <div class="flex items-center gap-2 mb-1">
+                                    <div class="flex-shrink-0 w-7 h-7 rounded-full bg-teal-100 flex items-center justify-center">
+                                        <svg class="h-3.5 w-3.5 text-teal-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                                  d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                                  d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                                        </svg>
+                                    </div>
+                                    <span class="text-xs text-gray-500 font-medium">Stops</span>
+                                </div>
+                                <p class="text-lg font-bold text-gray-900 ml-9" x-text="routeSummary.stopCount"></p>
+                            </div>
+
+                            <!-- Total distance -->
+                            <div class="bg-white rounded-lg p-3 border border-gray-200 shadow-sm">
+                                <div class="flex items-center gap-2 mb-1">
+                                    <div class="flex-shrink-0 w-7 h-7 rounded-full bg-blue-100 flex items-center justify-center">
+                                        <svg class="h-3.5 w-3.5 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                                  d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l5.447 2.724A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+                                        </svg>
+                                    </div>
+                                    <span class="text-xs text-gray-500 font-medium">Distance</span>
+                                </div>
+                                <p class="text-lg font-bold text-gray-900 ml-9" x-text="routeSummary.distance"></p>
+                            </div>
+
+                            <!-- Travel time (no traffic) -->
+                            <div class="bg-white rounded-lg p-3 border border-gray-200 shadow-sm">
+                                <div class="flex items-center gap-2 mb-1">
+                                    <div class="flex-shrink-0 w-7 h-7 rounded-full bg-amber-100 flex items-center justify-center">
+                                        <svg class="h-3.5 w-3.5 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                                  d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                        </svg>
+                                    </div>
+                                    <span class="text-xs text-gray-500 font-medium">Est. Time</span>
+                                </div>
+                                <p class="text-lg font-bold text-gray-900 ml-9" x-text="routeSummary.duration"></p>
+                            </div>
+
+                            <!-- Traffic-adjusted time -->
+                            <div class="bg-white rounded-lg p-3 border border-gray-200 shadow-sm"
+                                 :class="routeSummary.durationInTraffic ? '' : 'opacity-50'">
+                                <div class="flex items-center gap-2 mb-1">
+                                    <div class="flex-shrink-0 w-7 h-7 rounded-full bg-red-100 flex items-center justify-center">
+                                        <!-- Car/traffic icon -->
+                                        <svg class="h-3.5 w-3.5 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                                  d="M13 10V3L4 14h7v7l9-11h-7z" />
+                                        </svg>
+                                    </div>
+                                    <span class="text-xs text-gray-500 font-medium">With Traffic</span>
+                                </div>
+                                <p class="text-lg font-bold ml-9"
+                                   :class="routeSummary.durationInTraffic ? 'text-red-600' : 'text-gray-400'"
+                                   x-text="routeSummary.durationInTraffic || '—'"></p>
+                            </div>
+                        </div>
+
+                        <!-- Empty state — shown when no route data exists yet -->
+                        <div x-show="!routeSummary && !calculatingRoute" class="text-center py-3">
+                            <p class="text-xs text-gray-400">
+                                <template x-if="geoJobs().length === 0">
+                                    <span>No geo-tagged jobs to route</span>
+                                </template>
+                                <template x-if="geoJobs().length > 0 && startMode === 'custom' && !_startLatLng">
+                                    <span>Enter an address above to calculate routes</span>
+                                </template>
+                                <template x-if="geoJobs().length > 0 && startMode === 'company' && !(company && company.address)">
+                                    <span>No company address on file</span>
+                                </template>
+                            </p>
+                        </div>
+                    </div>
                 </div>
 
-                <!-- Right Panel: Map + Route Controls -->
+                <!-- ─── Right Panel: Google Map ──────────────── -->
                 <div class="lg:w-3/5 flex flex-col">
+                    <div x-ref="dayMap" class="w-full h-80 lg:h-[32rem] bg-gray-100 rounded-br-xl"></div>
 
-                    <!-- Map Container -->
-                    <div x-ref="dayMap" class="w-full h-80 lg:h-[28rem] bg-gray-100 rounded-tr-xl"></div>
-
-                    <!-- Route Summary (employee filter active) -->
-                    <div x-show="filterEmployee && routeSummary" x-cloak class="px-4 py-3 bg-teal-50 border-t border-teal-200">
-                        <div class="flex items-center gap-6 text-sm">
-                            <div class="flex items-center gap-1.5">
-                                <svg class="h-4 w-4 text-teal-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l5.447 2.724A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" /></svg>
-                                <span class="font-semibold text-teal-800" x-text="routeSummary.distance"></span>
-                            </div>
-                            <div class="flex items-center gap-1.5">
-                                <svg class="h-4 w-4 text-teal-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                                <span class="font-semibold text-teal-800" x-text="routeSummary.duration"></span>
-                            </div>
-                            <div class="flex items-center gap-1.5">
-                                <svg class="h-4 w-4 text-teal-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
-                                <span class="font-semibold text-teal-800" x-text="routeSummary.stopCount + ' stops'"></span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Calculating spinner -->
-                    <div x-show="calculatingRoute" x-cloak class="px-4 py-3 bg-gray-50 border-t text-sm text-gray-500 flex items-center gap-2">
-                        <svg class="animate-spin h-4 w-4 text-teal-500" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
-                        Calculating route…
-                    </div>
-
-                    <!-- Route Start/End Controls (only when employee is filtered) -->
-                    <div x-show="filterEmployee" x-cloak class="px-4 py-3 border-t bg-white">
-                        <div class="grid grid-cols-2 gap-3">
-                            <!-- Start Point -->
-                            <div>
-                                <label class="block text-xs font-semibold text-gray-600 mb-1">Route Start</label>
-                                <select x-model="routeStartType" @change="$nextTick(() => updateMap())"
-                                        class="block w-full border border-gray-300 rounded-md text-xs py-1.5 pl-2 pr-6 focus:outline-none focus:ring-1 focus:ring-teal-500 focus:border-teal-500">
-                                    <option value="company">Company Base</option>
-                                    <option value="custom">Custom Address</option>
-                                    <template x-for="job in geoJobs()" :key="'s-' + job.id">
-                                        <option :value="String(job.id)" x-text="job.title + ' (' + (job.address || 'Job') + ')'"></option>
-                                    </template>
-                                </select>
-                                <template x-if="routeStartType === 'custom'">
-                                    <input type="text" x-ref="customStartInput" x-model="customStartAddress"
-                                           x-init="$nextTick(() => _initAutocomplete('start'))"
-                                           placeholder="Type address…"
-                                           class="mt-1 block w-full border border-gray-300 rounded-md text-xs py-1.5 px-2 focus:outline-none focus:ring-1 focus:ring-teal-500 focus:border-teal-500" />
-                                </template>
-                            </div>
-                            <!-- End Point -->
-                            <div>
-                                <label class="block text-xs font-semibold text-gray-600 mb-1">Route End</label>
-                                <select x-model="routeEndType" @change="$nextTick(() => updateMap())"
-                                        class="block w-full border border-gray-300 rounded-md text-xs py-1.5 pl-2 pr-6 focus:outline-none focus:ring-1 focus:ring-teal-500 focus:border-teal-500">
-                                    <option value="company">Company Base</option>
-                                    <option value="custom">Custom Address</option>
-                                    <template x-for="job in geoJobs()" :key="'e-' + job.id">
-                                        <option :value="String(job.id)" x-text="job.title + ' (' + (job.address || 'Job') + ')'"></option>
-                                    </template>
-                                </select>
-                                <template x-if="routeEndType === 'custom'">
-                                    <input type="text" x-ref="customEndInput" x-model="customEndAddress"
-                                           x-init="$nextTick(() => _initAutocomplete('end'))"
-                                           placeholder="Type address…"
-                                           class="mt-1 block w-full border border-gray-300 rounded-md text-xs py-1.5 px-2 focus:outline-none focus:ring-1 focus:ring-teal-500 focus:border-teal-500" />
-                                </template>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- All-employees summary line -->
-                    <div x-show="!filterEmployee && geoJobs().length > 0" x-cloak class="px-4 py-2 bg-gray-50 border-t text-xs text-gray-500">
-                        Showing <span class="font-semibold" x-text="geoJobs().length"></span> job location<span x-show="geoJobs().length !== 1">s</span> on the map
+                    <!-- Job count indicator (always visible below map) -->
+                    <div x-show="geoJobs().length > 0" x-cloak
+                         class="px-4 py-2 bg-gray-50 border-t text-xs text-gray-500 rounded-br-xl">
+                        Showing <span class="font-semibold" x-text="geoJobs().length"></span>
+                        job location<span x-show="geoJobs().length !== 1">s</span> on the map
                     </div>
                 </div>
             </div>
 
-            <!-- Modal Footer -->
-            <div class="px-6 py-4 border-t bg-gray-50 flex justify-end">
+            <!-- ─── Footer ───────────────────────────────────── -->
+            <div class="px-6 py-4 border-t bg-gray-50 rounded-b-xl flex justify-end">
                 <button x-show="$store.permissions.canCreateJob"
                     x-cloak
                     @click.stop="openJobModal('/calendar/job-modal?date={{ date_str }}')"
-                        class="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-orange-500 rounded-md hover:bg-orange-600">
+                        class="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-orange-500 rounded-md hover:bg-orange-600 transition-colors">
                     <svg class="h-4 w-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
                     </svg>
