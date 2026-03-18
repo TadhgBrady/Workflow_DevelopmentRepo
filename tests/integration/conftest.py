@@ -84,11 +84,24 @@ INTER_REQUEST_DELAY = 0.25  # seconds — stay within NGINX 5 r/s auth limit
 
 class RetryTransport(httpx.BaseTransport):
     """
-    HTTP transport with automatic retry on 429 (Too Many Requests).
+    HTTP transport with automatic retry on transient errors.
+
+    Retries on:
+    * HTTP 429 (Too Many Requests) — rate-limiting by nginx
+    * httpx.ReadError / httpx.ConnectError / httpx.RemoteProtocolError —
+      transient connection resets that occur when a service has passed its
+      Docker healthcheck but its upstream is still warming up.
 
     Exponential back-off: 1 s → 2 s → 4 s → 8 s → 16 s.
     Also inserts a small inter-request delay to reduce bursts.
     """
+
+    # Network-level errors that are safe to retry
+    _TRANSIENT_ERRORS = (
+        httpx.ReadError,
+        httpx.ConnectError,
+        httpx.RemoteProtocolError,
+    )
 
     def __init__(self, transport: httpx.BaseTransport):
         self._transport = transport
@@ -96,7 +109,18 @@ class RetryTransport(httpx.BaseTransport):
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         time.sleep(INTER_REQUEST_DELAY)
         for attempt in range(MAX_RETRIES + 1):
-            response = self._transport.handle_request(request)
+            try:
+                response = self._transport.handle_request(request)
+            except self._TRANSIENT_ERRORS as exc:
+                if attempt < MAX_RETRIES:
+                    wait = RETRY_BACKOFF_BASE * (2**attempt)
+                    print(
+                        f"[RetryTransport] transient error on attempt {attempt + 1}"
+                        f" ({exc!r}), retrying in {wait:.1f}s …"
+                    )
+                    time.sleep(wait)
+                    continue
+                raise
             if response.status_code != 429:
                 return response
             # Consume the body and release the connection before retrying
