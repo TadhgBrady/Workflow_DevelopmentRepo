@@ -1,6 +1,6 @@
 # Workflow Platform — Presentation Speaker Notes
 
-> **Pointer file for the CRM Calendar MVP presentation.**
+> **Pointer file for the CRM Calendar MVP presentation — 25/03/2026**
 > Each slide section includes: what to say, key numbers to emphasize, demo suggestions, and transition phrases.
 
 ---
@@ -9,7 +9,7 @@
 
 ### What's on the slide
 - "Workflow Platform" — large title
-- "CRM Calendar MVP — Final Year Project 2025/2026"
+- "CRM Calendar MVP — Final Year Project 2025/2026 — 25 March 2026"
 - "Multi-Tenant Workforce Scheduling for Service Businesses"
 - Brand colors: navy (#1e3a5f), teal (#14b8a6), orange (#f97316)
 
