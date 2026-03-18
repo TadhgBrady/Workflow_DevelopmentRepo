@@ -2,10 +2,14 @@
 # CRM Calendar Microservices — GitLab CI/CD Pipeline
 # =============================================================================
 #
-# Pipeline Architecture (7 stages):
+# Pipeline Architecture (8 stages):
 #
 #   Feature branches: lint → test → integration  (~8-10 min feedback)
-#   Main branch:      lint → test → integration → quality → build → release → deploy
+#   Main branch:      lint → test → build → integration → quality → push → release → deploy
+#
+#   Build happens BEFORE integration so integration tests run against the
+#   actual Docker images that will be deployed. Images are only pushed to
+#   the registry AFTER integration tests pass — no untested images in prod.
 #
 # Security Philosophy — FOSS-First, Defence in Depth:
 #   Open source tools are the HARD pipeline gates (block on failure):
@@ -30,9 +34,10 @@
 stages:
   - lint             # Code quality + formatting (all branches, fast-fail)
   - test             # Unit tests + security scans per service (all branches)
+  - build            # Build + Trivy image scan, push RC tags (main only)
   - integration      # Full-stack integration tests via Docker Compose (all branches)
   - quality          # SonarCloud dashboard analysis (main only, informational)
-  - build            # Build + Trivy image scan + push if clean (main only)
+  - push             # Re-tag RC → final + latest, push to registry (main only)
   - release          # Aikido dashboard scan (main only, informational)
   - deploy           # Trigger deployment repo (main only, automatic)
 
@@ -487,6 +492,30 @@ test:frontend:
   rules:
     - if: $CI_COMMIT_BRANCH
 
+test:maps-access-service:
+  stage: test
+  needs: []
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+  script:
+    - cd services/maps-access-service
+    - pip install -r requirements.txt
+    - pytest app/tests/ -n auto --cov=app --cov-report=xml:../../services/maps-access-service/coverage.xml --cov-fail-under=80
+  coverage: '/TOTAL.*\s+(\d+%)$/'
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: services/maps-access-service/coverage.xml
+    paths:
+      - services/maps-access-service/coverage.xml
+    expire_in: 1 hour
+  rules:
+    - if: $CI_COMMIT_BRANCH
+
 # =============================================================================
 # STAGE 1b: TRIVY CODE SCAN — filesystem/dependency scan (ALL branches)
 # =============================================================================
@@ -802,6 +831,26 @@ gitleaks-scan:
 #   1. Pairwise — tests specific service pairs (e.g., job-bl ↔ job-db-access)
 #   2. E2E Smoke — full business path through ALL layers
 
+# =============================================================================
+# STAGE 3b: INTEGRATION TESTS — full-stack Docker Compose tests (ALL branches)
+# =============================================================================
+# Spins up the entire application stack (all 11 services + Postgres + Redis)
+# and runs integration tests through NGINX.
+#
+# On MAIN branch:
+#   - Pulls pre-built RC images from the build-scan stage (no local build)
+#   - Tests the exact images that will be pushed to the registry
+#   - needs: [build-scan] ensures images exist before testing
+#
+# On FEATURE branches:
+#   - Builds images locally using `docker compose up --build`
+#   - No registry involved (build stage only runs on main)
+#
+# Test types:
+#   1. Pairwise — tests specific service pairs (e.g., job-bl ↔ job-db-access)
+#   2. E2E Smoke — full business path through ALL layers
+
+# --- Feature branch integration tests (local build) ---
 integration-tests:
   stage: integration
   image: docker:27
@@ -816,36 +865,30 @@ integration-tests:
     DOCKER_TLS_CERTDIR: ""
     DOCKER_BUILDKIT: "1"
     COMPOSE_DOCKER_CLI_BUILD: "1"
-    COMPOSE_PARALLEL_LIMIT: "10"  # Build all services in parallel
+    COMPOSE_PARALLEL_LIMIT: "10"
     BUILDKIT_PROGRESS: "plain"
   before_script: []
   script:
-    # docker:27 ships with Compose v2.32+ (includes `docker compose wait`)
     - docker compose version
 
-    # OPTIMIZATION: Pull previously built images to use as build cache
+    # Pull cached images for faster local builds
     - |
       echo "Pulling cached images from registry..."
       SERVICES="nginx auth-service user-db-access-service customer-db-access-service \
         job-db-access-service user-bl-service job-bl-service customer-bl-service \
-        admin-bl-service frontend"
+        admin-bl-service maps-access-service frontend"
 
       for SERVICE in $SERVICES; do
         docker pull "$IMAGE_TAG:$SERVICE-latest" 2>/dev/null || echo "  ⚠️  No cached image for $SERVICE (first build)"
       done
 
-    # Build and start the full stack in detached mode.
-    # Using -d avoids --abort-on-container-exit which was killing the stack
-    # when one-shot init containers (migration-runner) exited with code 0.
+    # Build and start the full stack locally
     - >
       docker compose
       -f docker-compose.yml
       -f ci/docker-compose.ci.yml
       up --build -d
 
-    # Block until integration-runner finishes; exit code is propagated.
-    # `docker compose wait` (Compose v2.29+) is purpose-built for CI:
-    # it waits for a specific service to exit and returns its exit code.
     - >
       docker compose
       -f docker-compose.yml
@@ -853,9 +896,7 @@ integration-tests:
       wait integration-runner
 
   after_script:
-    # Copy JUnit XML from the integration-runner container for GitLab test reporting
     - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml cp integration-runner:/tests/results/integration-junit.xml ./integration-junit.xml || true
-    # Always collect logs for debugging, even on failure
     - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml logs --tail=100 > integration-logs.txt 2>&1 || true
     - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml down -v || true
   artifacts:
@@ -867,10 +908,77 @@ integration-tests:
     expire_in: 3 days
     when: always
   rules:
-    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH != "main"
+
+# --- Main branch integration tests (use pre-built RC images) ---
+integration-tests-main:
+  stage: integration
+  image: docker:27
+  needs:
+    - build-scan
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+  variables:
+    DOCKER_HOST: unix:///var/run/docker.sock
+    DOCKER_TLS_CERTDIR: ""
+    BUILDKIT_PROGRESS: "plain"
+  before_script: []
+  script:
+    - docker compose version
+
+    # Pull the RC images that were built+scanned in the build-scan stage
+    - |
+      echo "========================================="
+      echo "Pulling RC images from build-scan stage..."
+      echo "========================================="
+      SERVICES="nginx auth-service user-db-access-service customer-db-access-service \
+        job-db-access-service user-bl-service job-bl-service customer-bl-service \
+        admin-bl-service maps-access-service frontend"
+
+      for SERVICE in $SERVICES; do
+        echo "Pulling: $IMAGE_TAG:$SERVICE-rc"
+        docker pull "$IMAGE_TAG:$SERVICE-rc"
+      done
+      echo ""
+      echo "✅ All RC images pulled"
+
+    # Start the stack using pre-built images (no --build flag).
+    # The prebuilt overlay maps each service → its RC image so Compose
+    # uses the pulled images instead of rebuilding from Dockerfiles.
+    - >
+      docker compose
+      -f docker-compose.yml
+      -f ci/docker-compose.ci.yml
+      -f ci/docker-compose.prebuilt.yml
+      up -d
+
+    - >
+      docker compose
+      -f docker-compose.yml
+      -f ci/docker-compose.ci.yml
+      -f ci/docker-compose.prebuilt.yml
+      wait integration-runner
+
+  after_script:
+    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml -f ci/docker-compose.prebuilt.yml cp integration-runner:/tests/results/integration-junit.xml ./integration-junit.xml || true
+    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml -f ci/docker-compose.prebuilt.yml logs --tail=100 > integration-logs.txt 2>&1 || true
+    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml -f ci/docker-compose.prebuilt.yml down -v || true
+  artifacts:
+    paths:
+      - integration-logs.txt
+      - integration-junit.xml
+    reports:
+      junit: integration-junit.xml
+    expire_in: 3 days
+    when: always
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
 
 # =============================================================================
-# STAGE 3: CODE QUALITY — SonarCloud analysis (main only, INFORMATIONAL)
+# STAGE 4: CODE QUALITY — SonarCloud analysis (main only, INFORMATIONAL)
 # =============================================================================
 # SonarCloud provides a dashboard for code quality trends: bugs, code smells,
 # duplication, and test coverage over time. It consumes coverage.xml artifacts
@@ -902,6 +1010,7 @@ sonarcloud-analysis:
     - test:user-db-access-service
     - test:user-bl-service
     - test:frontend
+    - test:maps-access-service
   image:
     name: sonarsource/sonar-scanner-cli:11
     entrypoint: [""]
@@ -952,19 +1061,18 @@ sonarcloud-analysis:
     - if: $CI_COMMIT_BRANCH == "main"
 
 # =============================================================================
-# STAGE 4: BUILD — build, scan, then push (main only)
+# STAGE 3: BUILD — build + scan images, push RC tags (main only)
 # =============================================================================
-# Builds all 10 service images locally using Docker-in-Docker, scans each
-# with Trivy for OS-level and application-layer vulnerabilities, and ONLY
-# pushes to the container registry if all scans pass.
+# Builds all 11 service images using Docker-in-Docker, scans each with Trivy
+# for OS-level and application-layer vulnerabilities, and pushes "release
+# candidate" (RC) tags to the registry. The integration stage then pulls
+# these RC images to test them. Final tags are only pushed in the push stage
+# AFTER integration tests pass.
 #
-# Decision: Images are pushed LAST — after building and scanning. This ensures
-# no vulnerable images ever reach the registry.
-#
-# Flow: build all → scan all → push all (only if scans pass)
+# Flow: build all → scan all → push RC tags
 # CRITICAL severity = pipeline fail (no push). HIGH = report artifact only.
 
-build-scan-push:
+build-scan:
   stage: build
   image: docker:27
   services:
@@ -980,11 +1088,11 @@ build-scan-push:
     - apk add --no-cache curl
     - curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
 
-    # Build → Scan → Push (all in one block so $SERVICES is shared)
+    # Build → Scan → Push RC (all in one block so $SERVICES is shared)
     - |
       SERVICES="nginx auth-service user-db-access-service customer-db-access-service \
         job-db-access-service user-bl-service job-bl-service customer-bl-service \
-        admin-bl-service frontend"
+        admin-bl-service maps-access-service frontend"
 
       # ── Phase 0: PULL cached images for faster builds ──
       echo "========================================="
@@ -1014,6 +1122,7 @@ build-scan-push:
             -f services/$SERVICE/Dockerfile \
             -t "$IMAGE_TAG:$SERVICE-$IMAGE_VERSION" \
             -t "$IMAGE_TAG:$SERVICE-latest" \
+            -t "$IMAGE_TAG:$SERVICE-rc" \
             services/ 2>&1 | sed "s/^/[$SERVICE] /"
         ) &
         PIDS="$PIDS $!"
@@ -1075,7 +1184,7 @@ build-scan-push:
       if [ "$SCAN_FAILED" -eq 0 ]; then
         echo "✅ All images passed security scan (no CRITICAL vulnerabilities)"
         echo ""
-        echo "Clean images (10):"
+        echo "Clean images (11):"
         for SERVICE in $SERVICES; do
           echo "  ✓ $SERVICE"
         done
@@ -1121,7 +1230,7 @@ build-scan-push:
         exit 1
       fi
 
-      # ── Phase 3: PUSH all images (only reached if scans passed) ──
+      # ── Phase 3: PUSH RC tags (release candidates for integration testing) ──
       echo ""
       echo "========================================="
       echo "Authenticating to container registry"
@@ -1156,11 +1265,95 @@ build-scan-push:
       echo "✅ Authentication successful"
       echo ""
 
+      echo "========================================="
+      echo "Pushing RC (release candidate) tags..."
+      echo "========================================="
       for SERVICE in $SERVICES; do
-        echo "========================================="
-        echo "Pushing: $SERVICE"
-        echo "========================================="
+        if docker push "$IMAGE_TAG:$SERVICE-rc"; then
+          echo "✅ Pushed $SERVICE-rc"
+        else
+          echo "❌ Failed to push $SERVICE-rc"
+          exit 1
+        fi
+      done
 
+      echo ""
+      echo "========================================="
+      echo "✅ All RC images pushed — ready for integration testing"
+      echo "========================================="
+  artifacts:
+    paths:
+      - trivy-image-*.json
+    expire_in: 1 week
+    when: always
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+# =============================================================================
+# STAGE 5: PUSH — re-tag RC → final + latest, push to registry (main only)
+# =============================================================================
+# Only runs AFTER integration tests pass on main. Pulls the RC images that
+# were already built, scanned, and integration-tested, then re-tags them
+# with the final version tag and 'latest' before pushing to the registry.
+#
+# This ensures only tested, scanned images reach the registry.
+
+push-images:
+  stage: push
+  image: docker:27
+  services:
+    - name: docker:27-dind
+      alias: docker
+  needs:
+    - build-scan
+    - integration-tests-main
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  before_script: []
+  script:
+    - |
+      SERVICES="nginx auth-service user-db-access-service customer-db-access-service \
+        job-db-access-service user-bl-service job-bl-service customer-bl-service \
+        admin-bl-service maps-access-service frontend"
+
+      # ── Authenticate to registry ──
+      echo "========================================="
+      echo "Authenticating to container registry"
+      echo "========================================="
+
+      if [ -z "$CI_REGISTRY" ]; then
+        echo "⚠️  CI_REGISTRY not set, using Docker Hub"
+        echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin
+      else
+        echo "Using GitLab Container Registry: $CI_REGISTRY"
+        echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+      fi
+
+      if [ $? -ne 0 ]; then
+        echo "❌ Docker login failed!"
+        exit 1
+      fi
+
+      echo "✅ Authentication successful"
+      echo ""
+
+      # ── Pull RC images, re-tag, and push final tags ──
+      echo "========================================="
+      echo "Re-tagging RC → final version + latest"
+      echo "========================================="
+
+      for SERVICE in $SERVICES; do
+        echo ""
+        echo "── $SERVICE ──"
+
+        # Pull the RC image
+        docker pull "$IMAGE_TAG:$SERVICE-rc"
+
+        # Tag with version and latest
+        docker tag "$IMAGE_TAG:$SERVICE-rc" "$IMAGE_TAG:$SERVICE-$IMAGE_VERSION"
+        docker tag "$IMAGE_TAG:$SERVICE-rc" "$IMAGE_TAG:$SERVICE-latest"
+
+        # Push final tags
         if docker push "$IMAGE_TAG:$SERVICE-$IMAGE_VERSION"; then
           echo "✅ Pushed $SERVICE-$IMAGE_VERSION"
         else
@@ -1174,23 +1367,19 @@ build-scan-push:
           echo "❌ Failed to push $SERVICE-latest"
           exit 1
         fi
-
-        echo ""
       done
 
+      echo ""
       echo "========================================="
       echo "✅ All images pushed successfully"
       echo "========================================="
-  artifacts:
-    paths:
-      - trivy-image-*.json
-    expire_in: 1 week
-    when: always
+      echo ""
+      echo "Images are integration-tested, security-scanned, and ready for deployment."
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
 
 # =============================================================================
-# STAGE 5: AIKIDO RELEASE GATE — security dashboard (main only, INFORMATIONAL)
+# STAGE 6: AIKIDO RELEASE GATE — security dashboard (main only, INFORMATIONAL)
 # =============================================================================
 # Aikido provides a security dashboard with SAST, SCA, secrets detection,
 # IaC scanning, and continuous post-deploy CVE monitoring.
@@ -1216,8 +1405,8 @@ aikido-release-gate:
   stage: release
   image: node:22
   needs:
-    - build-scan-push
-    - integration-tests
+    - push-images
+    - integration-tests-main
   before_script: []  # Override default — Node job, not Python
   script:
     - npm install --global @aikidosec/ci-api-client
@@ -1306,7 +1495,7 @@ update-manifests:
   stage: deploy
   image: alpine:latest
   needs:
-    - build-scan-push
+    - push-images
   before_script:
     - apk add --no-cache git curl
   script:
@@ -1460,8 +1649,8 @@ update-manifests:
 trigger-deploy:
   stage: deploy
   needs:
-    - build-scan-push
-    - integration-tests
+    - push-images
+    - integration-tests-main
   trigger:
     project: finalproject/Prototypes/yr4-projectdeploymentrepo
     branch: main

@@ -178,6 +178,19 @@ services:
       interval: 3s
       start_period: 5s
 
+  maps-access-service:
+    restart: "no"
+    build:
+      cache_from:
+        - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:maps-access-service-latest
+    environment:
+      GOOGLE_MAPS_SERVER_KEY: ""
+      REDIS_URL: redis://redis:6379/5
+      DEBUG: "false"
+    healthcheck:
+      interval: 3s
+      start_period: 5s
+
   frontend:
     restart: "no"
     build:
