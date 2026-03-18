@@ -48,11 +48,15 @@ variables:
   # Fresh clone avoids shallow.lock race conditions when concurrent jobs
   # share the same runner build directory (GIT_DEPTH keeps it shallow/fast).
   GIT_STRATEGY: clone
-  # Image prefix — routes Docker Hub pulls through GitLab's Dependency Proxy
-  # to avoid rate limits and cache layers.  Falls back to Docker Hub if the
-  # proxy is unavailable.  Override in CI/CD Variables (Settings → CI/CD):
-  #   IMG_PFX = ""            ← pull from Docker Hub directly
-  IMG_PFX: "$CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/"
+  # Image prefix — set to "" for direct Docker Hub pulls (authenticated).
+  # To use GitLab Dependency Proxy instead, override in CI/CD Variables:
+  #   IMG_PFX = "$CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/"
+  #
+  # Docker Hub authentication (Settings → CI/CD → Variables):
+  #   DOCKERHUB_USER  — Docker Hub username
+  #   DOCKERHUB_TOKEN — Docker Hub access token (read-only)
+  #   DOCKER_AUTH_CONFIG — authenticates runner image pulls (see README)
+  IMG_PFX: ""
   # Container registry — works with GitLab CR or Docker Hub
   # For Docker Hub: Set CI_REGISTRY_IMAGE = username/repository
   IMAGE_TAG: "$CI_REGISTRY_IMAGE"
@@ -876,6 +880,15 @@ integration-tests:
   script:
     - docker compose version
 
+    # Authenticate to Docker Hub for base image pulls (avoids rate limits)
+    - |
+      if [ -n "$DOCKERHUB_USER" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+        echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin
+        echo "✅ Authenticated to Docker Hub (200 pulls/6h)"
+      else
+        echo "⚠️  DOCKERHUB_USER/DOCKERHUB_TOKEN not set — using unauthenticated pulls (100/6h)"
+      fi
+
     # Pull cached images for faster local builds
     - |
       echo "Pulling cached images from registry..."
@@ -960,6 +973,15 @@ integration-tests-main:
   before_script: []
   script:
     - docker compose version
+
+    # Authenticate to Docker Hub for base image pulls (avoids rate limits)
+    - |
+      if [ -n "$DOCKERHUB_USER" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+        echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin
+        echo "✅ Authenticated to Docker Hub (200 pulls/6h)"
+      else
+        echo "⚠️  DOCKERHUB_USER/DOCKERHUB_TOKEN not set — using unauthenticated pulls (100/6h)"
+      fi
 
     # Pull the RC images that were built+scanned in the build-scan stage
     - |
@@ -1143,6 +1165,15 @@ build-scan:
     BUILDKIT_PROGRESS: "plain"
   before_script: []  # Override default — Docker job, not Python
   script:
+    # Authenticate to Docker Hub for base image pulls (avoids rate limits)
+    - |
+      if [ -n "$DOCKERHUB_USER" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+        echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin
+        echo "✅ Authenticated to Docker Hub (200 pulls/6h)"
+      else
+        echo "⚠️  DOCKERHUB_USER/DOCKERHUB_TOKEN not set — using unauthenticated pulls (100/6h)"
+      fi
+
     # Install Trivy for local image scanning
     - apk add --no-cache curl
     - curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
