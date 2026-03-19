@@ -1055,14 +1055,17 @@ integration-tests-main:
       echo ""
       echo "✅ All RC images pulled"
 
-    # Rebuild migration-runner (not pre-built, needs fresh seed file baked in)
+    # Rebuild services that are NOT pre-built RC images.
+    # Without --build on `up`, the socket runner reuses stale cached images.
+    #   • migration-runner  — needs fresh seed file baked in
+    #   • nginx-gateway     — needs nginx-ci.conf (includes server_name nginx-gateway)
+    #   • integration-runner — must use latest test code
     - >
       docker compose
       -f docker-compose.yml
       -f ci/docker-compose.ci.yml
-      build migration-runner
+      build migration-runner nginx-gateway
 
-    # Rebuild integration-runner (not pre-built, must use latest test code)
     - >
       docker compose
       -f docker-compose.yml
