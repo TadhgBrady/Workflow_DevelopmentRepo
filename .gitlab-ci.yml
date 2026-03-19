@@ -905,8 +905,11 @@ integration-tests:
     # Authenticate to Docker Hub for base image pulls (avoids rate limits)
     - |
       if [ -n "$DOCKERHUB_USER" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
-        echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin
-        echo "✅ Authenticated to Docker Hub (200 pulls/6h)"
+        if echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin 2>/dev/null; then
+          echo "✅ Authenticated to Docker Hub (200 pulls/6h)"
+        else
+          echo "⚠️  Docker Hub login failed (network issue?) — continuing with cached images"
+        fi
       else
         echo "⚠️  DOCKERHUB_USER/DOCKERHUB_TOKEN not set — using unauthenticated pulls (100/6h)"
       fi
@@ -1024,8 +1027,11 @@ integration-tests-main:
     # Authenticate to Docker Hub for base image pulls (avoids rate limits)
     - |
       if [ -n "$DOCKERHUB_USER" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
-        echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin
-        echo "✅ Authenticated to Docker Hub (200 pulls/6h)"
+        if echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin 2>/dev/null; then
+          echo "✅ Authenticated to Docker Hub (200 pulls/6h)"
+        else
+          echo "⚠️  Docker Hub login failed (network issue?) — continuing with cached images"
+        fi
       else
         echo "⚠️  DOCKERHUB_USER/DOCKERHUB_TOKEN not set — using unauthenticated pulls (100/6h)"
       fi
@@ -1248,8 +1254,11 @@ build-scan:
     # Authenticate to Docker Hub for base image pulls (avoids rate limits)
     - |
       if [ -n "$DOCKERHUB_USER" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
-        echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin
-        echo "✅ Authenticated to Docker Hub (200 pulls/6h)"
+        if echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin 2>/dev/null; then
+          echo "✅ Authenticated to Docker Hub (200 pulls/6h)"
+        else
+          echo "⚠️  Docker Hub login failed (network issue?) — continuing with cached images"
+        fi
       else
         echo "⚠️  DOCKERHUB_USER/DOCKERHUB_TOKEN not set — using unauthenticated pulls (100/6h)"
       fi
