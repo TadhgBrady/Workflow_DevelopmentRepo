@@ -913,6 +913,9 @@ integration-tests:
 
     # Pull cached images for faster local builds
     - |
+      # Bake seed file into migration-runner image (volume mounts fail on socket runners)
+      cp scripts/seed-demo-data.sql services/migration-runner/ 2>/dev/null || true
+
       echo "Pulling cached images from registry..."
       SERVICES="nginx auth-service user-db-access-service customer-db-access-service \
         job-db-access-service user-bl-service job-bl-service customer-bl-service \
@@ -1029,6 +1032,9 @@ integration-tests-main:
 
     # Pull the RC images that were built+scanned in the build-scan stage
     - |
+      # Bake seed file into migration-runner image (volume mounts fail on socket runners)
+      cp scripts/seed-demo-data.sql services/migration-runner/ 2>/dev/null || true
+
       echo "========================================="
       echo "Pulling RC images from build-scan stage..."
       echo "========================================="
@@ -1042,6 +1048,13 @@ integration-tests-main:
       done
       echo ""
       echo "✅ All RC images pulled"
+
+    # Rebuild migration-runner (not pre-built, needs fresh seed file baked in)
+    - >
+      docker compose
+      -f docker-compose.yml
+      -f ci/docker-compose.ci.yml
+      build migration-runner
 
     # Start the stack using pre-built images (no --build flag).
     # The prebuilt overlay maps each service → its RC image so Compose

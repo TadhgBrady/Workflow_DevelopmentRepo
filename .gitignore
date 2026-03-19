@@ -64,6 +64,9 @@ dist/
 build/
 *.egg-info/
 
+# CI-copied seed file (baked into migration-runner image during CI builds)
+services/migration-runner/seed-demo-data.sql
+
 # Logs
 *.log
 

@@ -105,8 +105,8 @@ async def get_customers(
     total_result = await db.execute(count_stmt)
     total: int = total_result.scalar_one()
 
-    # Apply pagination and ordering
-    result = await db.execute(stmt.order_by(Customer.name).offset(skip).limit(limit))
+    # Apply pagination and ordering (id tiebreaker ensures stable pagination)
+    result = await db.execute(stmt.order_by(Customer.name, Customer.id).offset(skip).limit(limit))
     customers = list(result.scalars().all())
 
     return customers, total
