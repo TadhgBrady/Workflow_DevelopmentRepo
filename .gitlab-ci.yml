@@ -1150,8 +1150,8 @@ sonarcloud-analysis:
 # to test them. Final tags are only pushed in the push stage AFTER
 # integration tests pass.
 #
-# Uses the host Docker socket (mounted by the runner) instead of DinD
-# for compatibility across runner configurations.
+# Uses Docker-in-Docker (DinD) with TLS disabled for maximum runner
+# compatibility. The DinD service provides its own Docker daemon.
 #
 # Flow: build all → scan all → push RC tags
 # CRITICAL severity = pipeline fail (no push). HIGH = report artifact only.
@@ -1159,11 +1159,14 @@ sonarcloud-analysis:
 build-scan:
   stage: build
   image: ${IMG_PFX}docker:27
+  services:
+    - name: ${IMG_PFX}docker:27-dind
+      alias: docker
+      command: ["--tls=false"]
   variables:
-    DOCKER_HOST: unix:///var/run/docker.sock
+    DOCKER_HOST: tcp://docker:2375
     DOCKER_TLS_CERTDIR: ""
     DOCKER_BUILDKIT: "1"
-    COMPOSE_DOCKER_CLI_BUILD: "1"
     BUILDKIT_PROGRESS: "plain"
   before_script: []  # Override default — Docker job, not Python
   script:
@@ -1393,11 +1396,15 @@ build-scan:
 push-images:
   stage: push
   image: ${IMG_PFX}docker:27
+  services:
+    - name: ${IMG_PFX}docker:27-dind
+      alias: docker
+      command: ["--tls=false"]
   needs:
     - build-scan
     - integration-tests-main
   variables:
-    DOCKER_HOST: unix:///var/run/docker.sock
+    DOCKER_HOST: tcp://docker:2375
     DOCKER_TLS_CERTDIR: ""
   before_script: []
   script:
