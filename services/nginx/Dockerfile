@@ -7,11 +7,8 @@
 
 FROM nginx:1.27-alpine
 
-# Update Alpine packages to fix CRITICAL vulnerabilities
-# CVE-2025-15467 (libssl3/libcrypto3), CVE-2025-49794/49796 (libxml2)
-RUN apk update && \
-    apk upgrade --no-cache libssl3 libcrypto3 libxml2 && \
-    rm -rf /var/cache/apk/*
+# Update ALL Alpine packages to fix CRITICAL vulnerabilities
+RUN apk update && apk upgrade --no-cache && rm -rf /var/cache/apk/*
 
 # Remove default NGINX config
 RUN rm /etc/nginx/conf.d/default.conf \
