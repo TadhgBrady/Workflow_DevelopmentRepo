@@ -1750,15 +1750,6 @@ update-manifests:
         echo "New tag: $IMAGE_VERSION"
 
         # Update the newTag field for the dev image
-        sed -i "s/^  - name: bencev04\/4th-year-proj-tadgh-bence$/  - name: bencev04\/4th-year-proj-tadgh-bence/" "$DEV_KUSTOMIZE"
-        sed -i "/name: bencev04\/4th-year-proj-tadgh-bence/a\\    newTag: $IMAGE_VERSION" "$DEV_KUSTOMIZE"
-
-        # Remove old newTag if it exists (keep only the one we just added)
-        # This handles the case where newTag was on the next line
-        sed -i '/name: bencev04\/4th-year-proj-tadgh-bence/,/newTag:/{/name:/!{/newTag:/!b}; N; s/\n[[:space:]]*newTag:.*//;}' "$DEV_KUSTOMIZE"
-        sed -i "/name: bencev04\/4th-year-proj-tadgh-bence/,/newTag:/{/newTag:/!{/name:/!b}; N; s/.*\n[[:space:]]*newTag:.*//;}' "$DEV_KUSTOMIZE"
-
-        # Simpler approach: replace the entire images section
         if grep -q "newTag:" "$DEV_KUSTOMIZE"; then
           # Update existing newTag
           sed -i "/name: bencev04\/4th-year-proj-tadgh-bence/,/newTag:/{
@@ -1803,7 +1794,7 @@ update-manifests:
         # Commit with descriptive message including commit info
         COMMIT_MSG="chore: update dev image tag to $IMAGE_VERSION
 
-        Triggered by build-scan-push job (commit: ${CI_COMMIT_SHA:0:8})
+        Triggered by build-scan-push job (commit: $CI_COMMIT_SHORT_SHA)
         Source branch: $CI_COMMIT_BRANCH
         Updated environments:
           - kubernetes/overlays/dev/kustomization.yaml
