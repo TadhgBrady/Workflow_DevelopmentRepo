@@ -25,16 +25,17 @@ class TestNotificationHealth:
         self, http_client: httpx.Client
     ) -> None:
         """
-        Notification service health endpoint routed through nginx.
+        Notification service is reachable through nginx.
 
         Verifies:
         - nginx upstream ``notification_service`` is correctly configured
         - notification-service container is healthy and responding
+
+        We hit a known notification endpoint; 401/403 proves the service
+        is alive (a 502/504 would mean the upstream is down).
         """
-        resp = http_client.get("/api/v1/notifications/../api/v1/health")
-        # May be served by any service — try the direct notification route
-        resp2 = http_client.get("/api/v1/health")
-        assert resp2.status_code == 200
+        resp = http_client.get("/api/v1/notifications/pending")
+        assert resp.status_code in (401, 403)
 
 
 class TestNotificationAuth:
