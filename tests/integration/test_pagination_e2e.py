@@ -70,7 +70,7 @@ class TestCustomerPagination:
         resp = http_client.get(
             "/api/v1/customers/",
             headers=owner_headers,
-            params={"page": 1, "per_page": 5},
+            params={"page": 1, "per_page": 5, "search": "PagTest"},
         )
         assert resp.status_code == 200
         data = resp.json()
@@ -86,7 +86,7 @@ class TestCustomerPagination:
         resp = http_client.get(
             "/api/v1/customers/",
             headers=owner_headers,
-            params={"page": 1, "per_page": 5},
+            params={"page": 1, "per_page": 5, "search": "PagTest"},
         )
         assert resp.status_code == 200
         data = resp.json()
@@ -105,12 +105,12 @@ class TestCustomerPagination:
         p1 = http_client.get(
             "/api/v1/customers/",
             headers=owner_headers,
-            params={"page": 1, "per_page": 5},
+            params={"page": 1, "per_page": 5, "search": "PagTest"},
         )
         p2 = http_client.get(
             "/api/v1/customers/",
             headers=owner_headers,
-            params={"page": 2, "per_page": 5},
+            params={"page": 2, "per_page": 5, "search": "PagTest"},
         )
         assert p1.status_code == 200
         assert p2.status_code == 200
@@ -128,7 +128,7 @@ class TestCustomerPagination:
         resp = http_client.get(
             "/api/v1/customers/",
             headers=owner_headers,
-            params={"page": 999, "per_page": 10},
+            params={"page": 999, "per_page": 10, "search": "PagTest"},
         )
         assert resp.status_code == 200
         items = _extract_items(resp.json())
