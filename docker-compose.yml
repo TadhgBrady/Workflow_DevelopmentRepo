@@ -92,8 +92,6 @@ services:
     restart: "no"
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-crm_user}:${POSTGRES_PASSWORD:-crm_password}@db:5432/${POSTGRES_DB:-crm_calendar}
-    volumes:
-      - ./scripts/seed-demo-data.sql:/app/seed-demo-data.sql:ro
     depends_on:
       db:
         condition: service_healthy

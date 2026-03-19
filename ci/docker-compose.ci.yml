@@ -55,13 +55,8 @@ services:
 
   # ---------------------------------------------------------------------------
   # Override: Migration runner — fail fast, deterministic env
-  # Remove the host volume mount for the seed file — it breaks on
-  # Docker-socket CI runners where /builds/... doesn't exist on the host.
-  # The seed SQL is baked into the image via the Dockerfile wildcard COPY.
-  # ---------------------------------------------------------------------------
   migration-runner:
     restart: "no"
-    volumes: []
     environment:
       DATABASE_URL: postgresql+asyncpg://crm_user:crm_password@db:5432/crm_calendar
 

@@ -43,9 +43,9 @@ RUN touch /app/app_auth/__init__.py \
 # Copy the entrypoint script
 COPY migration-runner/run_migrations.py /app/run_migrations.py
 
-# Copy seed file if present in build context (baked in by CI).
+# Copy seed file if present in build context.
 # The sq[l] wildcard makes this a no-op if the file is absent.
-# In local dev, the volume mount in docker-compose.yml overrides this.
+# CI copies scripts/seed-demo-data.sql into services/migration-runner/ before build.
 COPY migration-runner/seed-demo-data.sq[l] /app/
 
 WORKDIR /app/shared
