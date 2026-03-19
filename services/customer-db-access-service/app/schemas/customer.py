@@ -76,6 +76,8 @@ class CustomerUpdate(BaseModel):
     longitude: float | None = None
     company_name: str | None = Field(None, max_length=255)
     is_active: bool | None = None
+    notify_whatsapp: bool | None = None
+    notify_email: bool | None = None
 
 
 class CustomerNoteUpdate(BaseModel):

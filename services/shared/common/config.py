@@ -68,6 +68,21 @@ class Settings(BaseSettings):
     customer_bl_service_url: str = "http://customer-bl-service:8007"
     admin_bl_service_url: str = "http://admin-bl-service:8008"
 
+    # Notification Service
+    notification_service_url: str = "http://notification-service:8011"
+
+    # SMTP (email notifications)
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = "noreply@workflow.local"
+    smtp_from_name: str = "Workflow Platform"
+    smtp_use_tls: bool = False
+
+    # Notification encryption
+    notification_encryption_key: str = ""
+
     # Maps Access Layer
     maps_service_url: str = "http://maps-access-service:8009"
 

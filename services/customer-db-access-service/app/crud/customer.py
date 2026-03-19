@@ -133,6 +133,8 @@ async def create_customer(db: AsyncSession, customer_data: CustomerCreate) -> Cu
         address=customer_data.address,
         eircode=customer_data.eircode,
         company_name=customer_data.company_name,
+        notify_whatsapp=customer_data.notify_whatsapp,
+        notify_email=customer_data.notify_email,
     )
 
     db.add(db_customer)

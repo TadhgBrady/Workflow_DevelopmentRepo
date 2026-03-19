@@ -65,6 +65,14 @@ class Customer(Base):
     # Company
     company_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
+    # Notification preferences
+    notify_whatsapp: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    notify_email: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+
     # Status
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 

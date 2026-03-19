@@ -494,6 +494,22 @@ async def proxy_admin_service(path: str, request: Request) -> JSONResponse:
     )
 
 
+# -- Notification Service  (/api/notifications/*) ------------------------------
+
+
+@router.api_route(
+    "/notifications/{path:path}", methods=["GET", "POST", "PUT", "DELETE"]
+)
+async def proxy_notification_service(path: str, request: Request) -> JSONResponse:
+    """Forward notification requests to **notification-service** (:8011)."""
+    return await proxy_request(
+        settings.notification_service_url,
+        f"/api/v1/notifications/{path}" if path else "/api/v1/notifications",
+        request,
+        request.method,
+    )
+
+
 # -- Maps Service  (/api/maps/*) -----------------------------------------------
 
 
