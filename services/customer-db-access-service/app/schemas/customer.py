@@ -45,6 +45,8 @@ class CustomerCreate(CustomerBase):
     """
 
     owner_id: int
+    notify_whatsapp: bool = False
+    notify_email: bool = False
 
 
 class CustomerNoteCreate(CustomerNoteBase):
@@ -115,6 +117,8 @@ class CustomerResponse(CustomerBase):
     id: int
     owner_id: int
     is_active: bool
+    notify_whatsapp: bool = False
+    notify_email: bool = False
     created_at: datetime
     updated_at: datetime
 
