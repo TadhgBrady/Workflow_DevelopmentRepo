@@ -37,7 +37,7 @@ class TestCustomerPagination:
         self._created_ids: list[int] = []
         for i in range(15):
             resp = http_client.post(
-                "/api/v1/customers/",
+                "/api/v1/customers",
                 headers=owner_headers,
                 json={
                     "first_name": f"PagTest{i:02d}",
@@ -68,7 +68,7 @@ class TestCustomerPagination:
     ) -> None:
         """page=1, per_page=5 → exactly 5 items."""
         resp = http_client.get(
-            "/api/v1/customers/",
+            "/api/v1/customers",
             headers=owner_headers,
             params={"page": 1, "per_page": 5, "search": "PagTest"},
         )
@@ -84,7 +84,7 @@ class TestCustomerPagination:
     ) -> None:
         """Response contains total, page, and per_page metadata."""
         resp = http_client.get(
-            "/api/v1/customers/",
+            "/api/v1/customers",
             headers=owner_headers,
             params={"page": 1, "per_page": 5, "search": "PagTest"},
         )
@@ -103,12 +103,12 @@ class TestCustomerPagination:
     ) -> None:
         """Items on page 2 are different from page 1."""
         p1 = http_client.get(
-            "/api/v1/customers/",
+            "/api/v1/customers",
             headers=owner_headers,
             params={"page": 1, "per_page": 5, "search": "PagTest"},
         )
         p2 = http_client.get(
-            "/api/v1/customers/",
+            "/api/v1/customers",
             headers=owner_headers,
             params={"page": 2, "per_page": 5, "search": "PagTest"},
         )
@@ -126,7 +126,7 @@ class TestCustomerPagination:
     ) -> None:
         """Requesting a page far beyond the data → empty items, not error."""
         resp = http_client.get(
-            "/api/v1/customers/",
+            "/api/v1/customers",
             headers=owner_headers,
             params={"page": 999, "per_page": 10, "search": "PagTest"},
         )
@@ -148,7 +148,7 @@ class TestJobPagination:
         self._created_ids: list[int] = []
         for i in range(12):
             resp = http_client.post(
-                "/api/v1/jobs/",
+                "/api/v1/jobs",
                 headers=owner_headers,
                 json={
                     "title": f"PagTestJob-{i:02d}",
@@ -179,7 +179,7 @@ class TestJobPagination:
     ) -> None:
         """page=1, per_page=5 → 5 items."""
         resp = http_client.get(
-            "/api/v1/jobs/",
+            "/api/v1/jobs",
             headers=owner_headers,
             params={"page": 1, "per_page": 5},
         )
@@ -194,7 +194,7 @@ class TestJobPagination:
     ) -> None:
         """Job list response includes total count."""
         resp = http_client.get(
-            "/api/v1/jobs/",
+            "/api/v1/jobs",
             headers=owner_headers,
             params={"page": 1, "per_page": 5},
         )
@@ -212,7 +212,7 @@ class TestJobPagination:
     ) -> None:
         """Far-future page → empty items."""
         resp = http_client.get(
-            "/api/v1/jobs/",
+            "/api/v1/jobs",
             headers=owner_headers,
             params={"page": 999, "per_page": 10},
         )
@@ -227,7 +227,7 @@ class TestJobPagination:
     ) -> None:
         """Calling without explicit page/per_page returns items."""
         resp = http_client.get(
-            "/api/v1/jobs/",
+            "/api/v1/jobs",
             headers=owner_headers,
         )
         assert resp.status_code == 200

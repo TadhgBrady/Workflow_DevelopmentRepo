@@ -1062,6 +1062,13 @@ integration-tests-main:
       -f ci/docker-compose.ci.yml
       build migration-runner
 
+    # Rebuild integration-runner (not pre-built, must use latest test code)
+    - >
+      docker compose
+      -f docker-compose.yml
+      -f ci/docker-compose.ci.yml
+      build --no-cache integration-runner
+
     # Start the stack using pre-built images (no --build flag).
     # The prebuilt overlay maps each service → its RC image so Compose
     # uses the pulled images instead of rebuilding from Dockerfiles.
