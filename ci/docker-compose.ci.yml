@@ -42,7 +42,9 @@ services:
       POSTGRES_DB: crm_calendar
     healthcheck:
       interval: 2s
-      start_period: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
 
   # ---------------------------------------------------------------------------
   # Override: Redis — no changes needed (already internal-only)
