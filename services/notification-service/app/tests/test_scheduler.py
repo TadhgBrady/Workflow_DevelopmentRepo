@@ -5,7 +5,7 @@ graceful cancellation without needing a live Redis instance.
 """
 
 import asyncio
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -58,9 +58,15 @@ class TestSchedulerLoop:
         mock_redis.delete = AsyncMock()
 
         with patch("app.logic.scheduler.get_redis", return_value=mock_redis):
-            with patch("app.logic.scheduler._process_reminders", new_callable=AsyncMock) as mock_rem:
-                with patch("app.logic.scheduler._process_retries", new_callable=AsyncMock) as mock_ret:
-                    with patch("app.logic.scheduler.asyncio.sleep", new_callable=AsyncMock) as mock_sleep:
+            with patch(
+                "app.logic.scheduler._process_reminders", new_callable=AsyncMock
+            ) as mock_rem:
+                with patch(
+                    "app.logic.scheduler._process_retries", new_callable=AsyncMock
+                ) as mock_ret:
+                    with patch(
+                        "app.logic.scheduler.asyncio.sleep", new_callable=AsyncMock
+                    ) as mock_sleep:
                         # Cancel after first iteration
                         call_count = 0
 
@@ -85,9 +91,15 @@ class TestSchedulerLoop:
         mock_redis.set.return_value = False  # lock NOT acquired
 
         with patch("app.logic.scheduler.get_redis", return_value=mock_redis):
-            with patch("app.logic.scheduler._process_reminders", new_callable=AsyncMock) as mock_rem:
-                with patch("app.logic.scheduler._process_retries", new_callable=AsyncMock) as mock_ret:
-                    with patch("app.logic.scheduler.asyncio.sleep", new_callable=AsyncMock) as mock_sleep:
+            with patch(
+                "app.logic.scheduler._process_reminders", new_callable=AsyncMock
+            ) as mock_rem:
+                with patch(
+                    "app.logic.scheduler._process_retries", new_callable=AsyncMock
+                ) as mock_ret:
+                    with patch(
+                        "app.logic.scheduler.asyncio.sleep", new_callable=AsyncMock
+                    ) as mock_sleep:
                         call_count = 0
 
                         async def controlled_sleep(seconds):
@@ -112,7 +124,9 @@ class TestSchedulerLoop:
         mock_redis.set.side_effect = aioredis.RedisError("Connection lost")
 
         with patch("app.logic.scheduler.get_redis", return_value=mock_redis):
-            with patch("app.logic.scheduler.asyncio.sleep", new_callable=AsyncMock) as mock_sleep:
+            with patch(
+                "app.logic.scheduler.asyncio.sleep", new_callable=AsyncMock
+            ) as mock_sleep:
                 call_count = 0
 
                 async def controlled_sleep(seconds):
@@ -134,8 +148,13 @@ class TestSchedulerLoop:
         mock_redis.delete = AsyncMock()
 
         with patch("app.logic.scheduler.get_redis", return_value=mock_redis):
-            with patch("app.logic.scheduler._process_reminders", side_effect=RuntimeError("boom")):
-                with patch("app.logic.scheduler.asyncio.sleep", new_callable=AsyncMock) as mock_sleep:
+            with patch(
+                "app.logic.scheduler._process_reminders",
+                side_effect=RuntimeError("boom"),
+            ):
+                with patch(
+                    "app.logic.scheduler.asyncio.sleep", new_callable=AsyncMock
+                ) as mock_sleep:
                     call_count = 0
 
                     async def controlled_sleep(seconds):

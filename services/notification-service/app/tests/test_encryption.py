@@ -1,10 +1,7 @@
 """Tests for Fernet encryption / decryption helpers."""
 
-import os
-from unittest.mock import patch
-
 import pytest
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
 
 from app.encryption import decrypt_value, encrypt_value
 
@@ -19,6 +16,7 @@ class TestEncryption:
         monkeypatch.setenv("NOTIFICATION_ENCRYPTION_KEY", self.key)
         # Reset module-level cached Fernet instance
         import app.encryption as enc_mod
+
         enc_mod._fernet = None
 
     def test_round_trip_ascii(self):
@@ -46,19 +44,25 @@ class TestEncryption:
     def test_decrypt_with_wrong_key_raises(self, monkeypatch):
         encrypted = encrypt_value("secret")
         # Switch to a different key
-        monkeypatch.setenv("NOTIFICATION_ENCRYPTION_KEY", Fernet.generate_key().decode())
+        monkeypatch.setenv(
+            "NOTIFICATION_ENCRYPTION_KEY", Fernet.generate_key().decode()
+        )
         import app.encryption as enc_mod
+
         enc_mod._fernet = None
-        with pytest.raises(Exception):
+        with pytest.raises(InvalidToken):
             decrypt_value(encrypted)
 
     def test_decrypt_garbage_raises(self):
-        with pytest.raises(Exception):
+        with pytest.raises(InvalidToken):
             decrypt_value("not-valid-fernet-token")
 
     def test_missing_env_var_raises(self, monkeypatch):
         monkeypatch.delenv("NOTIFICATION_ENCRYPTION_KEY", raising=False)
         import app.encryption as enc_mod
+
         enc_mod._fernet = None
-        with pytest.raises(RuntimeError, match="NOTIFICATION_ENCRYPTION_KEY is not set"):
+        with pytest.raises(
+            RuntimeError, match="NOTIFICATION_ENCRYPTION_KEY is not set"
+        ):
             encrypt_value("test")

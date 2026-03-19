@@ -1,7 +1,5 @@
 """Tests for phone number normalisation to E.164 format."""
 
-import pytest
-
 from app.phone import normalize_phone_e164
 
 

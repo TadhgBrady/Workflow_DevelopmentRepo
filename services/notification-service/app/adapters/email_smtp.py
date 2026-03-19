@@ -45,7 +45,13 @@ class EmailSmtpAdapter(MessageAdapter):
         template_vars: dict | None = None,
         template_name: str | None = None,
     ) -> SendResult:
-        if not to or "@" not in to or len(to) < 5 or to.startswith("@") or to.endswith("@"):
+        if (
+            not to
+            or "@" not in to
+            or len(to) < 5
+            or to.startswith("@")
+            or to.endswith("@")
+        ):
             return SendResult(
                 success=False,
                 action="failed",
@@ -74,7 +80,7 @@ class EmailSmtpAdapter(MessageAdapter):
             if self.username:
                 await smtp.login(self.username, self.password)
 
-            result = await smtp.send_message(msg)
+            await smtp.send_message(msg)
             await smtp.quit()
 
             # Extract message ID from SMTP response

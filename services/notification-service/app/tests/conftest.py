@@ -1,6 +1,7 @@
 """Shared test fixtures for the notification service."""
 
 import sys
+from datetime import UTC
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -55,7 +56,7 @@ def test_client(mock_current_user):
 @pytest.fixture
 def sample_notification_log():
     """Mock notification log object matching NotificationLogResponse."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     log = MagicMock()
     log.id = 1
@@ -70,7 +71,7 @@ def sample_notification_log():
     log.external_message_id = None
     log.error_message = None
     log.retry_count = 0
-    log.sent_at = datetime.now(timezone.utc)
+    log.sent_at = datetime.now(UTC)
     log.delivered_at = None
-    log.created_at = datetime.now(timezone.utc)
+    log.created_at = datetime.now(UTC)
     return log

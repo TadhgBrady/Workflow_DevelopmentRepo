@@ -11,7 +11,6 @@ from app.adapters.factory import ADAPTER_REGISTRY, get_adapter
 from app.adapters.whatsapp_link import WhatsAppLinkAdapter
 from app.adapters.whatsapp_twilio import WhatsAppTwilioAdapter
 
-
 # =============================================================================
 # Adapter Factory
 # =============================================================================
@@ -53,7 +52,9 @@ class TestAdapterFactory:
     def test_all_adapters_implement_interface(self):
         """Every registered adapter must be a MessageAdapter subclass."""
         for key, cls in ADAPTER_REGISTRY.items():
-            assert issubclass(cls, MessageAdapter), f"{key} does not subclass MessageAdapter"
+            assert issubclass(cls, MessageAdapter), (
+                f"{key} does not subclass MessageAdapter"
+            )
 
 
 # =============================================================================
@@ -140,7 +141,9 @@ class TestWhatsAppTwilioAdapter:
         mock_message.sid = "SM1234567890"
         adapter.client.messages.create.return_value = mock_message
 
-        with patch("app.adapters.whatsapp_twilio.asyncio.to_thread", new_callable=AsyncMock) as mock_thread:
+        with patch(
+            "app.adapters.whatsapp_twilio.asyncio.to_thread", new_callable=AsyncMock
+        ) as mock_thread:
             mock_thread.return_value = mock_message
 
             result = await adapter.send(
@@ -163,10 +166,12 @@ class TestWhatsAppTwilioAdapter:
         assert call_kwargs["from_"] == "whatsapp:+14155238886"
         assert call_kwargs["content_sid"] == "HXtest123"
         # Verify content_variables is valid JSON with correct values
-        import json
         parsed = json.loads(call_kwargs["content_variables"])
         assert parsed == {"1": "John", "2": "Plumbing"}
-        assert call_kwargs["status_callback"] == "https://example.com/api/v1/notifications/webhooks/twilio"
+        assert (
+            call_kwargs["status_callback"]
+            == "https://example.com/api/v1/notifications/webhooks/twilio"
+        )
 
     @pytest.mark.asyncio
     async def test_send_plain_body_without_template(self, adapter):
@@ -174,7 +179,9 @@ class TestWhatsAppTwilioAdapter:
         mock_message.sid = "SM9876543210"
         adapter.client.messages.create.return_value = mock_message
 
-        with patch("app.adapters.whatsapp_twilio.asyncio.to_thread", new_callable=AsyncMock) as mock_thread:
+        with patch(
+            "app.adapters.whatsapp_twilio.asyncio.to_thread", new_callable=AsyncMock
+        ) as mock_thread:
             mock_thread.return_value = mock_message
 
             result = await adapter.send(
@@ -200,12 +207,12 @@ class TestWhatsAppTwilioAdapter:
 
         exc = TwilioRestException(status=400, uri="/test", msg="Invalid To number")
 
-        with patch("app.adapters.whatsapp_twilio.asyncio.to_thread", new_callable=AsyncMock) as mock_thread:
+        with patch(
+            "app.adapters.whatsapp_twilio.asyncio.to_thread", new_callable=AsyncMock
+        ) as mock_thread:
             mock_thread.side_effect = exc
 
-            result = await adapter.send(
-                to="+353831234567", subject=None, body="Test"
-            )
+            result = await adapter.send(to="+353831234567", subject=None, body="Test")
         assert result.success is False
         assert result.action == "failed"
         assert "Twilio error" in result.error
@@ -213,7 +220,9 @@ class TestWhatsAppTwilioAdapter:
     @pytest.mark.asyncio
     async def test_send_without_status_callback(self, twilio_config):
         """When status_callback_url is omitted, no callback kwarg is passed."""
-        config_no_cb = {k: v for k, v in twilio_config.items() if k != "status_callback_url"}
+        config_no_cb = {
+            k: v for k, v in twilio_config.items() if k != "status_callback_url"
+        }
         with patch("app.adapters.whatsapp_twilio.Client") as MockClient:
             mock_client = MagicMock()
             MockClient.return_value = mock_client
@@ -223,7 +232,9 @@ class TestWhatsAppTwilioAdapter:
         mock_message = MagicMock()
         mock_message.sid = "SM_NO_CB"
 
-        with patch("app.adapters.whatsapp_twilio.asyncio.to_thread", new_callable=AsyncMock) as mock_thread:
+        with patch(
+            "app.adapters.whatsapp_twilio.asyncio.to_thread", new_callable=AsyncMock
+        ) as mock_thread:
             mock_thread.return_value = mock_message
             result = await adapter.send(to="+353831234567", subject=None, body="Hi")
 

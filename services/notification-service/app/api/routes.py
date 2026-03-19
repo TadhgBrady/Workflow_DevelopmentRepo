@@ -108,7 +108,9 @@ async def send_test_notification(
             "smtp_port": getattr(app_settings, "smtp_port", 1025),
             "smtp_username": getattr(app_settings, "smtp_username", ""),
             "smtp_password": getattr(app_settings, "smtp_password", ""),
-            "from_email": getattr(app_settings, "smtp_from_email", "noreply@example.com"),
+            "from_email": getattr(
+                app_settings, "smtp_from_email", "noreply@example.com"
+            ),
             "from_name": getattr(app_settings, "smtp_from_name", "CRM Calendar"),
             "use_tls": getattr(app_settings, "smtp_use_tls", False),
         }

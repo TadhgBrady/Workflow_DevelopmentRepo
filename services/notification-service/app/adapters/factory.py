@@ -33,7 +33,6 @@ def get_adapter(adapter_key: str, config: dict | None = None) -> MessageAdapter:
     adapter_cls = ADAPTER_REGISTRY.get(adapter_key)
     if adapter_cls is None:
         raise KeyError(
-            f"Unknown adapter '{adapter_key}'. "
-            f"Available: {', '.join(ADAPTER_REGISTRY)}"
+            f"Unknown adapter '{adapter_key}'. Available: {', '.join(ADAPTER_REGISTRY)}"
         )
     return adapter_cls(config or {})

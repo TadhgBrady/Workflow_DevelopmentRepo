@@ -1,5 +1,7 @@
 """Tests for Pydantic schemas (enums, validation boundaries, serialization)."""
 
+from datetime import UTC
+
 import pytest
 from pydantic import ValidationError
 
@@ -13,10 +15,10 @@ from app.schemas import (
     SendTestRequest,
 )
 
-
 # =============================================================================
 # Enum coverage
 # =============================================================================
+
 
 class TestNotificationChannel:
     def test_whatsapp(self):
@@ -49,6 +51,7 @@ class TestNotificationStatus:
 # =============================================================================
 # SendTestRequest validation
 # =============================================================================
+
 
 class TestSendTestRequest:
     def test_valid_whatsapp(self):
@@ -89,6 +92,7 @@ class TestSendTestRequest:
 # MarkSentRequest
 # =============================================================================
 
+
 class TestMarkSentRequest:
     def test_defaults_to_whatsapp(self):
         r = MarkSentRequest()
@@ -106,6 +110,7 @@ class TestMarkSentRequest:
 # =============================================================================
 # SendResult
 # =============================================================================
+
 
 class TestSendResult:
     def test_successful_send(self):
@@ -132,6 +137,7 @@ class TestSendResult:
 # NotificationLogResponse (from_attributes)
 # =============================================================================
 
+
 class TestNotificationLogResponse:
     def test_from_mock_object(self, sample_notification_log):
         """Should serialize from an ORM-like object via from_attributes."""
@@ -144,7 +150,7 @@ class TestNotificationLogResponse:
         assert resp.status == "sent"
 
     def test_optional_fields_none(self):
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         resp = NotificationLogResponse(
             id=1,
@@ -154,7 +160,7 @@ class TestNotificationLogResponse:
             status="pending",
             recipient="+353831234567",
             message_body="Hello",
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         )
         assert resp.job_id is None
         assert resp.customer_id is None

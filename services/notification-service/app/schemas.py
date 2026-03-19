@@ -1,17 +1,17 @@
 """Pydantic schemas for the notification service."""
 
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class NotificationChannel(str, Enum):
+class NotificationChannel(StrEnum):
     WHATSAPP = "whatsapp"
     EMAIL = "email"
 
 
-class NotificationType(str, Enum):
+class NotificationType(StrEnum):
     REMINDER_24H = "reminder_24h"
     REMINDER_1H = "reminder_1h"
     ON_THE_WAY = "on_the_way"
@@ -19,7 +19,7 @@ class NotificationType(str, Enum):
     TEST = "test"
 
 
-class NotificationStatus(str, Enum):
+class NotificationStatus(StrEnum):
     PENDING = "pending"
     SENT = "sent"
     DELIVERED = "delivered"

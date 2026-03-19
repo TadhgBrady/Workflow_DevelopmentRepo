@@ -17,7 +17,6 @@ import logging
 
 import redis.asyncio as aioredis
 
-from common.config import settings
 from common.redis import get_redis
 
 logger = logging.getLogger(__name__)

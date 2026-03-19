@@ -12,7 +12,9 @@ from common.auth import (
 from common.config import settings
 
 _auth_url = getattr(settings, "auth_service_url", "http://auth-service:8005")
-_user_svc_url = getattr(settings, "user_service_url", "http://user-db-access-service:8001")
+_user_svc_url = getattr(
+    settings, "user_service_url", "http://user-db-access-service:8001"
+)
 
 get_current_user, require_role, require_superadmin, require_permission = (
     create_auth_dependencies(auth_service_url=_auth_url, user_service_url=_user_svc_url)

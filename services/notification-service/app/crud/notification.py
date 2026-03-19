@@ -10,7 +10,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models.notification_log import NotificationLog
 
-
 # -- Create -------------------------------------------------------------------
 
 
@@ -82,16 +81,12 @@ async def get_notification_log(
     """Paginated notification log for a tenant."""
     base = select(NotificationLog).where(NotificationLog.owner_id == owner_id)
 
-    count_result = await db.execute(
-        select(func.count()).select_from(base.subquery())
-    )
+    count_result = await db.execute(select(func.count()).select_from(base.subquery()))
     total: int = count_result.scalar_one()
 
     offset = (page - 1) * per_page
     result = await db.execute(
-        base.order_by(NotificationLog.created_at.desc())
-        .offset(offset)
-        .limit(per_page)
+        base.order_by(NotificationLog.created_at.desc()).offset(offset).limit(per_page)
     )
     items = list(result.scalars().all())
     return items, total
@@ -168,7 +163,7 @@ async def mark_failed(
     log.retry_count += 1
 
     if log.retry_count < 3:
-        backoff_seconds = 5 ** log.retry_count  # 5, 25, 125
+        backoff_seconds = 5**log.retry_count  # 5, 25, 125
         log.next_retry_at = datetime.now(UTC) + timedelta(seconds=backoff_seconds)
 
     await db.commit()

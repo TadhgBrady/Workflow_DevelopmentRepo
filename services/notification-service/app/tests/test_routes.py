@@ -3,10 +3,9 @@
 Uses FastAPI TestClient with mocked auth and database dependencies.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import pytest
 from fastapi.testclient import TestClient
 
 
@@ -41,7 +40,7 @@ class TestMarkSentEndpoint:
         log_obj.retry_count = 0
         log_obj.sent_at = None
         log_obj.delivered_at = None
-        log_obj.created_at = datetime.now(timezone.utc)
+        log_obj.created_at = datetime.now(UTC)
         mock_create.return_value = log_obj
 
         resp = test_client.post(
@@ -80,9 +79,9 @@ class TestNotificationLogEndpoint:
         log1.external_message_id = "SM123"
         log1.error_message = None
         log1.retry_count = 0
-        log1.sent_at = datetime.now(timezone.utc)
+        log1.sent_at = datetime.now(UTC)
         log1.delivered_at = None
-        log1.created_at = datetime.now(timezone.utc)
+        log1.created_at = datetime.now(UTC)
         mock_get_log.return_value = ([log1], 1)
 
         resp = test_client.get("/api/v1/notifications/log?page=1&per_page=10")
@@ -107,7 +106,9 @@ class TestSendTestEndpoint:
 
     @patch("app.api.routes.create_notification_log", new_callable=AsyncMock)
     @patch("app.api.routes.get_adapter")
-    def test_send_whatsapp_test(self, mock_get_adapter, mock_create, test_client: TestClient):
+    def test_send_whatsapp_test(
+        self, mock_get_adapter, mock_create, test_client: TestClient
+    ):
         from app.schemas import SendResult
 
         mock_adapter = AsyncMock()
@@ -135,7 +136,9 @@ class TestSendTestEndpoint:
 
     @patch("app.api.routes.create_notification_log", new_callable=AsyncMock)
     @patch("app.api.routes.get_adapter")
-    def test_send_email_test(self, mock_get_adapter, mock_create, test_client: TestClient):
+    def test_send_email_test(
+        self, mock_get_adapter, mock_create, test_client: TestClient
+    ):
         from app.schemas import SendResult
 
         mock_adapter = AsyncMock()

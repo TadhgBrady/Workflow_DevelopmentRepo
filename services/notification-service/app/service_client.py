@@ -30,7 +30,9 @@ async def close_http_client() -> None:
 
 def _get_client() -> httpx.AsyncClient:
     if _client is None:
-        raise RuntimeError("HTTP client not initialised — call init_http_client() first")
+        raise RuntimeError(
+            "HTTP client not initialised — call init_http_client() first"
+        )
     return _client
 
 
@@ -55,7 +57,11 @@ async def get_upcoming_jobs(
             headers={"Authorization": f"Bearer {token}"},
         )
         if resp.status_code == 200:
-            return resp.json() if isinstance(resp.json(), list) else resp.json().get("items", [])
+            return (
+                resp.json()
+                if isinstance(resp.json(), list)
+                else resp.json().get("items", [])
+            )
     except httpx.HTTPError:
         logger.exception("Failed to fetch upcoming jobs")
     return []

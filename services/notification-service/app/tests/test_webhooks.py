@@ -4,19 +4,16 @@ Covers signature validation, status mapping, missing fields,
 delivered_at timestamp logic, and unknown MessageSid handling.
 """
 
-import os
-from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import pytest
 from fastapi.testclient import TestClient
 
 from app.api.webhooks import _STATUS_MAP, _validate_twilio_signature
 
-
 # =============================================================================
 # Twilio Signature Validation
 # =============================================================================
+
 
 class TestTwilioSignatureValidation:
     """Tests for _validate_twilio_signature helper."""
@@ -79,7 +76,10 @@ class TestTwilioSignatureValidation:
         request.headers = {}
         request.url = "https://example.com/webhooks/twilio"
 
-        with patch("twilio.request_validator.RequestValidator", side_effect=RuntimeError("boom")):
+        with patch(
+            "twilio.request_validator.RequestValidator",
+            side_effect=RuntimeError("boom"),
+        ):
             result = _validate_twilio_signature(request, {})
             assert result is False
 
@@ -87,6 +87,7 @@ class TestTwilioSignatureValidation:
 # =============================================================================
 # Status Mapping
 # =============================================================================
+
 
 class TestStatusMapping:
     """Tests for the Twilio → internal status map."""
@@ -118,6 +119,7 @@ class TestStatusMapping:
 # =============================================================================
 # Webhook Endpoint (through TestClient)
 # =============================================================================
+
 
 class TestTwilioWebhookEndpoint:
     """Integration-style tests for the webhook route via TestClient."""

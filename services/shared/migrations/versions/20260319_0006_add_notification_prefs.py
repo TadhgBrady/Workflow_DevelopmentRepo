@@ -19,7 +19,9 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     op.add_column(
         "customers",
-        sa.Column("notify_whatsapp", sa.Boolean, nullable=False, server_default="false"),
+        sa.Column(
+            "notify_whatsapp", sa.Boolean, nullable=False, server_default="false"
+        ),
     )
     op.add_column(
         "customers",
