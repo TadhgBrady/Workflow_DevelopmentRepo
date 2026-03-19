@@ -863,6 +863,10 @@ gitleaks-scan:
 integration-tests:
   stage: integration
   image: ${IMG_PFX}docker:27
+  services:
+    - name: ${IMG_PFX}docker:27-dind
+      alias: docker
+      command: ["--tls=false"]
   needs: []
   retry:
     max: 1
@@ -870,7 +874,6 @@ integration-tests:
       - runner_system_failure
       - stuck_or_timeout_failure
   variables:
-    DOCKER_HOST: unix:///var/run/docker.sock
     DOCKER_TLS_CERTDIR: ""
     DOCKER_BUILDKIT: "1"
     COMPOSE_DOCKER_CLI_BUILD: "1"
@@ -878,6 +881,25 @@ integration-tests:
     BUILDKIT_PROGRESS: "plain"
   before_script: []
   script:
+    # Auto-detect Docker endpoint (host socket vs DinD service)
+    - |
+      if docker info >/dev/null 2>&1; then
+        echo "✅ Docker available via default socket"
+      else
+        echo "Socket not available, waiting for DinD on tcp://docker:2375..."
+        export DOCKER_HOST=tcp://docker:2375
+        for i in $(seq 1 15); do
+          if docker info >/dev/null 2>&1; then break; fi
+          sleep 2
+        done
+        if docker info >/dev/null 2>&1; then
+          echo "✅ Docker available via DinD (tcp://docker:2375)"
+        else
+          echo "❌ Cannot connect to any Docker daemon"
+          exit 1
+        fi
+      fi
+
     - docker compose version
 
     # Authenticate to Docker Hub for base image pulls (avoids rate limits)
@@ -959,6 +981,10 @@ integration-tests:
 integration-tests-main:
   stage: integration
   image: ${IMG_PFX}docker:27
+  services:
+    - name: ${IMG_PFX}docker:27-dind
+      alias: docker
+      command: ["--tls=false"]
   needs:
     - build-scan
   retry:
@@ -967,11 +993,29 @@ integration-tests-main:
       - runner_system_failure
       - stuck_or_timeout_failure
   variables:
-    DOCKER_HOST: unix:///var/run/docker.sock
     DOCKER_TLS_CERTDIR: ""
     BUILDKIT_PROGRESS: "plain"
   before_script: []
   script:
+    # Auto-detect Docker endpoint (host socket vs DinD service)
+    - |
+      if docker info >/dev/null 2>&1; then
+        echo "✅ Docker available via default socket"
+      else
+        echo "Socket not available, waiting for DinD on tcp://docker:2375..."
+        export DOCKER_HOST=tcp://docker:2375
+        for i in $(seq 1 15); do
+          if docker info >/dev/null 2>&1; then break; fi
+          sleep 2
+        done
+        if docker info >/dev/null 2>&1; then
+          echo "✅ Docker available via DinD (tcp://docker:2375)"
+        else
+          echo "❌ Cannot connect to any Docker daemon"
+          exit 1
+        fi
+      fi
+
     - docker compose version
 
     # Authenticate to Docker Hub for base image pulls (avoids rate limits)
