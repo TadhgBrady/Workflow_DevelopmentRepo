@@ -1792,7 +1792,7 @@ update-manifests:
         echo ""
       else
         # Commit with descriptive message including commit info
-        COMMIT_MSG="chore: update dev image tag to $IMAGE_VERSION
+        COMMIT_MSG="chore: update dev image tag to $IMAGE_VERSION [skip ci]
 
         Triggered by build-scan-push job (commit: $CI_COMMIT_SHORT_SHA)
         Source branch: $CI_COMMIT_BRANCH
