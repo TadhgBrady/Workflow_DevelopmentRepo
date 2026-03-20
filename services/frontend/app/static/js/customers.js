@@ -65,6 +65,8 @@ function customersApp() {
             last_name: '',
             email: '',
             phone: '',
+            notify_whatsapp: false,
+            notify_email: false,
             company: '',
             address: '',
             eircode: '',
@@ -368,6 +370,8 @@ function customersApp() {
                 this.form.eircode = data.eircode || '';
                 this.form.latitude = data.latitude || null;
                 this.form.longitude = data.longitude || null;
+                this.form.notify_whatsapp = data.notify_whatsapp || false;
+                this.form.notify_email = data.notify_email || false;
 
                 // Render map preview if coordinates are available
                 if (data.latitude && data.longitude && window.mapsReady) {
@@ -400,6 +404,8 @@ function customersApp() {
                 last_name: '',
                 email: '',
                 phone: '',
+                notify_whatsapp: false,
+                notify_email: false,
                 company: '',
                 address: '',
                 eircode: '',
@@ -444,6 +450,8 @@ function customersApp() {
             };
             if (this.form.email.trim()) payload.email = this.form.email.trim();
             if (this.form.phone.trim()) payload.phone = this.form.phone.trim();
+            payload.notify_whatsapp = !!this.form.notify_whatsapp;
+            payload.notify_email = !!this.form.notify_email;
             if (this.form.company.trim()) payload.company = this.form.company.trim();
             if (this.form.address.trim()) payload.address = this.form.address.trim();
             if (this.form.eircode.trim()) payload.eircode = this.form.eircode.trim();

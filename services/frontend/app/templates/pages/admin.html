@@ -483,6 +483,188 @@
                 </div>
 
             </div>
+
+            {# ============================================================== #}
+            {# WhatsApp Notification Settings (Twilio Tier 2)                  #}
+            {# ============================================================== #}
+            <div class="flex items-center justify-between mt-8 mb-4">
+                <div>
+                    <h2 class="text-lg font-semibold text-gray-900">WhatsApp Notifications</h2>
+                    <p class="mt-1 text-xs text-gray-500">Configure Twilio-powered automated WhatsApp messaging (Tier 2)</p>
+                </div>
+                <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
+                      :class="getSettingValue('whatsapp.tier2_enabled', 'enabled') ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'"
+                      x-text="getSettingValue('whatsapp.tier2_enabled', 'enabled') ? 'Active' : 'Inactive'"></span>
+            </div>
+
+            <div class="space-y-4">
+                <!-- Tier 2 Enable Toggle -->
+                <div class="bg-white shadow rounded-lg px-6 py-5">
+                    <div class="flex items-center justify-between">
+                        <div class="flex-1">
+                            <h3 class="text-sm font-semibold text-gray-900">Automated WhatsApp (Tier 2)</h3>
+                            <p class="mt-1 text-xs text-gray-500">Enable fully automated WhatsApp messaging via Twilio. When disabled, employees use manual wa.me links (Tier 1).</p>
+                        </div>
+                        <div class="flex items-center space-x-3">
+                            <span class="text-sm font-medium"
+                                  :class="getSettingValue('whatsapp.tier2_enabled', 'enabled') ? 'text-green-600' : 'text-gray-500'"
+                                  x-text="getSettingValue('whatsapp.tier2_enabled', 'enabled') ? 'Enabled' : 'Disabled'"></span>
+                            <button @click="toggleWhatsAppTier2()" type="button" role="switch"
+                                    :aria-checked="getSettingValue('whatsapp.tier2_enabled', 'enabled')"
+                                    :class="getSettingValue('whatsapp.tier2_enabled', 'enabled') ? 'bg-teal-500' : 'bg-gray-200'"
+                                    class="relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2">
+                                <span aria-hidden="true"
+                                      :class="getSettingValue('whatsapp.tier2_enabled', 'enabled') ? 'translate-x-5' : 'translate-x-0'"
+                                      class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out"></span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Twilio Credentials (shown when Tier 2 is enabled) -->
+                <div x-show="getSettingValue('whatsapp.tier2_enabled', 'enabled')" x-cloak class="space-y-4">
+
+                    <!-- Account SID -->
+                    <div class="bg-white shadow rounded-lg px-6 py-5">
+                        <div class="flex items-center justify-between">
+                            <div class="flex-1 mr-4">
+                                <h3 class="text-sm font-semibold text-gray-900">Twilio Account SID</h3>
+                                <p class="mt-1 text-xs text-gray-500">Your Twilio Account SID (starts with AC)</p>
+                            </div>
+                            <div class="w-72">
+                                <input type="text"
+                                       :value="getSettingValue('whatsapp.twilio_account_sid', 'value') || ''"
+                                       @change="updateSetting('whatsapp.twilio_account_sid', {value: $event.target.value.trim()}, $event.target)"
+                                       placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm font-mono">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Auth Token -->
+                    <div class="bg-white shadow rounded-lg px-6 py-5">
+                        <div class="flex items-center justify-between">
+                            <div class="flex-1 mr-4">
+                                <h3 class="text-sm font-semibold text-gray-900">Twilio Auth Token</h3>
+                                <p class="mt-1 text-xs text-gray-500">Stored encrypted at rest. Value is masked after saving.</p>
+                            </div>
+                            <div class="w-72">
+                                <input type="password"
+                                       :value="getSettingValue('whatsapp.twilio_auth_token', 'value') || ''"
+                                       @change="updateSetting('whatsapp.twilio_auth_token', {value: $event.target.value.trim()}, $event.target)"
+                                       placeholder="••••••••••••••••"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm font-mono">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Phone Number -->
+                    <div class="bg-white shadow rounded-lg px-6 py-5">
+                        <div class="flex items-center justify-between">
+                            <div class="flex-1 mr-4">
+                                <h3 class="text-sm font-semibold text-gray-900">Twilio WhatsApp Number</h3>
+                                <p class="mt-1 text-xs text-gray-500">The Twilio-registered WhatsApp sender number in E.164 format</p>
+                            </div>
+                            <div class="w-72">
+                                <input type="tel"
+                                       :value="getSettingValue('whatsapp.twilio_phone_number', 'value') || ''"
+                                       @change="updateSetting('whatsapp.twilio_phone_number', {value: $event.target.value.trim()}, $event.target)"
+                                       placeholder="+14155238886"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm font-mono">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Monthly Limit -->
+                    <div class="bg-white shadow rounded-lg px-6 py-5">
+                        <div class="flex items-center justify-between">
+                            <div class="flex-1 mr-4">
+                                <h3 class="text-sm font-semibold text-gray-900">Monthly Message Limit</h3>
+                                <p class="mt-1 text-xs text-gray-500">Maximum automated WhatsApp messages per month (0 = unlimited)</p>
+                            </div>
+                            <div class="flex items-center space-x-3">
+                                <input type="number" min="0" max="100000" step="100"
+                                       :value="getSettingValue('whatsapp.monthly_limit', 'value') || 0"
+                                       @change="updateSetting('whatsapp.monthly_limit', {value: parseInt($event.target.value)}, $event.target)"
+                                       class="w-28 rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm">
+                                <span class="text-xs text-gray-500">msg/month</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    {# Content Template SIDs #}
+                    <div class="bg-white shadow rounded-lg px-6 py-5">
+                        <h3 class="text-sm font-semibold text-gray-900 mb-1">Content Template SIDs</h3>
+                        <p class="text-xs text-gray-500 mb-4">Twilio Content API template identifiers for each notification type</p>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-xs font-medium text-gray-600 mb-1">24-Hour Reminder</label>
+                                <input type="text"
+                                       :value="getSettingValue('whatsapp.content_sid_reminder_24h', 'value') || ''"
+                                       @change="updateSetting('whatsapp.content_sid_reminder_24h', {value: $event.target.value.trim()}, $event.target)"
+                                       placeholder="HXxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-xs font-mono">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-600 mb-1">1-Hour Reminder</label>
+                                <input type="text"
+                                       :value="getSettingValue('whatsapp.content_sid_reminder_1h', 'value') || ''"
+                                       @change="updateSetting('whatsapp.content_sid_reminder_1h', {value: $event.target.value.trim()}, $event.target)"
+                                       placeholder="HXxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-xs font-mono">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-600 mb-1">On The Way</label>
+                                <input type="text"
+                                       :value="getSettingValue('whatsapp.content_sid_on_the_way', 'value') || ''"
+                                       @change="updateSetting('whatsapp.content_sid_on_the_way', {value: $event.target.value.trim()}, $event.target)"
+                                       placeholder="HXxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-xs font-mono">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-600 mb-1">Job Completed</label>
+                                <input type="text"
+                                       :value="getSettingValue('whatsapp.content_sid_completed', 'value') || ''"
+                                       @change="updateSetting('whatsapp.content_sid_completed', {value: $event.target.value.trim()}, $event.target)"
+                                       placeholder="HXxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-xs font-mono">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Test Configuration -->
+                    <div class="bg-white shadow rounded-lg px-6 py-5">
+                        <div class="flex items-center justify-between">
+                            <div class="flex-1">
+                                <h3 class="text-sm font-semibold text-gray-900">Test Configuration</h3>
+                                <p class="mt-1 text-xs text-gray-500">Send a test WhatsApp message to verify your Twilio credentials are working</p>
+                            </div>
+                            <div class="flex items-center space-x-3">
+                                <input type="tel" x-model="testWhatsAppNumber"
+                                       placeholder="+353851234567"
+                                       class="w-44 rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm font-mono">
+                                <button @click="testWhatsAppConfig()"
+                                        :disabled="testingWhatsApp || !testWhatsAppNumber.trim()"
+                                        class="inline-flex items-center px-4 py-2 bg-teal-500 text-white text-sm font-medium rounded-md hover:bg-teal-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
+                                    <svg x-show="!testingWhatsApp" class="h-4 w-4 mr-1.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/>
+                                    </svg>
+                                    <svg x-show="testingWhatsApp" class="animate-spin h-4 w-4 mr-1.5" fill="none" viewBox="0 0 24 24">
+                                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                                    </svg>
+                                    <span x-text="testingWhatsApp ? 'Sending…' : 'Send Test'"></span>
+                                </button>
+                            </div>
+                        </div>
+                        <!-- Test result feedback -->
+                        <div x-show="testWhatsAppResult" x-cloak class="mt-3 rounded-md p-3 text-sm"
+                             :class="testWhatsAppResult === 'success' ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'">
+                            <span x-text="testWhatsAppResult === 'success' ? 'Test message sent successfully!' : testWhatsAppError"></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </div>
 
     </div>

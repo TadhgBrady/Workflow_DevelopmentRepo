@@ -38,6 +38,15 @@ function adminApp() {
         /** @type {Array<Object>} Platform settings */
         platformSettings: [],
 
+        /** @type {string} Phone number for WhatsApp test */
+        testWhatsAppNumber: '',
+        /** @type {boolean} Whether a WhatsApp test is in flight */
+        testingWhatsApp: false,
+        /** @type {string|null} 'success' or 'error' after test */
+        testWhatsAppResult: null,
+        /** @type {string|null} Error detail from failed test */
+        testWhatsAppError: null,
+
         /** @type {boolean} Create org modal visibility */
         showCreateOrgModal: false,
         /** @type {Object} New organization form data */
@@ -287,6 +296,56 @@ function adminApp() {
                 await this.loadSettings(); // Reload to get updated timestamp
             } catch (err) {
                 this.error = err.message || 'Failed to toggle maintenance mode';
+            }
+        },
+
+        /**
+         * Toggle WhatsApp Tier 2 (automated messaging) on/off.
+         * @returns {Promise<void>}
+         */
+        async toggleWhatsAppTier2() {
+            const current = this.getSettingValue('whatsapp.tier2_enabled', 'enabled');
+            try {
+                const resp = await authFetch('/api/admin/settings/whatsapp.tier2_enabled', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ value: { enabled: !current } }),
+                });
+                if (!resp.ok) throw new Error('Failed to update WhatsApp Tier 2 setting');
+                await this.loadSettings();
+            } catch (err) {
+                this.error = err.message || 'Failed to toggle WhatsApp Tier 2';
+            }
+        },
+
+        /**
+         * Send a test WhatsApp message to verify Twilio configuration.
+         * @returns {Promise<void>}
+         */
+        async testWhatsAppConfig() {
+            if (this.testingWhatsApp || !this.testWhatsAppNumber.trim()) return;
+            this.testingWhatsApp = true;
+            this.testWhatsAppResult = null;
+            this.testWhatsAppError = null;
+            try {
+                const resp = await authFetch('/api/notifications/test', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        channel: 'whatsapp',
+                        recipient: this.testWhatsAppNumber.trim(),
+                    }),
+                });
+                if (!resp.ok) {
+                    const data = await resp.json().catch(() => null);
+                    throw new Error(data?.detail || `Test failed (${resp.status})`);
+                }
+                this.testWhatsAppResult = 'success';
+            } catch (err) {
+                this.testWhatsAppResult = 'error';
+                this.testWhatsAppError = err.message || 'Test failed — check Twilio credentials';
+            } finally {
+                this.testingWhatsApp = false;
             }
         },
 
