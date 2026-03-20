@@ -17,7 +17,12 @@ import logging
 
 import redis.asyncio as aioredis
 
+from common.config import settings as app_settings
+from common.database import AsyncSessionLocal
 from common.redis import get_redis
+
+from ..adapters.factory import get_adapter
+from ..crud.notification import get_retryable_notifications, mark_failed, mark_sent
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +31,12 @@ SCHEDULER_LOCK_TTL = 120  # seconds — must exceed one full loop cycle
 POLL_INTERVAL = 60  # seconds between scheduler runs
 MAX_RETRIES = 3
 BACKOFF_BASE = 5  # seconds: 5^1=5, 5^2=25, 5^3=125
+
+# Channel → (adapter_key, needs_config) mapping for retry resolution
+_CHANNEL_ADAPTER_MAP: dict[str, str] = {
+    "email": "email_smtp",
+    "whatsapp": "whatsapp_link",  # fallback — Twilio retries need stored config
+}
 
 
 async def scheduler_loop() -> None:
@@ -86,6 +97,71 @@ async def _process_retries(redis: aioredis.Redis) -> None:
     ``next_retry_at <= now()``, re-sends via the adapter,
     and updates the log accordingly.
     """
-    logger.debug("Processing retries...")
-    # Implementation ready — will connect once DB session is
-    # injected into the scheduler context.
+    async with AsyncSessionLocal() as db:
+        retryable = await get_retryable_notifications(db)
+        if not retryable:
+            return
+
+        logger.info("Processing %d retryable notifications", len(retryable))
+
+        for log_entry in retryable:
+            adapter_key = _CHANNEL_ADAPTER_MAP.get(log_entry.channel)
+            if not adapter_key:
+                logger.warning(
+                    "No adapter mapping for channel %r — skipping retry for log %s",
+                    log_entry.channel,
+                    log_entry.id,
+                )
+                await mark_failed(db, log_entry, f"No adapter for channel: {log_entry.channel}")
+                continue
+
+            try:
+                # For retries we use env-var config (Tier 3). Full org-level
+                # retry would need stored credentials — a future enhancement.
+                config = None
+                if adapter_key == "email_smtp":
+                    host = getattr(app_settings, "smtp_host", "")
+                    if not host:
+                        logger.warning("SMTP not configured — cannot retry email log %s", log_entry.id)
+                        await mark_failed(db, log_entry, "SMTP not configured for retry")
+                        continue
+                    config = {
+                        "smtp_host": host,
+                        "smtp_port": getattr(app_settings, "smtp_port", 1025),
+                        "smtp_username": getattr(app_settings, "smtp_username", ""),
+                        "smtp_password": getattr(app_settings, "smtp_password", ""),
+                        "from_email": getattr(app_settings, "smtp_from_email", "noreply@example.com"),
+                        "from_name": getattr(app_settings, "smtp_from_name", "CRM Calendar"),
+                        "use_tls": getattr(app_settings, "smtp_use_tls", False),
+                    }
+                adapter = get_adapter(adapter_key, config)
+            except (KeyError, ValueError) as exc:
+                logger.error("Failed to create adapter for retry: %s", exc)
+                await mark_failed(db, log_entry, str(exc))
+                continue
+
+            try:
+                result = await adapter.send(
+                    to=log_entry.recipient,
+                    subject=None,
+                    body=log_entry.message_body,
+                )
+
+                if result.success:
+                    await mark_sent(db, log_entry, result.message_id)
+                    logger.info(
+                        "Retry succeeded for log %s (attempt %d)",
+                        log_entry.id,
+                        log_entry.retry_count + 1,
+                    )
+                else:
+                    await mark_failed(db, log_entry, result.error or "Send failed")
+                    logger.warning(
+                        "Retry failed for log %s (attempt %d): %s",
+                        log_entry.id,
+                        log_entry.retry_count + 1,
+                        result.error,
+                    )
+            except Exception:
+                logger.exception("Unexpected error retrying log %s", log_entry.id)
+                await mark_failed(db, log_entry, "Unexpected error during retry")

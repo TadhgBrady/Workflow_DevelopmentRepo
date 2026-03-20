@@ -381,7 +381,7 @@ services:
       CUSTOMER_BL_SERVICE_URL: http://customer-bl-service:8007
       ADMIN_BL_SERVICE_URL: http://admin-bl-service:8008
       NOTIFICATION_ENCRYPTION_KEY: ${NOTIFICATION_ENCRYPTION_KEY:-generate-a-real-key}
-      SMTP_HOST: ${SMTP_HOST:-mailhog}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
       SMTP_PORT: ${SMTP_PORT:-1025}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
@@ -407,6 +407,8 @@ services:
         condition: service_healthy
       admin-bl-service:
         condition: service_healthy
+      mailpit:
+        condition: service_started
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8011/api/v1/health')"]
       interval: 5s
@@ -449,6 +451,21 @@ services:
       timeout: 3s
       start_period: 10s
       retries: 3
+    networks:
+      - crm_network
+
+  # ===========================================================================
+  # Mailpit — local SMTP server for dev (captures all outbound email)
+  # Web UI: http://localhost:8025
+  # ===========================================================================
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: crm_mailpit
+    restart: unless-stopped
+    ports:
+      - "8025:8025"
+    expose:
+      - "1025"
     networks:
       - crm_network
 

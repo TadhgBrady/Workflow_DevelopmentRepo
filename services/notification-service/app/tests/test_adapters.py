@@ -6,10 +6,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.adapters.base import MessageAdapter
-from app.adapters.email_smtp import EmailSmtpAdapter
+from app.adapters.email_smtp import EmailSmtpAdapter, SmtpConfig
 from app.adapters.factory import ADAPTER_REGISTRY, get_adapter
 from app.adapters.whatsapp_link import WhatsAppLinkAdapter
-from app.adapters.whatsapp_twilio import WhatsAppTwilioAdapter
+from app.adapters.whatsapp_twilio import TwilioConfig, WhatsAppTwilioAdapter
 
 # =============================================================================
 # Adapter Factory
@@ -48,6 +48,16 @@ class TestAdapterFactory:
     def test_get_adapter_unknown_raises_key_error(self):
         with pytest.raises(KeyError, match="Unknown adapter 'nonexistent'"):
             get_adapter("nonexistent")
+
+    def test_get_adapter_twilio_missing_config_raises_value_error(self):
+        """Twilio adapter requires account_sid, auth_token, phone_number."""
+        with pytest.raises(ValueError, match="Invalid config"):
+            get_adapter("whatsapp_twilio", {})
+
+    def test_get_adapter_email_missing_host_raises_value_error(self):
+        """Email adapter requires smtp_host."""
+        with pytest.raises(ValueError, match="Invalid config"):
+            get_adapter("email_smtp", {})
 
     def test_all_adapters_implement_interface(self):
         """Every registered adapter must be a MessageAdapter subclass."""

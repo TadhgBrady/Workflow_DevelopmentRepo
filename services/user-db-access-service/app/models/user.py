@@ -88,6 +88,9 @@ class Organization(Base):
         DateTime(timezone=True), nullable=True
     )
     suspended_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    notification_settings: Mapped[dict | None] = mapped_column(
+        JSON, nullable=True, doc="Per-org notification config (SMTP / WhatsApp overrides)"
+    )
 
     # Timestamps
     created_at: Mapped[datetime] = mapped_column(

@@ -8,6 +8,7 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
 import aiosmtplib
+from pydantic import BaseModel, Field
 
 from ..schemas import SendResult
 from .base import MessageAdapter
@@ -15,27 +16,34 @@ from .base import MessageAdapter
 logger = logging.getLogger(__name__)
 
 
+class SmtpConfig(BaseModel):
+    """Validated SMTP configuration."""
+
+    smtp_host: str = Field(..., min_length=1)
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str = ""
+    smtp_password: str = ""
+    from_email: str = Field(default="noreply@example.com")
+    from_name: str = Field(default="CRM Calendar")
+    use_tls: bool = False
+
+
 class EmailSmtpAdapter(MessageAdapter):
     """Sends email via SMTP (async).
 
-    Config keys:
-        smtp_host: SMTP server hostname
-        smtp_port: SMTP server port (587 for TLS, 1025 for Mailhog)
-        smtp_username: Login username (empty string to skip auth)
-        smtp_password: Login password
-        from_email: Sender email address
-        from_name: Sender display name
-        use_tls: Whether to use STARTTLS (bool)
+    Accepts a ``SmtpConfig`` or a plain dict (validated at init time).
     """
 
-    def __init__(self, config: dict) -> None:
-        self.host = config.get("smtp_host", "localhost")
-        self.port = int(config.get("smtp_port", 587))
-        self.username = config.get("smtp_username", "")
-        self.password = config.get("smtp_password", "")
-        self.from_email = config.get("from_email", "noreply@example.com")
-        self.from_name = config.get("from_name", "CRM Calendar")
-        self.use_tls = config.get("use_tls", False)
+    def __init__(self, config: dict | SmtpConfig) -> None:
+        if not isinstance(config, SmtpConfig):
+            config = SmtpConfig(**config)
+        self.host = config.smtp_host
+        self.port = config.smtp_port
+        self.username = config.smtp_username
+        self.password = config.smtp_password
+        self.from_email = config.from_email
+        self.from_name = config.from_name
+        self.use_tls = config.use_tls
 
     async def send(
         self,

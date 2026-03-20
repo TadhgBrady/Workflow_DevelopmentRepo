@@ -74,6 +74,13 @@ class OrganizationUpdateRequest(BaseModel):
     max_customers: int | None = Field(None, ge=1)
     is_active: bool | None = None
     suspended_reason: str | None = Field(None, max_length=500)
+    notification_settings: dict | None = Field(
+        None,
+        description=(
+            "Per-org notification overrides. Structure: "
+            "{use_custom_smtp: bool, smtp: {...}, use_custom_whatsapp: bool, whatsapp: {...}}"
+        ),
+    )
 
 
 class OrganizationResponse(BaseModel):
@@ -91,6 +98,7 @@ class OrganizationResponse(BaseModel):
     is_active: bool
     suspended_at: datetime | None = None
     suspended_reason: str | None = None
+    notification_settings: dict | None = None
     created_at: datetime
     updated_at: datetime
 

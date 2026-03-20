@@ -132,9 +132,10 @@
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-200">
                         <template x-for="org in organizations" :key="org.id">
-                            <tr class="hover:bg-gray-50 transition-colors">
+                            <tr class="hover:bg-gray-50 transition-colors cursor-pointer"
+                                @click="viewOrgDetail(org.id)">
                                 <td class="px-6 py-4 whitespace-nowrap">
-                                    <div class="text-sm font-medium text-gray-900" x-text="org.name"></div>
+                                    <div class="text-sm font-medium text-teal-700 hover:text-teal-900" x-text="org.name"></div>
                                     <div class="text-xs text-gray-500" x-text="org.billing_email || '—'"></div>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap">
@@ -1040,6 +1041,177 @@
                         </button>
                     </div>
                 </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============================================================ -->
+    <!-- Organization Detail / Notification Settings Modal             -->
+    <!-- ============================================================ -->
+    <div x-show="showOrgDetailModal" x-cloak
+         class="fixed inset-0 z-50 overflow-y-auto"
+         @keydown.escape.window="showOrgDetailModal = false">
+        <div class="flex min-h-full items-end justify-center p-4 text-center sm:items-center sm:p-0">
+            <div class="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity"
+                 @click="showOrgDetailModal = false"></div>
+
+            <div class="relative transform rounded-lg bg-white px-4 pb-4 pt-5 text-left shadow-xl sm:my-8 sm:w-full sm:max-w-2xl sm:p-6 max-h-[90vh] overflow-y-auto">
+                <div class="flex items-center justify-between mb-6">
+                    <div>
+                        <h3 class="text-lg font-semibold text-gray-900" x-text="orgDetail?.name || 'Organization'"></h3>
+                        <p class="text-sm text-gray-500" x-text="'Slug: ' + (orgDetail?.slug || '')"></p>
+                    </div>
+                    <button @click="showOrgDetailModal = false" class="text-gray-400 hover:text-gray-500">
+                        <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                        </svg>
+                    </button>
+                </div>
+
+                <!-- Org Info Summary -->
+                <div class="bg-gray-50 rounded-lg p-4 mb-6">
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
+                        <div>
+                            <span class="block text-xs text-gray-500">Plan</span>
+                            <span class="font-medium capitalize" x-text="orgDetail?.billing_plan || '—'"></span>
+                        </div>
+                        <div>
+                            <span class="block text-xs text-gray-500">Status</span>
+                            <span class="font-medium" :class="orgDetail?.is_active ? 'text-green-600' : 'text-red-600'"
+                                  x-text="orgDetail?.is_active ? 'Active' : 'Suspended'"></span>
+                        </div>
+                        <div>
+                            <span class="block text-xs text-gray-500">Max Users</span>
+                            <span class="font-medium" x-text="orgDetail?.max_users || '—'"></span>
+                        </div>
+                        <div>
+                            <span class="block text-xs text-gray-500">Max Customers</span>
+                            <span class="font-medium" x-text="orgDetail?.max_customers || '—'"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ===================== SMTP Settings ===================== -->
+                <div class="border rounded-lg mb-6">
+                    <div class="px-4 py-3 bg-gray-50 rounded-t-lg border-b">
+                        <div class="flex items-center justify-between">
+                            <h4 class="text-sm font-semibold text-gray-900">Email (SMTP) Settings</h4>
+                            <div class="flex items-center space-x-3">
+                                <span class="text-xs font-medium"
+                                      :class="orgNotif.use_custom_smtp ? 'text-teal-600' : 'text-gray-500'"
+                                      x-text="orgNotif.use_custom_smtp ? 'Custom' : 'Platform Default'"></span>
+                                <button @click="orgNotif.use_custom_smtp = !orgNotif.use_custom_smtp" type="button" role="switch"
+                                        :class="orgNotif.use_custom_smtp ? 'bg-teal-500' : 'bg-gray-200'"
+                                        class="relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2">
+                                    <span :class="orgNotif.use_custom_smtp ? 'translate-x-5' : 'translate-x-0'"
+                                          class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out"></span>
+                                </button>
+                            </div>
+                        </div>
+                        <p class="text-xs text-gray-500 mt-1" x-text="orgNotif.use_custom_smtp ? 'This organization uses its own SMTP credentials.' : 'Using the global platform SMTP settings.'"></p>
+                    </div>
+
+                    <div x-show="orgNotif.use_custom_smtp" x-cloak class="p-4 space-y-3">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-medium text-gray-600 mb-1">SMTP Host</label>
+                                <input type="text" x-model="orgNotif.smtp.host" placeholder="smtp.gmail.com"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm font-mono">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-600 mb-1">SMTP Port</label>
+                                <input type="number" x-model.number="orgNotif.smtp.port" placeholder="587"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-600 mb-1">Username</label>
+                                <input type="text" x-model="orgNotif.smtp.username" placeholder="you@gmail.com"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm font-mono">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-600 mb-1">Password / App Password</label>
+                                <input type="password" x-model="orgNotif.smtp.password" placeholder="••••••••"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm font-mono">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-600 mb-1">From Email</label>
+                                <input type="email" x-model="orgNotif.smtp.from_email" placeholder="noreply@example.com"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm font-mono">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-600 mb-1">From Name</label>
+                                <input type="text" x-model="orgNotif.smtp.from_name" placeholder="My Company"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm">
+                            </div>
+                        </div>
+                        <div class="flex items-center space-x-3 pt-1">
+                            <label class="text-xs font-medium text-gray-600">Use STARTTLS</label>
+                            <button @click="orgNotif.smtp.use_tls = !orgNotif.smtp.use_tls" type="button" role="switch"
+                                    :class="orgNotif.smtp.use_tls ? 'bg-teal-500' : 'bg-gray-200'"
+                                    class="relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none">
+                                <span :class="orgNotif.smtp.use_tls ? 'translate-x-4' : 'translate-x-0'"
+                                      class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out"></span>
+                            </button>
+                            <span class="text-xs text-gray-500" x-text="orgNotif.smtp.use_tls ? 'On' : 'Off'"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ===================== WhatsApp Settings ===================== -->
+                <div class="border rounded-lg mb-6">
+                    <div class="px-4 py-3 bg-gray-50 rounded-t-lg border-b">
+                        <div class="flex items-center justify-between">
+                            <h4 class="text-sm font-semibold text-gray-900">WhatsApp Settings</h4>
+                            <div class="flex items-center space-x-3">
+                                <span class="text-xs font-medium"
+                                      :class="orgNotif.use_custom_whatsapp ? 'text-teal-600' : 'text-gray-500'"
+                                      x-text="orgNotif.use_custom_whatsapp ? 'Custom' : 'Platform Default'"></span>
+                                <button @click="orgNotif.use_custom_whatsapp = !orgNotif.use_custom_whatsapp" type="button" role="switch"
+                                        :class="orgNotif.use_custom_whatsapp ? 'bg-teal-500' : 'bg-gray-200'"
+                                        class="relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2">
+                                    <span :class="orgNotif.use_custom_whatsapp ? 'translate-x-5' : 'translate-x-0'"
+                                          class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out"></span>
+                                </button>
+                            </div>
+                        </div>
+                        <p class="text-xs text-gray-500 mt-1" x-text="orgNotif.use_custom_whatsapp ? 'This organization uses its own Twilio credentials.' : 'Using the global platform WhatsApp settings.'"></p>
+                    </div>
+
+                    <div x-show="orgNotif.use_custom_whatsapp" x-cloak class="p-4 space-y-3">
+                        <div class="grid grid-cols-1 gap-3">
+                            <div>
+                                <label class="block text-xs font-medium text-gray-600 mb-1">Twilio Account SID</label>
+                                <input type="text" x-model="orgNotif.whatsapp.account_sid" placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm font-mono">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-600 mb-1">Twilio Auth Token</label>
+                                <input type="password" x-model="orgNotif.whatsapp.auth_token" placeholder="••••••••••••••••"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm font-mono">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-600 mb-1">WhatsApp Phone Number (E.164)</label>
+                                <input type="tel" x-model="orgNotif.whatsapp.phone_number" placeholder="+14155238886"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm font-mono">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Save / Cancel -->
+                <div class="flex justify-end space-x-3">
+                    <button type="button" @click="showOrgDetailModal = false"
+                            class="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
+                        Cancel
+                    </button>
+                    <button @click="saveOrgNotificationSettings()"
+                            :disabled="savingOrgNotif"
+                            :class="savingOrgNotif ? 'opacity-50 cursor-not-allowed' : 'hover:bg-teal-600'"
+                            class="px-4 py-2 bg-teal-500 text-white rounded-md text-sm font-medium transition-colors">
+                        <span x-show="!savingOrgNotif">Save Notification Settings</span>
+                        <span x-show="savingOrgNotif">Saving…</span>
+                    </button>
+                </div>
             </div>
         </div>
     </div>

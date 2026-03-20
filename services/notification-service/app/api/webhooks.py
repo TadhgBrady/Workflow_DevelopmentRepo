@@ -41,15 +41,9 @@ def _validate_twilio_signature(request: Request, form_data: dict) -> bool:
     """
     auth_token = os.environ.get("TWILIO_AUTH_TOKEN", "")
     if not auth_token:
-        # Only allow unsigned requests in dev mode — reject in production
-        debug = os.environ.get("DEBUG", "false").lower() in ("true", "1", "yes")
-        if debug:
-            logger.warning(
-                "TWILIO_AUTH_TOKEN not set — skipping signature validation (DEBUG mode)"
-            )
-            return True
         logger.error(
-            "TWILIO_AUTH_TOKEN not set — rejecting webhook (set DEBUG=true to bypass)"
+            "TWILIO_AUTH_TOKEN not set — rejecting webhook. "
+            "Configure the auth token to receive Twilio callbacks."
         )
         return False
 

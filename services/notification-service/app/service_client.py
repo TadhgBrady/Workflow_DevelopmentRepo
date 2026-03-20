@@ -57,11 +57,12 @@ async def get_upcoming_jobs(
             headers={"Authorization": f"Bearer {token}"},
         )
         if resp.status_code == 200:
-            return (
-                resp.json()
-                if isinstance(resp.json(), list)
-                else resp.json().get("items", [])
-            )
+            data = resp.json()
+            if isinstance(data, list):
+                return data
+            if isinstance(data, dict):
+                return data.get("items", [])
+            logger.warning("Unexpected response shape from %s: %s", url, type(data))
     except httpx.HTTPError:
         logger.exception("Failed to fetch upcoming jobs")
     return []
@@ -77,7 +78,11 @@ async def get_job(token: str, job_id: int) -> dict[str, Any] | None:
             headers={"Authorization": f"Bearer {token}"},
         )
         if resp.status_code == 200:
-            return resp.json()
+            data = resp.json()
+            if not isinstance(data, dict):
+                logger.warning("Expected dict for job %s, got %s", job_id, type(data))
+                return None
+            return data
     except httpx.HTTPError:
         logger.exception("Failed to fetch job %s", job_id)
     return None
@@ -96,7 +101,13 @@ async def get_customer(token: str, customer_id: int) -> dict[str, Any] | None:
             headers={"Authorization": f"Bearer {token}"},
         )
         if resp.status_code == 200:
-            return resp.json()
+            data = resp.json()
+            if not isinstance(data, dict):
+                logger.warning(
+                    "Expected dict for customer %s, got %s", customer_id, type(data)
+                )
+                return None
+            return data
     except httpx.HTTPError:
         logger.exception("Failed to fetch customer %s", customer_id)
     return None
@@ -116,6 +127,11 @@ async def get_platform_setting(token: str, key: str) -> str | None:
         )
         if resp.status_code == 200:
             data = resp.json()
+            if not isinstance(data, dict):
+                logger.warning(
+                    "Expected dict for setting %s, got %s", key, type(data)
+                )
+                return None
             return data.get("value")
     except httpx.HTTPError:
         logger.exception("Failed to fetch platform setting %s", key)
@@ -135,10 +151,48 @@ async def get_platform_settings_bulk(token: str, prefix: str) -> dict[str, str]:
         if resp.status_code == 200:
             data = resp.json()
             # Response may be {"items": [...], "total": N} or a plain list
-            items = data.get("items", data) if isinstance(data, dict) else data
+            if isinstance(data, dict):
+                items = data.get("items", [])
+            elif isinstance(data, list):
+                items = data
+            else:
+                logger.warning(
+                    "Unexpected response shape for settings prefix %s: %s",
+                    prefix,
+                    type(data),
+                )
+                return {}
             if isinstance(items, list):
-                return {item["key"]: item["value"] for item in items}
-            return data
+                result = {}
+                for item in items:
+                    if isinstance(item, dict) and "key" in item and "value" in item:
+                        result[item["key"]] = item["value"]
+                    else:
+                        logger.warning("Skipping malformed settings item: %s", item)
+                return result
+            return {}
     except httpx.HTTPError:
         logger.exception("Failed to fetch platform settings with prefix %s", prefix)
     return {}
+
+
+async def get_organization(token: str, org_id: int) -> dict[str, Any] | None:
+    """Fetch a single organization (includes notification_settings)."""
+    client = _get_client()
+    url = f"{settings.admin_bl_service_url}/api/v1/admin/organizations/{org_id}"
+    try:
+        resp = await client.get(
+            url,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            if not isinstance(data, dict):
+                logger.warning(
+                    "Expected dict for org %s, got %s", org_id, type(data)
+                )
+                return None
+            return data
+    except httpx.HTTPError:
+        logger.exception("Failed to fetch organization %s", org_id)
+    return None

@@ -80,6 +80,20 @@ function adminApp() {
             confirmPassword: '',
         },
 
+        /** @type {boolean} Org detail modal visibility */
+        showOrgDetailModal: false,
+        /** @type {Object|null} Loaded organization detail */
+        orgDetail: null,
+        /** @type {boolean} Saving org notification settings */
+        savingOrgNotif: false,
+        /** @type {Object} Editable notification overrides for the selected org */
+        orgNotif: {
+            use_custom_smtp: false,
+            smtp: { host: '', port: 587, username: '', password: '', from_email: '', from_name: '', use_tls: false },
+            use_custom_whatsapp: false,
+            whatsapp: { account_sid: '', auth_token: '', phone_number: '' },
+        },
+
         /** @type {boolean} Reason modal visibility */
         reasonModalOpen: false,
         /** @type {string} Reason modal title */
@@ -515,6 +529,84 @@ function adminApp() {
                 this.error = err.message;
             } finally {
                 this.submitting = false;
+            }
+        },
+
+        /**
+         * Open the org detail modal with notification settings.
+         * @param {number} orgId - Organization ID
+         * @returns {Promise<void>}
+         */
+        async viewOrgDetail(orgId) {
+            this.error = null;
+            try {
+                const resp = await authFetch(`/api/admin/organizations/${orgId}`);
+                if (!resp.ok) throw new Error(`Failed to load organization (${resp.status})`);
+                this.orgDetail = await resp.json();
+
+                // Populate orgNotif from saved notification_settings or defaults
+                const ns = this.orgDetail.notification_settings || {};
+                this.orgNotif = {
+                    use_custom_smtp: ns.use_custom_smtp || false,
+                    smtp: {
+                        host: ns.smtp?.host || '',
+                        port: ns.smtp?.port || 587,
+                        username: ns.smtp?.username || '',
+                        password: ns.smtp?.password || '',
+                        from_email: ns.smtp?.from_email || '',
+                        from_name: ns.smtp?.from_name || '',
+                        use_tls: ns.smtp?.use_tls || false,
+                    },
+                    use_custom_whatsapp: ns.use_custom_whatsapp || false,
+                    whatsapp: {
+                        account_sid: ns.whatsapp?.account_sid || '',
+                        auth_token: ns.whatsapp?.auth_token || '',
+                        phone_number: ns.whatsapp?.phone_number || '',
+                    },
+                };
+
+                this.showOrgDetailModal = true;
+            } catch (err) {
+                this.error = err.message || 'Failed to load organization details';
+            }
+        },
+
+        /**
+         * Save the notification settings for the selected organization.
+         * @returns {Promise<void>}
+         */
+        async saveOrgNotificationSettings() {
+            if (this.savingOrgNotif || !this.orgDetail) return;
+            this.savingOrgNotif = true;
+            this.error = null;
+            try {
+                const payload = {
+                    notification_settings: {
+                        use_custom_smtp: this.orgNotif.use_custom_smtp,
+                        smtp: this.orgNotif.use_custom_smtp ? { ...this.orgNotif.smtp } : {},
+                        use_custom_whatsapp: this.orgNotif.use_custom_whatsapp,
+                        whatsapp: this.orgNotif.use_custom_whatsapp ? { ...this.orgNotif.whatsapp } : {},
+                    },
+                };
+
+                const resp = await authFetch(`/api/admin/organizations/${this.orgDetail.id}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                });
+                if (!resp.ok) {
+                    const data = await resp.json().catch(() => null);
+                    throw new Error(data?.detail || `Failed to save (${resp.status})`);
+                }
+
+                this.showOrgDetailModal = false;
+                this.successMessage = `Notification settings saved for ${this.orgDetail.name}.`;
+                await this.loadOrganizations();
+                setTimeout(() => { if (this.successMessage) this.successMessage = null; }, 3000);
+            } catch (err) {
+                this.error = err.message || 'Failed to save notification settings';
+            } finally {
+                this.savingOrgNotif = false;
             }
         },
 

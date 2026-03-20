@@ -2,9 +2,15 @@
 
 All endpoints (except the webhook) require JWT auth and are scoped
 by ``owner_id`` for tenant isolation.
+
+Config resolution follows a 3-tier hierarchy:
+  1. Organization-level overrides (``notification_settings`` on org)
+  2. Platform settings (generic key/value settings managed by superadmin)
+  3. Environment variables (hard-coded fallback via ``common.config``)
 """
 
 import logging
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,6 +35,125 @@ from ..schemas import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# 3-tier configuration resolution helpers
+# ---------------------------------------------------------------------------
+
+
+def _ps_val(settings: dict, key: str, prop: str = "value", default: Any = "") -> Any:
+    """Extract a property from a platform-settings dict entry."""
+    val = settings.get(key, {})
+    return val.get(prop, default) if isinstance(val, dict) else default
+
+
+def _ps_bool(settings: dict, key: str, prop: str = "enabled") -> bool:
+    """Extract a boolean flag from a platform-settings dict entry."""
+    val = settings.get(key, {})
+    return isinstance(val, dict) and bool(val.get(prop, False))
+
+
+async def _resolve_smtp_config(
+    token: str,
+    org_id: int | None,
+) -> dict[str, Any] | None:
+    """Resolve SMTP config using the 3-tier hierarchy.
+
+    Returns a config dict ready for ``get_adapter("email_smtp", config)``,
+    or ``None`` if SMTP is not enabled at any tier.
+    """
+    # --- Tier 1: Organization overrides ---
+    if org_id:
+        org = await service_client.get_organization(token, org_id)
+        if org:
+            ns = org.get("notification_settings") or {}
+            if ns.get("use_custom_smtp") and ns.get("smtp", {}).get("host"):
+                smtp = ns["smtp"]
+                logger.info("SMTP config resolved from org %s", org_id)
+                return {
+                    "smtp_host": smtp["host"],
+                    "smtp_port": int(smtp.get("port", 587)),
+                    "smtp_username": smtp.get("username", ""),
+                    "smtp_password": smtp.get("password", ""),
+                    "from_email": smtp.get("from_email", "noreply@example.com"),
+                    "from_name": smtp.get("from_name", "CRM Calendar"),
+                    "use_tls": smtp.get("use_tls", False),
+                }
+
+    # --- Tier 2: Platform settings ---
+    platform = await service_client.get_platform_settings_bulk(token, "smtp.")
+    if _ps_bool(platform, "smtp.enabled") and _ps_val(platform, "smtp.host"):
+        logger.info("SMTP config resolved from platform settings")
+        return {
+            "smtp_host": _ps_val(platform, "smtp.host"),
+            "smtp_port": int(_ps_val(platform, "smtp.port", default=587)),
+            "smtp_username": _ps_val(platform, "smtp.username"),
+            "smtp_password": _ps_val(platform, "smtp.password"),
+            "from_email": _ps_val(platform, "smtp.from_email") or "noreply@example.com",
+            "from_name": _ps_val(platform, "smtp.from_name") or "CRM Calendar",
+            "use_tls": _ps_bool(platform, "smtp.use_tls"),
+        }
+
+    # --- Tier 3: Environment / config fallback ---
+    from common.config import settings as app_settings
+
+    host = getattr(app_settings, "smtp_host", "")
+    if host:
+        logger.info("SMTP config resolved from environment variables")
+        return {
+            "smtp_host": host,
+            "smtp_port": getattr(app_settings, "smtp_port", 1025),
+            "smtp_username": getattr(app_settings, "smtp_username", ""),
+            "smtp_password": getattr(app_settings, "smtp_password", ""),
+            "from_email": getattr(app_settings, "smtp_from_email", "noreply@example.com"),
+            "from_name": getattr(app_settings, "smtp_from_name", "CRM Calendar"),
+            "use_tls": getattr(app_settings, "smtp_use_tls", False),
+        }
+
+    return None
+
+
+async def _resolve_whatsapp_adapter(
+    token: str,
+    org_id: int | None,
+):
+    """Resolve the WhatsApp adapter using the 3-tier hierarchy.
+
+    Returns an adapter instance (either Twilio or link).
+    """
+    # --- Tier 1: Organization overrides ---
+    if org_id:
+        org = await service_client.get_organization(token, org_id)
+        if org:
+            ns = org.get("notification_settings") or {}
+            wa = ns.get("whatsapp", {})
+            if ns.get("use_custom_whatsapp") and wa.get("account_sid"):
+                logger.info("WhatsApp config resolved from org %s", org_id)
+                return get_adapter("whatsapp_twilio", {
+                    "account_sid": wa["account_sid"],
+                    "auth_token": wa.get("auth_token", ""),
+                    "phone_number": wa.get("phone_number", ""),
+                })
+
+    # --- Tier 2: Platform settings ---
+    wa_settings = await service_client.get_platform_settings_bulk(token, "whatsapp.")
+    if _ps_bool(wa_settings, "whatsapp.tier2_enabled"):
+        sid = _ps_val(wa_settings, "whatsapp.twilio_account_sid")
+        tok = _ps_val(wa_settings, "whatsapp.twilio_auth_token")
+        phone = _ps_val(wa_settings, "whatsapp.twilio_phone_number")
+        if sid and tok and phone:
+            logger.info("WhatsApp config resolved from platform settings")
+            return get_adapter("whatsapp_twilio", {
+                "account_sid": sid,
+                "auth_token": tok,
+                "phone_number": phone,
+            })
+
+    # --- Tier 3: Fallback to wa.me links ---
+    logger.info("WhatsApp using wa.me link fallback (Tier 1)")
+    return get_adapter("whatsapp_link")
+
 
 router = APIRouter(prefix="/api/v1/notifications", tags=["notifications"])
 
@@ -95,86 +220,28 @@ async def send_test_notification(
     db: AsyncSession = Depends(get_async_db),
     user: CurrentUser = Depends(get_current_user),
 ):
-    """Send a test notification (email or WhatsApp) to verify configuration."""
+    """Send a test notification (email or WhatsApp) to verify configuration.
+
+    Test notifications are always platform-level (no org override) since
+    they are triggered from the superadmin settings page.
+    """
+    auth_header = request.headers.get("authorization", "")
+    token = auth_header.removeprefix("Bearer ").strip() if auth_header else ""
+
     if body.channel.value == "whatsapp":
-        # Check if Tier 2 (Twilio) is enabled in platform settings
-        auth_header = request.headers.get("authorization", "")
-        token = auth_header.removeprefix("Bearer ").strip() if auth_header else ""
-
-        wa_settings = await service_client.get_platform_settings_bulk(token, "whatsapp.")
-        tier2_val = wa_settings.get("whatsapp.tier2_enabled")
-        tier2_enabled = isinstance(tier2_val, dict) and tier2_val.get("enabled", False)
-
-        if tier2_enabled:
-            sid_val = wa_settings.get("whatsapp.twilio_account_sid", {})
-            tok_val = wa_settings.get("whatsapp.twilio_auth_token", {})
-            phone_val = wa_settings.get("whatsapp.twilio_phone_number", {})
-            account_sid = sid_val.get("value", "") if isinstance(sid_val, dict) else ""
-            auth_token = tok_val.get("value", "") if isinstance(tok_val, dict) else ""
-            phone_number = phone_val.get("value", "") if isinstance(phone_val, dict) else ""
-
-            if not all([account_sid, auth_token, phone_number]):
-                raise HTTPException(
-                    status_code=400,
-                    detail="Twilio credentials not fully configured. "
-                           "Please fill in Account SID, Auth Token, and Phone Number.",
-                )
-            logger.info("Sending test WhatsApp via Twilio (Tier 2) to %s", body.recipient)
-            adapter = get_adapter("whatsapp_twilio", {
-                "account_sid": account_sid,
-                "auth_token": auth_token,
-                "phone_number": phone_number,
-            })
-        else:
-            logger.info("Tier 2 not enabled — using wa.me link for test")
-            adapter = get_adapter("whatsapp_link")
-
+        adapter = await _resolve_whatsapp_adapter(token, org_id=None)
         result = await adapter.send(
             to=body.recipient,
             subject=None,
             body="This is a test message from CRM Calendar notifications.",
         )
     elif body.channel.value == "email":
-        # Read SMTP config from platform settings, falling back to env vars
-        auth_header = request.headers.get("authorization", "")
-        token = auth_header.removeprefix("Bearer ").strip() if auth_header else ""
-
-        smtp_settings = await service_client.get_platform_settings_bulk(token, "smtp.")
-
-        def _smtp_val(key, prop="value", default=""):
-            val = smtp_settings.get(key, {})
-            return val.get(prop, default) if isinstance(val, dict) else default
-
-        smtp_enabled_val = smtp_settings.get("smtp.enabled", {})
-        smtp_enabled = isinstance(smtp_enabled_val, dict) and smtp_enabled_val.get("enabled", False)
-
-        from common.config import settings as app_settings
-
-        if smtp_enabled and _smtp_val("smtp.host"):
-            config = {
-                "smtp_host": _smtp_val("smtp.host"),
-                "smtp_port": int(_smtp_val("smtp.port", default=587)),
-                "smtp_username": _smtp_val("smtp.username"),
-                "smtp_password": _smtp_val("smtp.password"),
-                "from_email": _smtp_val("smtp.from_email") or "noreply@example.com",
-                "from_name": _smtp_val("smtp.from_name") or "CRM Calendar",
-                "use_tls": isinstance(smtp_settings.get("smtp.use_tls", {}), dict)
-                           and smtp_settings.get("smtp.use_tls", {}).get("enabled", False),
-            }
-            logger.info("Sending test email via platform SMTP settings to %s", body.recipient)
-        else:
-            config = {
-                "smtp_host": getattr(app_settings, "smtp_host", "localhost"),
-                "smtp_port": getattr(app_settings, "smtp_port", 1025),
-                "smtp_username": getattr(app_settings, "smtp_username", ""),
-                "smtp_password": getattr(app_settings, "smtp_password", ""),
-                "from_email": getattr(
-                    app_settings, "smtp_from_email", "noreply@example.com"
-                ),
-                "from_name": getattr(app_settings, "smtp_from_name", "CRM Calendar"),
-                "use_tls": getattr(app_settings, "smtp_use_tls", False),
-            }
-            logger.info("Sending test email via env SMTP settings to %s", body.recipient)
+        config = await _resolve_smtp_config(token, org_id=None)
+        if not config:
+            raise HTTPException(
+                status_code=400,
+                detail="SMTP not configured. Set up SMTP in Platform Settings first.",
+            )
         adapter = get_adapter("email_smtp", config)
         result = await adapter.send(
             to=body.recipient,
@@ -184,7 +251,6 @@ async def send_test_notification(
     else:
         raise HTTPException(status_code=400, detail=f"Unknown channel: {body.channel}")
 
-    # Log the test send — superadmin has no owner_id, use 0 as system marker
     await create_notification_log(
         db,
         owner_id=user.owner_id or 0,
@@ -279,8 +345,10 @@ async def send_welcome_message(
 
     Sends via the channels requested (email and/or WhatsApp) using
     the customer's contact details and job information.
+
+    Config is resolved per the 3-tier hierarchy using the caller's
+    organisation context (``user.organization_id``).
     """
-    # Extract raw token from Authorization header for downstream calls
     auth_header = request.headers.get("authorization", "")
     token = auth_header.removeprefix("Bearer ").strip() if auth_header else ""
 
@@ -292,88 +360,39 @@ async def send_welcome_message(
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
 
+    org_id = getattr(user, "organization_id", None)
     results: list[SendResult] = []
-
-    # Fetch all platform settings we might need (smtp.* + whatsapp.*)
-    platform_settings = await service_client.get_platform_settings_bulk(token, "smtp.")
-    wa_settings = await service_client.get_platform_settings_bulk(token, "whatsapp.")
-
-    def _ps_val(settings: dict, key: str, prop: str = "value", default=""):
-        val = settings.get(key, {})
-        return val.get(prop, default) if isinstance(val, dict) else default
-
-    def _ps_bool(settings: dict, key: str, prop: str = "enabled") -> bool:
-        val = settings.get(key, {})
-        return isinstance(val, dict) and val.get(prop, False)
 
     # --- Email channel ---
     if body.send_email and customer.get("email"):
-        smtp_enabled = _ps_bool(platform_settings, "smtp.enabled")
-
-        if smtp_enabled and _ps_val(platform_settings, "smtp.host"):
-            config = {
-                "smtp_host": _ps_val(platform_settings, "smtp.host"),
-                "smtp_port": int(_ps_val(platform_settings, "smtp.port", default=587)),
-                "smtp_username": _ps_val(platform_settings, "smtp.username"),
-                "smtp_password": _ps_val(platform_settings, "smtp.password"),
-                "from_email": _ps_val(platform_settings, "smtp.from_email") or "noreply@example.com",
-                "from_name": _ps_val(platform_settings, "smtp.from_name") or "CRM Calendar",
-                "use_tls": _ps_bool(platform_settings, "smtp.use_tls"),
-            }
+        config = await _resolve_smtp_config(token, org_id)
+        if not config:
+            logger.warning("SMTP not configured at any tier — skipping email")
         else:
-            from common.config import settings as app_settings
-            config = {
-                "smtp_host": getattr(app_settings, "smtp_host", "localhost"),
-                "smtp_port": getattr(app_settings, "smtp_port", 1025),
-                "smtp_username": getattr(app_settings, "smtp_username", ""),
-                "smtp_password": getattr(app_settings, "smtp_password", ""),
-                "from_email": getattr(app_settings, "smtp_from_email", "noreply@example.com"),
-                "from_name": getattr(app_settings, "smtp_from_name", "CRM Calendar"),
-                "use_tls": getattr(app_settings, "smtp_use_tls", False),
-            }
-
-        adapter = get_adapter("email_smtp", config)
-        html_body = _build_welcome_email(customer, job)
-        result = await adapter.send(
-            to=customer["email"],
-            subject=f"Job Confirmation — {job.get('title', 'Your Job')}",
-            body=html_body,
-        )
-        await create_notification_log(
-            db,
-            owner_id=user.owner_id,
-            job_id=body.job_id,
-            customer_id=body.customer_id,
-            channel="email",
-            notification_type="welcome",
-            status="sent" if result.success else "failed",
-            recipient=customer["email"],
-            message_body="Welcome message — job confirmation email",
-            external_message_id=result.message_id,
-        )
-        results.append(result)
+            adapter = get_adapter("email_smtp", config)
+            html_body = _build_welcome_email(customer, job)
+            result = await adapter.send(
+                to=customer["email"],
+                subject=f"Job Confirmation — {job.get('title', 'Your Job')}",
+                body=html_body,
+            )
+            await create_notification_log(
+                db,
+                owner_id=user.owner_id,
+                job_id=body.job_id,
+                customer_id=body.customer_id,
+                channel="email",
+                notification_type="welcome",
+                status="sent" if result.success else "failed",
+                recipient=customer["email"],
+                message_body="Welcome message — job confirmation email",
+                external_message_id=result.message_id,
+            )
+            results.append(result)
 
     # --- WhatsApp channel ---
     if body.send_whatsapp and customer.get("phone"):
-        tier2_enabled = _ps_bool(wa_settings, "whatsapp.tier2_enabled")
-
-        if tier2_enabled:
-            twilio_sid = _ps_val(wa_settings, "whatsapp.twilio_account_sid")
-            twilio_token = _ps_val(wa_settings, "whatsapp.twilio_auth_token")
-            twilio_phone = _ps_val(wa_settings, "whatsapp.twilio_phone_number")
-
-            if twilio_sid and twilio_token and twilio_phone:
-                wa_config = {
-                    "account_sid": twilio_sid,
-                    "auth_token": twilio_token,
-                    "from_number": twilio_phone,
-                }
-                adapter = get_adapter("whatsapp_twilio", wa_config)
-            else:
-                adapter = get_adapter("whatsapp_link")
-        else:
-            adapter = get_adapter("whatsapp_link")
-
+        adapter = await _resolve_whatsapp_adapter(token, org_id)
         wa_body = _build_welcome_whatsapp(customer, job)
         result = await adapter.send(
             to=customer["phone"],

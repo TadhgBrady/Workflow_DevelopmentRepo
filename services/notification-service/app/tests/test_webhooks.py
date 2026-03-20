@@ -18,12 +18,12 @@ from app.api.webhooks import _STATUS_MAP, _validate_twilio_signature
 class TestTwilioSignatureValidation:
     """Tests for _validate_twilio_signature helper."""
 
-    def test_missing_auth_token_debug_mode_allows(self, monkeypatch):
-        """In DEBUG mode, missing TWILIO_AUTH_TOKEN should return True."""
+    def test_missing_auth_token_always_rejects(self, monkeypatch):
+        """Missing TWILIO_AUTH_TOKEN should always return False."""
         monkeypatch.delenv("TWILIO_AUTH_TOKEN", raising=False)
         monkeypatch.setenv("DEBUG", "true")
         request = MagicMock()
-        assert _validate_twilio_signature(request, {}) is True
+        assert _validate_twilio_signature(request, {}) is False
 
     def test_missing_auth_token_production_rejects(self, monkeypatch):
         """Without DEBUG, missing TWILIO_AUTH_TOKEN should return False."""

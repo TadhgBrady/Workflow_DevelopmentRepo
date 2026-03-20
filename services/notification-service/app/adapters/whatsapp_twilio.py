@@ -8,6 +8,7 @@ import asyncio
 import json
 import logging
 
+from pydantic import BaseModel, Field
 from twilio.base.exceptions import TwilioRestException
 from twilio.rest import Client
 
@@ -18,20 +19,27 @@ from .base import MessageAdapter
 logger = logging.getLogger(__name__)
 
 
+class TwilioConfig(BaseModel):
+    """Validated Twilio WhatsApp configuration."""
+
+    account_sid: str = Field(..., min_length=1)
+    auth_token: str = Field(..., min_length=1)
+    phone_number: str = Field(..., min_length=1)
+    status_callback_url: str | None = None
+
+
 class WhatsAppTwilioAdapter(MessageAdapter):
     """Sends WhatsApp messages through the Twilio API (Tier 2).
 
-    Config keys:
-        account_sid: Twilio Account SID (``AC...``)
-        auth_token: Twilio Auth Token (decrypted)
-        phone_number: Twilio WhatsApp-enabled phone number (E.164)
-        status_callback_url: Webhook URL for delivery receipts (optional)
+    Accepts a ``TwilioConfig`` or a plain dict (validated at init time).
     """
 
-    def __init__(self, config: dict) -> None:
-        self.client = Client(config["account_sid"], config["auth_token"])
-        self.from_number = config["phone_number"]
-        self.status_callback_url = config.get("status_callback_url")
+    def __init__(self, config: dict | TwilioConfig) -> None:
+        if not isinstance(config, TwilioConfig):
+            config = TwilioConfig(**config)
+        self.client = Client(config.account_sid, config.auth_token)
+        self.from_number = config.phone_number
+        self.status_callback_url = config.status_callback_url
 
     async def send(
         self,
