@@ -16,6 +16,7 @@ class NotificationType(StrEnum):
     REMINDER_1H = "reminder_1h"
     ON_THE_WAY = "on_the_way"
     COMPLETED = "completed"
+    WELCOME = "welcome"
     TEST = "test"
 
 
@@ -83,6 +84,15 @@ class SendTestRequest(BaseModel):
 
 class MarkSentRequest(BaseModel):
     channel: NotificationChannel = NotificationChannel.WHATSAPP
+
+
+class SendWelcomeRequest(BaseModel):
+    """Request to send a welcome/confirmation message after job creation."""
+
+    job_id: int
+    customer_id: int
+    send_email: bool = False
+    send_whatsapp: bool = False
 
 
 # -- Adapter result -----------------------------------------------------------

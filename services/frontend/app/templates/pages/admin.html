@@ -485,6 +485,203 @@
             </div>
 
             {# ============================================================== #}
+            {# Email / SMTP Settings                                            #}
+            {# ============================================================== #}
+            <div class="flex items-center justify-between mt-8 mb-4">
+                <div>
+                    <h2 class="text-lg font-semibold text-gray-900">Email (SMTP) Settings</h2>
+                    <p class="mt-1 text-xs text-gray-500">Configure outbound email delivery via SMTP</p>
+                </div>
+                <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
+                      :class="getSettingValue('smtp.enabled', 'enabled') ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'"
+                      x-text="getSettingValue('smtp.enabled', 'enabled') ? 'Active' : 'Inactive'"></span>
+            </div>
+
+            <div class="space-y-4">
+                <!-- SMTP Enable Toggle -->
+                <div class="bg-white shadow rounded-lg px-6 py-5">
+                    <div class="flex items-center justify-between">
+                        <div class="flex-1">
+                            <h3 class="text-sm font-semibold text-gray-900">Enable Email Notifications</h3>
+                            <p class="mt-1 text-xs text-gray-500">When enabled, uses the SMTP credentials below. When disabled, emails are skipped.</p>
+                        </div>
+                        <div class="flex items-center space-x-3">
+                            <span class="text-sm font-medium"
+                                  :class="getSettingValue('smtp.enabled', 'enabled') ? 'text-green-600' : 'text-gray-500'"
+                                  x-text="getSettingValue('smtp.enabled', 'enabled') ? 'Enabled' : 'Disabled'"></span>
+                            <button @click="(async () => { const cur = getSettingValue('smtp.enabled','enabled'); try { const r = await authFetch('/api/admin/settings/smtp.enabled',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({value:{enabled:!cur}})}); if(!r.ok) throw new Error(); await loadSettings(true); } catch(e){ this.error='Failed to toggle SMTP'; }})()" type="button" role="switch"
+                                    :aria-checked="getSettingValue('smtp.enabled', 'enabled')"
+                                    :class="getSettingValue('smtp.enabled', 'enabled') ? 'bg-teal-500' : 'bg-gray-200'"
+                                    class="relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2">
+                                <span aria-hidden="true"
+                                      :class="getSettingValue('smtp.enabled', 'enabled') ? 'translate-x-5' : 'translate-x-0'"
+                                      class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out"></span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SMTP Credentials (shown when enabled) -->
+                <div x-show="getSettingValue('smtp.enabled', 'enabled')" x-cloak class="space-y-4">
+
+                    <!-- SMTP Host -->
+                    <div class="bg-white shadow rounded-lg px-6 py-5">
+                        <div class="flex items-center justify-between">
+                            <div class="flex-1 mr-4">
+                                <h3 class="text-sm font-semibold text-gray-900">SMTP Host</h3>
+                                <p class="mt-1 text-xs text-gray-500">SMTP server hostname (e.g. smtp.gmail.com)</p>
+                            </div>
+                            <div class="w-72">
+                                <input type="text"
+                                       :value="getSettingValue('smtp.host', 'value') || ''"
+                                       @change="updateSetting('smtp.host', {value: $event.target.value.trim()}, $event.target)"
+                                       placeholder="smtp.gmail.com"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm font-mono">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SMTP Port -->
+                    <div class="bg-white shadow rounded-lg px-6 py-5">
+                        <div class="flex items-center justify-between">
+                            <div class="flex-1 mr-4">
+                                <h3 class="text-sm font-semibold text-gray-900">SMTP Port</h3>
+                                <p class="mt-1 text-xs text-gray-500">587 for STARTTLS, 465 for SSL, 25 for unencrypted</p>
+                            </div>
+                            <div class="w-28">
+                                <input type="number" min="1" max="65535"
+                                       :value="getSettingValue('smtp.port', 'value') || 587"
+                                       @change="updateSetting('smtp.port', {value: parseInt($event.target.value)}, $event.target)"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SMTP Username -->
+                    <div class="bg-white shadow rounded-lg px-6 py-5">
+                        <div class="flex items-center justify-between">
+                            <div class="flex-1 mr-4">
+                                <h3 class="text-sm font-semibold text-gray-900">SMTP Username</h3>
+                                <p class="mt-1 text-xs text-gray-500">Login username (usually your email address)</p>
+                            </div>
+                            <div class="w-72">
+                                <input type="text"
+                                       :value="getSettingValue('smtp.username', 'value') || ''"
+                                       @change="updateSetting('smtp.username', {value: $event.target.value.trim()}, $event.target)"
+                                       placeholder="you@gmail.com"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm font-mono">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SMTP Password -->
+                    <div class="bg-white shadow rounded-lg px-6 py-5">
+                        <div class="flex items-center justify-between">
+                            <div class="flex-1 mr-4">
+                                <h3 class="text-sm font-semibold text-gray-900">SMTP Password / App Password</h3>
+                                <p class="mt-1 text-xs text-gray-500">For Gmail, use a 16-character App Password</p>
+                            </div>
+                            <div class="w-72">
+                                <input type="password"
+                                       :value="getSettingValue('smtp.password', 'value') || ''"
+                                       @change="updateSetting('smtp.password', {value: $event.target.value.trim()}, $event.target)"
+                                       placeholder="••••••••••••••••"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm font-mono">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- From Email -->
+                    <div class="bg-white shadow rounded-lg px-6 py-5">
+                        <div class="flex items-center justify-between">
+                            <div class="flex-1 mr-4">
+                                <h3 class="text-sm font-semibold text-gray-900">From Email</h3>
+                                <p class="mt-1 text-xs text-gray-500">Sender email address shown to recipients</p>
+                            </div>
+                            <div class="w-72">
+                                <input type="email"
+                                       :value="getSettingValue('smtp.from_email', 'value') || ''"
+                                       @change="updateSetting('smtp.from_email', {value: $event.target.value.trim()}, $event.target)"
+                                       placeholder="noreply@yourdomain.com"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm font-mono">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- From Name -->
+                    <div class="bg-white shadow rounded-lg px-6 py-5">
+                        <div class="flex items-center justify-between">
+                            <div class="flex-1 mr-4">
+                                <h3 class="text-sm font-semibold text-gray-900">From Name</h3>
+                                <p class="mt-1 text-xs text-gray-500">Display name shown alongside the sender email</p>
+                            </div>
+                            <div class="w-72">
+                                <input type="text"
+                                       :value="getSettingValue('smtp.from_name', 'value') || ''"
+                                       @change="updateSetting('smtp.from_name', {value: $event.target.value.trim()}, $event.target)"
+                                       placeholder="CRM Calendar"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Use TLS -->
+                    <div class="bg-white shadow rounded-lg px-6 py-5">
+                        <div class="flex items-center justify-between">
+                            <div class="flex-1">
+                                <h3 class="text-sm font-semibold text-gray-900">Use STARTTLS</h3>
+                                <p class="mt-1 text-xs text-gray-500">Enable STARTTLS encryption (required for Gmail on port 587)</p>
+                            </div>
+                            <div class="flex items-center space-x-3">
+                                <span class="text-sm font-medium"
+                                      :class="getSettingValue('smtp.use_tls', 'enabled') ? 'text-green-600' : 'text-gray-500'"
+                                      x-text="getSettingValue('smtp.use_tls', 'enabled') ? 'On' : 'Off'"></span>
+                                <button @click="(async () => { const cur = getSettingValue('smtp.use_tls','enabled'); try { const r = await authFetch('/api/admin/settings/smtp.use_tls',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({value:{enabled:!cur}})}); if(!r.ok) throw new Error(); await loadSettings(true); } catch(e){ this.error='Failed to toggle TLS'; }})()" type="button" role="switch"
+                                        :aria-checked="getSettingValue('smtp.use_tls', 'enabled')"
+                                        :class="getSettingValue('smtp.use_tls', 'enabled') ? 'bg-teal-500' : 'bg-gray-200'"
+                                        class="relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2">
+                                    <span aria-hidden="true"
+                                          :class="getSettingValue('smtp.use_tls', 'enabled') ? 'translate-x-5' : 'translate-x-0'"
+                                          class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out"></span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Email Test -->
+                    <div class="bg-white shadow rounded-lg px-6 py-5">
+                        <div class="flex items-center justify-between">
+                            <div class="flex-1">
+                                <h3 class="text-sm font-semibold text-gray-900">Test Email Configuration</h3>
+                                <p class="mt-1 text-xs text-gray-500">Send a test email to verify SMTP settings are correct</p>
+                            </div>
+                            <div class="flex items-center space-x-3">
+                                <input type="email" x-model="testEmailAddress"
+                                       placeholder="you@example.com"
+                                       class="w-44 rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm font-mono">
+                                <button @click="testEmailConfig()"
+                                        :disabled="testingEmail || !testEmailAddress.trim()"
+                                        class="inline-flex items-center px-4 py-2 bg-teal-500 text-white text-sm font-medium rounded-md hover:bg-teal-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
+                                    <svg x-show="!testingEmail" class="h-4 w-4 mr-1.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+                                    </svg>
+                                    <svg x-show="testingEmail" class="animate-spin h-4 w-4 mr-1.5" fill="none" viewBox="0 0 24 24">
+                                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                                    </svg>
+                                    <span x-text="testingEmail ? 'Sending…' : 'Send Test'"></span>
+                                </button>
+                            </div>
+                        </div>
+                        <div x-show="testEmailResult" x-cloak class="mt-3 rounded-md p-3 text-sm"
+                             :class="testEmailResult === 'success' ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'">
+                            <span x-text="testEmailResult === 'success' ? 'Test email sent successfully!' : testEmailError"></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {# ============================================================== #}
             {# WhatsApp Notification Settings (Twilio Tier 2)                  #}
             {# ============================================================== #}
             <div class="flex items-center justify-between mt-8 mb-4">
@@ -634,10 +831,12 @@
 
                     <!-- Test Configuration -->
                     <div class="bg-white shadow rounded-lg px-6 py-5">
+                        <h3 class="text-sm font-semibold text-gray-900 mb-4">Test WhatsApp Configuration</h3>
+
+                        <!-- WhatsApp Test -->
                         <div class="flex items-center justify-between">
                             <div class="flex-1">
-                                <h3 class="text-sm font-semibold text-gray-900">Test Configuration</h3>
-                                <p class="mt-1 text-xs text-gray-500">Send a test WhatsApp message to verify your Twilio credentials are working</p>
+                                <p class="text-xs font-medium text-gray-700">Send a test WhatsApp message via Twilio</p>
                             </div>
                             <div class="flex items-center space-x-3">
                                 <input type="tel" x-model="testWhatsAppNumber"
@@ -657,10 +856,9 @@
                                 </button>
                             </div>
                         </div>
-                        <!-- Test result feedback -->
-                        <div x-show="testWhatsAppResult" x-cloak class="mt-3 rounded-md p-3 text-sm"
+                        <div x-show="testWhatsAppResult" x-cloak class="mt-2 rounded-md p-3 text-sm"
                              :class="testWhatsAppResult === 'success' ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'">
-                            <span x-text="testWhatsAppResult === 'success' ? 'Test message sent successfully!' : testWhatsAppError"></span>
+                            <span x-text="testWhatsAppResult === 'success' ? 'Test WhatsApp sent successfully!' : testWhatsAppError"></span>
                         </div>
                     </div>
                 </div>

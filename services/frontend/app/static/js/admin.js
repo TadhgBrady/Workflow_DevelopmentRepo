@@ -47,6 +47,15 @@ function adminApp() {
         /** @type {string|null} Error detail from failed test */
         testWhatsAppError: null,
 
+        /** @type {string} Email address for email test */
+        testEmailAddress: '',
+        /** @type {boolean} Whether an email test is in flight */
+        testingEmail: false,
+        /** @type {string|null} 'success' or 'error' after test */
+        testEmailResult: null,
+        /** @type {string|null} Error detail from failed email test */
+        testEmailError: null,
+
         /** @type {boolean} Create org modal visibility */
         showCreateOrgModal: false,
         /** @type {Object} New organization form data */
@@ -224,10 +233,12 @@ function adminApp() {
          * Load platform settings from the admin API.
          * @returns {Promise<void>}
          */
-        async loadSettings() {
-            this.loading = true;
-            this.error = null;
-            this.successMessage = null;
+        async loadSettings(silent = false) {
+            if (!silent) {
+                this.loading = true;
+                this.error = null;
+                this.successMessage = null;
+            }
             try {
                 const resp = await authFetch('/api/admin/settings');
                 if (!resp.ok) throw new Error(`Failed to load settings (${resp.status})`);
@@ -236,7 +247,7 @@ function adminApp() {
             } catch (err) {
                 this.error = err.message || 'Failed to load settings';
             } finally {
-                this.loading = false;
+                if (!silent) this.loading = false;
             }
         },
 
@@ -293,7 +304,7 @@ function adminApp() {
                     body: JSON.stringify({ value: { enabled: newValue } }),
                 });
                 if (!resp.ok) throw new Error('Failed to update maintenance mode');
-                await this.loadSettings(); // Reload to get updated timestamp
+                await this.loadSettings(true);
             } catch (err) {
                 this.error = err.message || 'Failed to toggle maintenance mode';
             }
@@ -312,9 +323,44 @@ function adminApp() {
                     body: JSON.stringify({ value: { enabled: !current } }),
                 });
                 if (!resp.ok) throw new Error('Failed to update WhatsApp Tier 2 setting');
-                await this.loadSettings();
+                await this.loadSettings(true);
             } catch (err) {
                 this.error = err.message || 'Failed to toggle WhatsApp Tier 2';
+            }
+        },
+
+        /**
+         * Send a test email to verify SMTP configuration.
+         * @returns {Promise<void>}
+         */
+        async testEmailConfig() {
+            if (this.testingEmail || !this.testEmailAddress.trim()) return;
+            this.testingEmail = true;
+            this.testEmailResult = null;
+            this.testEmailError = null;
+            try {
+                const resp = await authFetch('/api/notifications/send-test', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        channel: 'email',
+                        recipient: this.testEmailAddress.trim(),
+                    }),
+                });
+                if (!resp.ok) {
+                    const data = await resp.json().catch(() => null);
+                    throw new Error(data?.detail || `Test failed (${resp.status})`);
+                }
+                const result = await resp.json();
+                if (!result.success) {
+                    throw new Error(result.error || 'Email send failed — check SMTP settings');
+                }
+                this.testEmailResult = 'success';
+            } catch (err) {
+                this.testEmailResult = 'error';
+                this.testEmailError = err.message || 'Test failed — check SMTP configuration';
+            } finally {
+                this.testingEmail = false;
             }
         },
 
@@ -328,7 +374,7 @@ function adminApp() {
             this.testWhatsAppResult = null;
             this.testWhatsAppError = null;
             try {
-                const resp = await authFetch('/api/notifications/test', {
+                const resp = await authFetch('/api/notifications/send-test', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -339,6 +385,10 @@ function adminApp() {
                 if (!resp.ok) {
                     const data = await resp.json().catch(() => null);
                     throw new Error(data?.detail || `Test failed (${resp.status})`);
+                }
+                const result = await resp.json();
+                if (!result.success) {
+                    throw new Error(result.error || 'WhatsApp send failed — check Twilio credentials');
                 }
                 this.testWhatsAppResult = 'success';
             } catch (err) {
@@ -365,7 +415,7 @@ function adminApp() {
                     body: JSON.stringify({ value }),
                 });
                 if (!resp.ok) throw new Error(`Failed to update ${key}`);
-                await this.loadSettings(); // Reload to get updated setting
+                await this.loadSettings(true); // Silent reload — no loading flash
             } catch (err) {
                 this.error = err.message || `Failed to update ${key}`;
                 input.value = originalValue; // Restore original on error

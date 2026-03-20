@@ -67,6 +67,22 @@ async def get_upcoming_jobs(
     return []
 
 
+async def get_job(token: str, job_id: int) -> dict[str, Any] | None:
+    """Fetch a single job by ID."""
+    client = _get_client()
+    url = f"{settings.job_bl_service_url}/api/v1/jobs/{job_id}"
+    try:
+        resp = await client.get(
+            url,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        if resp.status_code == 200:
+            return resp.json()
+    except httpx.HTTPError:
+        logger.exception("Failed to fetch job %s", job_id)
+    return None
+
+
 # -- Customer BL Service ------------------------------------------------------
 
 
@@ -117,10 +133,12 @@ async def get_platform_settings_bulk(token: str, prefix: str) -> dict[str, str]:
             headers={"Authorization": f"Bearer {token}"},
         )
         if resp.status_code == 200:
-            items = resp.json()
+            data = resp.json()
+            # Response may be {"items": [...], "total": N} or a plain list
+            items = data.get("items", data) if isinstance(data, dict) else data
             if isinstance(items, list):
                 return {item["key"]: item["value"] for item in items}
-            return items
+            return data
     except httpx.HTTPError:
         logger.exception("Failed to fetch platform settings with prefix %s", prefix)
     return {}

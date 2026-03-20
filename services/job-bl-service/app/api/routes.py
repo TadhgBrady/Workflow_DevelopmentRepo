@@ -20,9 +20,11 @@ POST   /api/v1/jobs/{id}/check-conflicts – Check scheduling conflicts.
 GET    /api/v1/health                   – Health check.
 """
 
+import asyncio
 import sys
 from datetime import date, datetime, timedelta
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 sys.path.append("../../../shared")
@@ -58,6 +60,44 @@ router = APIRouter(prefix="/api/v1", tags=["jobs"])
 def _audit_scope_id(current_user: CurrentUser) -> int | None:
     """Resolve the tenant audit-scope identifier for the current user."""
     return current_user.organization_id or current_user.company_id
+
+
+import logging as _logging
+
+_logger = _logging.getLogger(__name__)
+
+from common.config import settings as _app_settings
+
+_NOTIFICATION_URL = getattr(
+    _app_settings, "notification_service_url", "http://notification-service:8011"
+)
+
+
+async def _send_welcome_notification(
+    *,
+    job_id: int,
+    customer_id: int,
+    send_email: bool,
+    send_whatsapp: bool,
+    auth_header: str,
+) -> None:
+    """Fire-and-forget POST to notification-service to send welcome messages."""
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            await client.post(
+                f"{_NOTIFICATION_URL}/api/v1/notifications/send-welcome",
+                json={
+                    "job_id": job_id,
+                    "customer_id": customer_id,
+                    "send_email": send_email,
+                    "send_whatsapp": send_whatsapp,
+                },
+                headers={"Authorization": auth_header} if auth_header else {},
+            )
+    except Exception:
+        _logger.warning(
+            "Welcome notification failed for job %s (non-blocking)", job_id, exc_info=True
+        )
 
 
 # ==============================================================================
@@ -162,7 +202,11 @@ async def create_job(
             detail="start_time must be before end_time",
         )
 
-    payload = body.model_dump(mode="json")
+    # Extract welcome message flags before building DB payload
+    send_welcome_email = body.send_welcome_email
+    send_welcome_whatsapp = body.send_welcome_whatsapp
+
+    payload = body.model_dump(mode="json", exclude={"send_welcome_email", "send_welcome_whatsapp"})
     payload["owner_id"] = current_user.effective_owner_id
     payload["created_by_id"] = current_user.user_id
     job = await service_client.create_job(payload)
@@ -181,6 +225,19 @@ async def create_job(
         },
         ip_address=request.client.host if request and request.client else None,
     )
+
+    # Fire-and-forget welcome notification if requested
+    if body.customer_id and (send_welcome_email or send_welcome_whatsapp):
+        auth_header = request.headers.get("authorization", "") if request else ""
+        asyncio.create_task(
+            _send_welcome_notification(
+                job_id=job["id"],
+                customer_id=body.customer_id,
+                send_email=send_welcome_email,
+                send_whatsapp=send_welcome_whatsapp,
+                auth_header=auth_header,
+            )
+        )
 
     return job
 
