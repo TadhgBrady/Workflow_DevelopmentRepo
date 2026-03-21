@@ -17,7 +17,6 @@ Industry standard patterns:
     - Short-lived token verification
 """
 
-
 import httpx
 import pytest
 
@@ -25,11 +24,14 @@ import pytest
 # Impersonation Token Generation
 # ==============================================================================
 
+
 class TestImpersonateEndpoint:
     """Test POST /api/v1/auth/impersonate."""
 
     def test_superadmin_can_impersonate_owner(
-        self, http_client: httpx.Client, superadmin_headers: dict[str, str],
+        self,
+        http_client: httpx.Client,
+        superadmin_headers: dict[str, str],
         owner_user_id: int,
     ) -> None:
         """Superadmin should receive a shadow token for the owner user."""
@@ -50,7 +52,9 @@ class TestImpersonateEndpoint:
         )
 
     def test_superadmin_can_impersonate_employee(
-        self, http_client: httpx.Client, superadmin_headers: dict[str, str],
+        self,
+        http_client: httpx.Client,
+        superadmin_headers: dict[str, str],
         employee_user_id: int,
     ) -> None:
         """Superadmin should also be able to impersonate employees."""
@@ -65,7 +69,9 @@ class TestImpersonateEndpoint:
         assert resp.status_code == 200
 
     def test_owner_cannot_impersonate(
-        self, http_client: httpx.Client, owner_headers: dict[str, str],
+        self,
+        http_client: httpx.Client,
+        owner_headers: dict[str, str],
         employee_user_id: int,
     ) -> None:
         """Only superadmins can impersonate \u2014 owner should get 403."""
@@ -77,7 +83,9 @@ class TestImpersonateEndpoint:
         assert resp.status_code == 403
 
     def test_employee_cannot_impersonate(
-        self, http_client: httpx.Client, employee_headers: dict[str, str],
+        self,
+        http_client: httpx.Client,
+        employee_headers: dict[str, str],
         owner_user_id: int,
     ) -> None:
         """Only superadmins can impersonate — employee should get 403."""
@@ -89,7 +97,9 @@ class TestImpersonateEndpoint:
         assert resp.status_code == 403
 
     def test_cannot_impersonate_superadmin(
-        self, http_client: httpx.Client, superadmin_headers: dict[str, str],
+        self,
+        http_client: httpx.Client,
+        superadmin_headers: dict[str, str],
         superadmin_user_id: int,
     ) -> None:
         """Cannot impersonate another superadmin \u2014 safety guard."""
@@ -118,7 +128,9 @@ class TestImpersonateEndpoint:
         assert resp.status_code == 404
 
     def test_impersonate_without_auth_is_rejected(
-        self, http_client: httpx.Client, owner_user_id: int,
+        self,
+        http_client: httpx.Client,
+        owner_user_id: int,
     ) -> None:
         """Unauthenticated impersonation request should fail."""
         resp = http_client.post(
@@ -132,6 +144,7 @@ class TestImpersonateEndpoint:
 # Shadow Token Usage — Tenant-Scoped Operations
 # ==============================================================================
 
+
 class TestShadowTokenOperations:
     """
     Verify that a shadow token behaves like the target user's normal token.
@@ -142,7 +155,9 @@ class TestShadowTokenOperations:
     """
 
     def _get_shadow_token(
-        self, http_client: httpx.Client, superadmin_headers: dict[str, str],
+        self,
+        http_client: httpx.Client,
+        superadmin_headers: dict[str, str],
         target_user_id: int,
     ) -> str | None:
         """Helper: obtain a shadow token for the target user."""
@@ -160,7 +175,9 @@ class TestShadowTokenOperations:
         return data.get("access_token") or data.get("shadow_token")
 
     def test_shadow_token_can_list_users(
-        self, http_client: httpx.Client, superadmin_headers: dict[str, str],
+        self,
+        http_client: httpx.Client,
+        superadmin_headers: dict[str, str],
         owner_user_id: int,
     ) -> None:
         """Shadow token for owner should see the owner's tenant users."""
@@ -176,7 +193,9 @@ class TestShadowTokenOperations:
         assert resp.status_code == 200
 
     def test_shadow_token_can_list_customers(
-        self, http_client: httpx.Client, superadmin_headers: dict[str, str],
+        self,
+        http_client: httpx.Client,
+        superadmin_headers: dict[str, str],
         owner_user_id: int,
     ) -> None:
         """Shadow token for owner should access the owner's customers."""
@@ -192,7 +211,9 @@ class TestShadowTokenOperations:
         assert resp.status_code == 200
 
     def test_shadow_token_can_list_jobs(
-        self, http_client: httpx.Client, superadmin_headers: dict[str, str],
+        self,
+        http_client: httpx.Client,
+        superadmin_headers: dict[str, str],
         owner_user_id: int,
     ) -> None:
         """Shadow token for owner should access the owner's jobs."""
@@ -208,7 +229,9 @@ class TestShadowTokenOperations:
         assert resp.status_code == 200
 
     def test_shadow_token_verify_shows_impersonator(
-        self, http_client: httpx.Client, superadmin_headers: dict[str, str],
+        self,
+        http_client: httpx.Client,
+        superadmin_headers: dict[str, str],
         owner_user_id: int,
     ) -> None:
         """
@@ -231,7 +254,9 @@ class TestShadowTokenOperations:
         assert data.get("valid") is True or data.get("authenticated") is True
 
     def test_shadow_token_cannot_access_admin_endpoints(
-        self, http_client: httpx.Client, superadmin_headers: dict[str, str],
+        self,
+        http_client: httpx.Client,
+        superadmin_headers: dict[str, str],
         owner_user_id: int,
     ) -> None:
         """
@@ -258,11 +283,14 @@ class TestShadowTokenOperations:
 # Impersonation with Employee Role
 # ==============================================================================
 
+
 class TestEmployeeImpersonation:
     """Test that impersonating an employee gives employee-level access."""
 
     def _get_employee_shadow_token(
-        self, http_client: httpx.Client, superadmin_headers: dict[str, str],
+        self,
+        http_client: httpx.Client,
+        superadmin_headers: dict[str, str],
         employee_user_id: int,
     ) -> str | None:
         resp = http_client.post(
@@ -279,11 +307,15 @@ class TestEmployeeImpersonation:
         return data.get("access_token") or data.get("shadow_token")
 
     def test_employee_shadow_can_read_users(
-        self, http_client: httpx.Client, superadmin_headers: dict[str, str],
+        self,
+        http_client: httpx.Client,
+        superadmin_headers: dict[str, str],
         employee_user_id: int,
     ) -> None:
         """Employee shadow token should have read access to users."""
-        shadow = self._get_employee_shadow_token(http_client, superadmin_headers, employee_user_id)
+        shadow = self._get_employee_shadow_token(
+            http_client, superadmin_headers, employee_user_id
+        )
         if shadow is None:
             pytest.skip("Could not obtain employee shadow token")
 
@@ -295,11 +327,15 @@ class TestEmployeeImpersonation:
         assert resp.status_code == 200
 
     def test_employee_shadow_cannot_create_users(
-        self, http_client: httpx.Client, superadmin_headers: dict[str, str],
+        self,
+        http_client: httpx.Client,
+        superadmin_headers: dict[str, str],
         employee_user_id: int,
     ) -> None:
         """Employee shadow token should NOT be able to create users (owner-only)."""
-        shadow = self._get_employee_shadow_token(http_client, superadmin_headers, employee_user_id)
+        shadow = self._get_employee_shadow_token(
+            http_client, superadmin_headers, employee_user_id
+        )
         if shadow is None:
             pytest.skip("Could not obtain employee shadow token")
 

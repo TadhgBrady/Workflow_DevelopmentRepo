@@ -422,7 +422,10 @@ async def export_customer_data(customer_id: int) -> dict:
     """Export all personal data for a customer (GDPR right of access)."""
     try:
         resp = await _customer_client.get(f"{_API}/customers/{customer_id}/export")
-        return await _handle(resp)
+        data = await _handle(resp)
+        if "profile" in data:
+            data["profile"] = _from_db_response(data["profile"])
+        return data
     except httpx.ConnectError:
         raise _unavailable("Customer DB Access Service")
 

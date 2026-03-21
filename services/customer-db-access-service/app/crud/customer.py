@@ -352,7 +352,7 @@ async def export_customer_data(db: AsyncSession, customer_id: int) -> dict | Non
     notes = list(notes_result.scalars().all())
 
     export = {
-        "customer": {
+        "profile": {
             "id": customer.id,
             "owner_id": customer.owner_id,
             "name": customer.name,

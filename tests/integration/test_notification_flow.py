@@ -15,15 +15,12 @@ verifying:
 """
 
 import httpx
-import pytest
 
 
 class TestNotificationHealth:
     """Verify the notification service is reachable through NGINX."""
 
-    def test_notification_service_health(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_notification_service_health(self, http_client: httpx.Client) -> None:
         """
         Notification service is reachable through nginx.
 
@@ -338,9 +335,7 @@ class TestSendTest:
 class TestTwilioWebhook:
     """POST /api/v1/notifications/webhooks/twilio — public webhook."""
 
-    def test_webhook_rejects_unsigned_request(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_webhook_rejects_unsigned_request(self, http_client: httpx.Client) -> None:
         """
         Twilio webhook without valid signature should be rejected.
 
@@ -360,9 +355,7 @@ class TestTwilioWebhook:
         # Should reject: no valid X-Twilio-Signature
         assert resp.status_code in (400, 403)
 
-    def test_webhook_no_auth_header_needed(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_webhook_no_auth_header_needed(self, http_client: httpx.Client) -> None:
         """
         Webhook endpoint is public — no JWT required.
 

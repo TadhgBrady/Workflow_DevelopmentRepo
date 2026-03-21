@@ -252,13 +252,6 @@ async def send_test_notification(
 
     if body.channel.value == "whatsapp":
         adapter = await _resolve_whatsapp_adapter(token, org_id=None)
-        if adapter.get_channel_name() == "whatsapp" and not hasattr(adapter, "client"):
-            # Resolved to wa.me link adapter — Twilio is not configured
-            return SendResult(
-                success=False,
-                action="failed",
-                error="Twilio WhatsApp not fully configured. Please ensure Account SID, Auth Token, and Phone Number are all saved in Platform Settings.",
-            )
         result = await adapter.send(
             to=body.recipient,
             subject=None,

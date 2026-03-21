@@ -20,13 +20,13 @@ Industry-standard practices applied:
     - Descriptive assertions with failure messages
 """
 
-
 import httpx
 import pytest
 
 # ==========================================================================
 # Customer Isolation
 # ==========================================================================
+
 
 class TestCustomerIsolation:
     """
@@ -78,16 +78,16 @@ class TestCustomerIsolation:
             assert list_resp.status_code == 200
 
             data = list_resp.json()
-            customers = data if isinstance(data, list) else (
-                data.get("data")
-                or data.get("items")
-                or data.get("customers", [])
+            customers = (
+                data
+                if isinstance(data, list)
+                else (
+                    data.get("data") or data.get("items") or data.get("customers", [])
+                )
             )
 
             # None of Owner 2's customers should have this ID
-            ids = [
-                c.get("id") or c.get("customer_id") for c in customers
-            ]
+            ids = [c.get("id") or c.get("customer_id") for c in customers]
             assert customer_id not in ids, (
                 "Owner 2 can see Owner 1's customer — tenant isolation broken"
             )
@@ -145,6 +145,7 @@ class TestCustomerIsolation:
 # Job Isolation
 # ==========================================================================
 
+
 class TestJobIsolation:
     """
     Verify that jobs created by one tenant are invisible to another.
@@ -186,10 +187,10 @@ class TestJobIsolation:
             assert list_resp.status_code == 200
 
             data = list_resp.json()
-            jobs = data if isinstance(data, list) else (
-                data.get("data")
-                or data.get("items")
-                or data.get("jobs", [])
+            jobs = (
+                data
+                if isinstance(data, list)
+                else (data.get("data") or data.get("items") or data.get("jobs", []))
             )
 
             ids = [j.get("id") or j.get("job_id") for j in jobs]
@@ -245,6 +246,7 @@ class TestJobIsolation:
 # User / Employee Isolation
 # ==========================================================================
 
+
 class TestUserIsolation:
     """
     Verify that users/employees of one tenant are invisible to another.
@@ -269,10 +271,14 @@ class TestUserIsolation:
         )
         assert t1_resp.status_code == 200
         t1_data = t1_resp.json()
-        t1_employees = t1_data if isinstance(t1_data, list) else (
-            t1_data.get("data")
-            or t1_data.get("items")
-            or t1_data.get("employees", [])
+        t1_employees = (
+            t1_data
+            if isinstance(t1_data, list)
+            else (
+                t1_data.get("data")
+                or t1_data.get("items")
+                or t1_data.get("employees", [])
+            )
         )
         t1_emails = {e.get("email") for e in t1_employees if e.get("email")}
 
@@ -283,23 +289,26 @@ class TestUserIsolation:
         )
         assert t2_resp.status_code == 200
         t2_data = t2_resp.json()
-        t2_employees = t2_data if isinstance(t2_data, list) else (
-            t2_data.get("data")
-            or t2_data.get("items")
-            or t2_data.get("employees", [])
+        t2_employees = (
+            t2_data
+            if isinstance(t2_data, list)
+            else (
+                t2_data.get("data")
+                or t2_data.get("items")
+                or t2_data.get("employees", [])
+            )
         )
         t2_emails = {e.get("email") for e in t2_employees if e.get("email")}
 
         # No overlap expected
         overlap = t1_emails & t2_emails
-        assert not overlap, (
-            f"Cross-tenant employee leakage detected: {overlap}"
-        )
+        assert not overlap, f"Cross-tenant employee leakage detected: {overlap}"
 
 
 # ==========================================================================
 # Note Isolation
 # ==========================================================================
+
 
 class TestNoteIsolation:
     """
@@ -355,10 +364,12 @@ class TestNoteIsolation:
             # Should be denied or return empty
             if resp.status_code == 200:
                 data = resp.json()
-                notes = data if isinstance(data, list) else (
-                    data.get("data")
-                    or data.get("items")
-                    or data.get("notes", [])
+                notes = (
+                    data
+                    if isinstance(data, list)
+                    else (
+                        data.get("data") or data.get("items") or data.get("notes", [])
+                    )
                 )
                 assert len(notes) == 0, (
                     "Owner 2 can see Owner 1's notes — isolation broken"
@@ -381,6 +392,7 @@ class TestNoteIsolation:
 # ==========================================================================
 # Deactivated User
 # ==========================================================================
+
 
 class TestDeactivatedUser:
     """

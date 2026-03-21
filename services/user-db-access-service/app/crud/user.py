@@ -907,7 +907,7 @@ async def export_user_data(db: AsyncSession, user_id: int) -> dict | None:
     audit_logs = list(audit_result.scalars().all())
 
     export = {
-        "user": {
+        "profile": {
             "id": user.id,
             "email": user.email,
             "first_name": user.first_name,

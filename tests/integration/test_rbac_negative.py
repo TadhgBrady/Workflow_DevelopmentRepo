@@ -23,12 +23,12 @@ Industry-standard practices applied:
     - No cleanup needed — operations are expected to fail (no side-effects)
 """
 
-
 import httpx
 
 # ==========================================================================
 # Viewer Restrictions (role=10 — lowest privilege)
 # ==========================================================================
+
 
 class TestViewerRestrictions:
     """
@@ -81,9 +81,7 @@ class TestViewerRestrictions:
                 "priority": "normal",
             },
         )
-        assert resp.status_code == 403, (
-            f"Viewer created a job (got {resp.status_code})"
-        )
+        assert resp.status_code == 403, f"Viewer created a job (got {resp.status_code})"
 
     def test_viewer_cannot_delete_customer(
         self,
@@ -201,6 +199,7 @@ class TestViewerRestrictions:
 # Employee Restrictions (role=20)
 # ==========================================================================
 
+
 class TestEmployeeRestrictions:
     """
     Employees can create some resources but cannot manage users or
@@ -295,6 +294,7 @@ class TestEmployeeRestrictions:
 # ==========================================================================
 # Manager Restrictions (role=40)
 # ==========================================================================
+
 
 class TestManagerRestrictions:
     """
@@ -398,6 +398,7 @@ class TestManagerRestrictions:
 # Owner vs Admin boundary
 # ==========================================================================
 
+
 class TestOwnerAdminBoundary:
     """
     Admins (role=60) cannot perform owner-only (role=80) operations such
@@ -446,6 +447,7 @@ class TestOwnerAdminBoundary:
 # ==========================================================================
 # Unauthenticated Access
 # ==========================================================================
+
 
 class TestUnauthenticatedAccess:
     """

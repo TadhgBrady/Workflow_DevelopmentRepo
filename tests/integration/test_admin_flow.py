@@ -18,11 +18,11 @@ Industry standard patterns:
 import time
 
 import httpx
-import pytest
 
 # ==============================================================================
 # Organization Management
 # ==============================================================================
+
 
 class TestListOrganizations:
     """Verify superadmin can list all organizations."""
@@ -37,7 +37,9 @@ class TestListOrganizations:
         data = resp.json()
         # Should return a list or paginated response
         if isinstance(data, dict):
-            items = data.get("items") or data.get("data") or data.get("organizations", [])
+            items = (
+                data.get("items") or data.get("data") or data.get("organizations", [])
+            )
             assert isinstance(items, list)
         else:
             assert isinstance(data, list)
@@ -45,17 +47,13 @@ class TestListOrganizations:
     def test_owner_cannot_list_organizations(
         self, http_client: httpx.Client, owner_headers: dict[str, str]
     ) -> None:
-        resp = http_client.get(
-            "/api/v1/admin/organizations", headers=owner_headers
-        )
+        resp = http_client.get("/api/v1/admin/organizations", headers=owner_headers)
         assert resp.status_code == 403
 
     def test_employee_cannot_list_organizations(
         self, http_client: httpx.Client, employee_headers: dict[str, str]
     ) -> None:
-        resp = http_client.get(
-            "/api/v1/admin/organizations", headers=employee_headers
-        )
+        resp = http_client.get("/api/v1/admin/organizations", headers=employee_headers)
         assert resp.status_code == 403
 
     def test_unauthenticated_cannot_list_organizations(
@@ -168,6 +166,7 @@ class TestOrganizationCRUD:
 # Organization Suspension
 # ==============================================================================
 
+
 class TestOrganizationSuspension:
     """Test suspend / unsuspend lifecycle."""
 
@@ -199,7 +198,9 @@ class TestOrganizationSuspension:
             )
             assert get_resp.status_code == 200
             org_data = get_resp.json()
-            assert org_data.get("is_active") is False or org_data.get("suspended") is True
+            assert (
+                org_data.get("is_active") is False or org_data.get("suspended") is True
+            )
 
             # Unsuspend
             unsuspend_resp = http_client.post(
@@ -218,15 +219,14 @@ class TestOrganizationSuspension:
 # Audit Logs
 # ==============================================================================
 
+
 class TestAuditLogs:
     """Verify audit log retrieval endpoints."""
 
     def test_superadmin_can_list_audit_logs(
         self, http_client: httpx.Client, superadmin_headers: dict[str, str]
     ) -> None:
-        resp = http_client.get(
-            "/api/v1/admin/audit-logs", headers=superadmin_headers
-        )
+        resp = http_client.get("/api/v1/admin/audit-logs", headers=superadmin_headers)
         assert resp.status_code == 200
 
     def test_audit_logs_with_filters(
@@ -242,9 +242,7 @@ class TestAuditLogs:
     def test_owner_cannot_access_audit_logs(
         self, http_client: httpx.Client, owner_headers: dict[str, str]
     ) -> None:
-        resp = http_client.get(
-            "/api/v1/admin/audit-logs", headers=owner_headers
-        )
+        resp = http_client.get("/api/v1/admin/audit-logs", headers=owner_headers)
         assert resp.status_code == 403
 
 
@@ -252,15 +250,14 @@ class TestAuditLogs:
 # Platform Settings
 # ==============================================================================
 
+
 class TestPlatformSettings:
     """Verify platform settings endpoints."""
 
     def test_superadmin_can_list_settings(
         self, http_client: httpx.Client, superadmin_headers: dict[str, str]
     ) -> None:
-        resp = http_client.get(
-            "/api/v1/admin/settings", headers=superadmin_headers
-        )
+        resp = http_client.get("/api/v1/admin/settings", headers=superadmin_headers)
         assert resp.status_code == 200
 
     def test_superadmin_can_get_specific_setting(
@@ -287,9 +284,7 @@ class TestPlatformSettings:
     def test_owner_cannot_access_settings(
         self, http_client: httpx.Client, owner_headers: dict[str, str]
     ) -> None:
-        resp = http_client.get(
-            "/api/v1/admin/settings", headers=owner_headers
-        )
+        resp = http_client.get("/api/v1/admin/settings", headers=owner_headers)
         assert resp.status_code == 403
 
 
@@ -297,15 +292,14 @@ class TestPlatformSettings:
 # Cross-Tenant User Management
 # ==============================================================================
 
+
 class TestCrossTenantUsers:
     """Verify superadmin can list users across tenants."""
 
     def test_superadmin_can_list_all_users(
         self, http_client: httpx.Client, superadmin_headers: dict[str, str]
     ) -> None:
-        resp = http_client.get(
-            "/api/v1/admin/users", headers=superadmin_headers
-        )
+        resp = http_client.get("/api/v1/admin/users", headers=superadmin_headers)
         assert resp.status_code == 200
         data = resp.json()
         if isinstance(data, dict):
@@ -317,15 +311,14 @@ class TestCrossTenantUsers:
     def test_owner_cannot_access_admin_users(
         self, http_client: httpx.Client, owner_headers: dict[str, str]
     ) -> None:
-        resp = http_client.get(
-            "/api/v1/admin/users", headers=owner_headers
-        )
+        resp = http_client.get("/api/v1/admin/users", headers=owner_headers)
         assert resp.status_code == 403
 
 
 # ==============================================================================
 # NGINX Routing for Admin Service
 # ==============================================================================
+
 
 class TestAdminRouting:
     """Verify NGINX correctly routes admin endpoints."""
@@ -340,9 +333,7 @@ class TestAdminRouting:
         )
         assert resp.status_code != 502
 
-    def test_admin_health_endpoint(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_admin_health_endpoint(self, http_client: httpx.Client) -> None:
         """Admin service health check (direct, not through NGINX routing)."""
         resp = http_client.get("/api/v1/admin/health")
         # May be routed or not — depends on nginx config
