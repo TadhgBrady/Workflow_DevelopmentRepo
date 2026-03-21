@@ -2,7 +2,7 @@
 
 # FastAPI and ASGI server
 fastapi>=0.115.0
-starlette>=0.46.0
+starlette>=0.52.0
 uvicorn[standard]>=0.27.0
 
 # Template rendering
@@ -21,4 +21,4 @@ pytest-cov>=4.1.0
 pytest-xdist>=3.5.0  # Parallel test execution
 
 # Development
-python-multipart>=0.0.20
+python-multipart>=0.0.22
