@@ -20,4 +20,4 @@ pytest-cov>=4.1.0
 pytest-xdist>=3.5.0  # Parallel test execution
 
 # Development
-python-multipart>=0.0.6
+python-multipart>=0.0.18
