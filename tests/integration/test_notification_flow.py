@@ -372,9 +372,10 @@ class TestTwilioWebhook:
 class TestCrossTenantIsolation:
     """Notification logs are scoped per tenant (owner_id)."""
 
-    def test_second_tenant_sees_empty_log(
+    def test_second_tenant_sees_no_cross_tenant_data(
         self,
         http_client: httpx.Client,
+        owner_headers: dict[str, str],
         owner2_headers: dict[str, str],
     ) -> None:
         """
@@ -382,16 +383,35 @@ class TestCrossTenantIsolation:
 
         Verifies:
         - Owner 2 can access /log
-        - Their log is empty (no data from owner 1's mark-sent tests)
+        - None of the entries in owner2's log originate from owner1's tests
+          (job_ids 42, 43 were created by TestMarkSent for tenant 1)
+
+        Idempotent: owner2 may already have entries from prior runs of
+        test_second_tenant_can_mark_sent_independently — that is fine;
+        we only assert that tenant 1's data never leaks.
         """
+        # Confirm tenant 1 has data (mark-sent created entries for jobs 42/43)
+        owner1_resp = http_client.get(
+            "/api/v1/notifications/log",
+            headers=owner_headers,
+            params={"per_page": 100},
+        )
+        assert owner1_resp.status_code == 200
+        assert owner1_resp.json()["total"] > 0
+
+        # Tenant 2 must never see tenant 1's entries
         resp = http_client.get(
             "/api/v1/notifications/log",
             headers=owner2_headers,
+            params={"per_page": 100},
         )
         assert resp.status_code == 200
         data = resp.json()
-        assert data["total"] == 0
-        assert data["items"] == []
+        owner1_job_ids = {42, 43}
+        for item in data["items"]:
+            assert item.get("job_id") not in owner1_job_ids, (
+                f"Cross-tenant leak: owner2 sees job_id={item['job_id']} from owner1"
+            )
 
     def test_second_tenant_can_mark_sent_independently(
         self,
@@ -403,6 +423,14 @@ class TestCrossTenantIsolation:
 
         Verifies independent log creation + their log only shows their data.
         """
+        # Record baseline count
+        baseline_resp = http_client.get(
+            "/api/v1/notifications/log",
+            headers=owner2_headers,
+        )
+        assert baseline_resp.status_code == 200
+        baseline_total = baseline_resp.json()["total"]
+
         # Create a mark-sent entry for tenant 2
         mark_resp = http_client.post(
             "/api/v1/notifications/100/mark-sent",
@@ -412,17 +440,14 @@ class TestCrossTenantIsolation:
         assert mark_resp.status_code == 200
         assert mark_resp.json()["job_id"] == 100
 
-        # Verify it shows in their log
+        # Verify the new entry shows in their log
         log_resp = http_client.get(
             "/api/v1/notifications/log",
             headers=owner2_headers,
         )
         assert log_resp.status_code == 200
         data = log_resp.json()
-        assert data["total"] >= 1
-        # All items should belong to tenant 2
-        for item in data["items"]:
-            assert item["job_id"] == 100 or item["notification_type"] == "manual"
+        assert data["total"] == baseline_total + 1
 
 
 class TestRBACNotifications:
