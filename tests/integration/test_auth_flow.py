@@ -8,16 +8,13 @@ login, token verification, refresh, logout, session management,
 password management, session revocation, and token cleanup.
 """
 
-
 import httpx
 
 
 class TestLogin:
     """Test the login endpoint with real credential verification."""
 
-    def test_login_valid_owner_credentials(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_login_valid_owner_credentials(self, http_client: httpx.Client) -> None:
         """
         Test login with valid owner credentials returns tokens.
 
@@ -36,9 +33,7 @@ class TestLogin:
         assert "refresh_token" in data
         assert data.get("token_type", "").lower() == "bearer"
 
-    def test_login_valid_employee_credentials(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_login_valid_employee_credentials(self, http_client: httpx.Client) -> None:
         """
         Test login with valid employee credentials returns tokens.
 
@@ -53,9 +48,7 @@ class TestLogin:
         assert resp.status_code == 200
         assert "access_token" in resp.json()
 
-    def test_login_invalid_password(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_login_invalid_password(self, http_client: httpx.Client) -> None:
         """
         Test login with wrong password is rejected.
 
@@ -68,9 +61,7 @@ class TestLogin:
         )
         assert resp.status_code == 401
 
-    def test_login_nonexistent_user(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_login_nonexistent_user(self, http_client: httpx.Client) -> None:
         """
         Test login with email that doesn't exist is rejected.
 
@@ -86,9 +77,7 @@ class TestLogin:
         )
         assert resp.status_code == 401
 
-    def test_login_missing_fields(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_login_missing_fields(self, http_client: httpx.Client) -> None:
         """
         Test login with missing email/password returns 422.
 
@@ -127,9 +116,7 @@ class TestTokenVerification:
         assert data.get("valid") is True or data.get("authenticated") is True
         assert "user_id" in data or "sub" in data
 
-    def test_verify_invalid_token(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_verify_invalid_token(self, http_client: httpx.Client) -> None:
         """
         Test that a garbage token is rejected by /auth/verify.
 
@@ -170,9 +157,7 @@ class TestAuthMe:
         assert "role" in data
         assert "owner_id" in data
 
-    def test_me_without_token_returns_401(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_me_without_token_returns_401(self, http_client: httpx.Client) -> None:
         """
         Test /auth/me without auth header returns 401.
 
@@ -186,9 +171,7 @@ class TestAuthMe:
 class TestTokenRefresh:
     """Test the token refresh flow."""
 
-    def test_refresh_returns_new_access_token(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_refresh_returns_new_access_token(self, http_client: httpx.Client) -> None:
         """
         Test that refresh token exchange produces a new access token.
 
@@ -214,9 +197,7 @@ class TestTokenRefresh:
         new_data = refresh_resp.json()
         assert "access_token" in new_data
 
-    def test_refresh_with_invalid_token(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_refresh_with_invalid_token(self, http_client: httpx.Client) -> None:
         """
         Test refresh with an invalid token is rejected.
 
@@ -233,9 +214,7 @@ class TestTokenRefresh:
 class TestLogout:
     """Test logout and token revocation."""
 
-    def test_logout_invalidates_token(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_logout_invalidates_token(self, http_client: httpx.Client) -> None:
         """
         Test that logging out blacklists the access token.
 
@@ -286,9 +265,7 @@ class TestChangePassword:
     are handled correctly.
     """
 
-    def test_change_own_password(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_change_own_password(self, http_client: httpx.Client) -> None:
         """
         Test that a user can change their own password successfully.
 
@@ -335,7 +312,9 @@ class TestChangePassword:
                 "/api/v1/auth/login",
                 json={"email": "employee@demo.com", "password": new_password},
             )
-            assert new_login.status_code == 200, "Login with new password should succeed"
+            assert new_login.status_code == 200, (
+                "Login with new password should succeed"
+            )
 
         finally:
             # Reset password back to original — login with new password first
@@ -381,9 +360,7 @@ class TestChangePassword:
             f"Expected rejection, got {resp.status_code}"
         )
 
-    def test_change_password_unauthenticated(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_change_password_unauthenticated(self, http_client: httpx.Client) -> None:
         """
         Test that unauthenticated password change is rejected.
 

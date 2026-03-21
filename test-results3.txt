@@ -1,0 +1,7 @@
+﻿============================= test session starts =============================
+collected 258 items
+
+tests\integration\test_admin_extended.py ...FF..                         [  2%]
+tests\integration\test_admin_flow.py ....................                [ 10%]
+tests\integration\test_auth_flow.py ........................             [ 19%]
+tests\integration\test_concurrent_scheduling.py EE                       [ 20%]

@@ -275,6 +275,29 @@ async def update_company(company_id: int, payload: dict) -> dict:
 
 
 # ==============================================================================
+# Organization Operations
+# ==============================================================================
+
+
+async def get_organization(org_id: int) -> dict:
+    """Fetch a single organization by ID."""
+    try:
+        resp = await _client.get(f"{_API}/organizations/{org_id}")
+        return await _handle_response(resp)
+    except httpx.ConnectError:
+        raise _service_unavailable()
+
+
+async def update_organization(org_id: int, payload: dict) -> dict:
+    """Update an organization's fields."""
+    try:
+        resp = await _client.put(f"{_API}/organizations/{org_id}", json=payload)
+        return await _handle_response(resp)
+    except httpx.ConnectError:
+        raise _service_unavailable()
+
+
+# ==============================================================================
 # Permission Operations
 # ==============================================================================
 
@@ -368,5 +391,54 @@ async def get_audit_logs(
     try:
         resp = await _client.get(f"{_API}/audit-logs", params=params)
         return await _handle_response(resp)
+    except httpx.ConnectError:
+        raise _service_unavailable()
+
+
+# ==============================================================================
+# GDPR Operations (Data Export & Anonymization)
+# ==============================================================================
+
+
+async def export_user_data(user_id: int) -> dict:
+    """Export all personal data for a user (GDPR right of access)."""
+    try:
+        resp = await _client.get(f"{_API}/users/{user_id}/export")
+        return await _handle_response(resp)
+    except httpx.ConnectError:
+        raise _service_unavailable()
+
+
+async def anonymize_user(user_id: int) -> dict:
+    """Immediately anonymize a user's personal data (GDPR right to erasure)."""
+    try:
+        resp = await _client.post(f"{_API}/users/{user_id}/anonymize")
+        data = await _handle_response(resp)
+        await cache_delete(f"{_CK_USER}:{user_id}")
+        await cache_delete_pattern(f"{_CK_USERS}:*")
+        await cache_delete_pattern(f"{_CK_EMPLOYEES}:*")
+        return data
+    except httpx.ConnectError:
+        raise _service_unavailable()
+
+
+async def schedule_user_anonymization(user_id: int) -> dict:
+    """Schedule user anonymization with a 72-hour grace period."""
+    try:
+        resp = await _client.post(f"{_API}/users/{user_id}/anonymize/schedule")
+        data = await _handle_response(resp)
+        await cache_delete(f"{_CK_USER}:{user_id}")
+        return data
+    except httpx.ConnectError:
+        raise _service_unavailable()
+
+
+async def cancel_user_anonymization(user_id: int) -> dict:
+    """Cancel a pending anonymization request."""
+    try:
+        resp = await _client.post(f"{_API}/users/{user_id}/anonymize/cancel")
+        data = await _handle_response(resp)
+        await cache_delete(f"{_CK_USER}:{user_id}")
+        return data
     except httpx.ConnectError:
         raise _service_unavailable()

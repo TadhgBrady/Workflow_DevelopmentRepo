@@ -45,6 +45,10 @@ class CustomerCreate(CustomerBase):
     """
 
     owner_id: int
+    notify_whatsapp: bool = False
+    notify_email: bool = False
+    data_processing_consent: bool = False
+    data_processing_consent_at: datetime | None = None
 
 
 class CustomerNoteCreate(CustomerNoteBase):
@@ -76,6 +80,10 @@ class CustomerUpdate(BaseModel):
     longitude: float | None = None
     company_name: str | None = Field(None, max_length=255)
     is_active: bool | None = None
+    notify_whatsapp: bool | None = None
+    notify_email: bool | None = None
+    data_processing_consent: bool | None = None
+    data_processing_consent_at: datetime | None = None
 
 
 class CustomerNoteUpdate(BaseModel):
@@ -113,6 +121,10 @@ class CustomerResponse(CustomerBase):
     id: int
     owner_id: int
     is_active: bool
+    notify_whatsapp: bool = False
+    notify_email: bool = False
+    data_processing_consent: bool = False
+    data_processing_consent_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 

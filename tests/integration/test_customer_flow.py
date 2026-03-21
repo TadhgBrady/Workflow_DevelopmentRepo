@@ -12,7 +12,6 @@ Covers:
     - RBAC enforcement on write/delete operations
 """
 
-
 import httpx
 import pytest
 
@@ -38,9 +37,7 @@ class TestListCustomers:
         )
         assert resp.status_code == 200
 
-    def test_list_customers_requires_auth(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_list_customers_requires_auth(self, http_client: httpx.Client) -> None:
         """
         Test customers endpoint requires authentication.
 
@@ -221,6 +218,7 @@ class TestCustomerNotes:
 # Customer Search
 # ==========================================================================
 
+
 class TestCustomerSearch:
     """
     Test the customer search/autocomplete endpoint.
@@ -253,17 +251,12 @@ class TestCustomerSearch:
         data = resp.json()
         # Response may be a list or paginated envelope
         if isinstance(data, dict):
-            items = (
-                data.get("items") or data.get("data")
-                or data.get("customers", [])
-            )
+            items = data.get("items") or data.get("data") or data.get("customers", [])
             assert isinstance(items, list)
         else:
             assert isinstance(data, list)
 
-    def test_search_requires_auth(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_search_requires_auth(self, http_client: httpx.Client) -> None:
         """
         Test that the search endpoint requires authentication.
 
@@ -297,6 +290,7 @@ class TestCustomerSearch:
 # ==========================================================================
 # Customer Notes — Update and Delete
 # ==========================================================================
+
 
 class TestCustomerNotesExtended:
     """

@@ -6,6 +6,8 @@ Authenticates via auth-service and delegates persistence to
 customer-db-access-service.
 """
 
+import logging
+import os
 import sys
 from pathlib import Path
 
@@ -20,6 +22,10 @@ from common.redis import close_redis
 
 from .api.routes import router
 
+_logger = logging.getLogger(__name__)
+
+_debug = os.environ.get("DEBUG", "false").lower() in ("true", "1", "yes")
+
 app = FastAPI(
     title="Customer Service (Business Logic)",
     description=(
@@ -28,16 +34,16 @@ app = FastAPI(
         "customer-db-access-service."
     ),
     version="1.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url="/docs" if _debug else None,
+    redoc_url="/redoc" if _debug else None,
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-Request-ID"],
 )
 
 
@@ -49,6 +55,18 @@ async def service_exception_handler(
     return JSONResponse(
         status_code=exc.status_code,
         content={"detail": exc.message, "code": exc.code, "details": exc.details},
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(
+    request: Request,
+    exc: Exception,
+) -> JSONResponse:
+    _logger.exception("Unhandled exception on %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error", "code": "INTERNAL_ERROR"},
     )
 
 

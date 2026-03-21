@@ -42,6 +42,10 @@ class JobCreateRequest(BaseModel):
     longitude: float | None = None
     notes: str | None = None
 
+    # Welcome message flags — not persisted, consumed at the BL layer
+    send_welcome_email: bool = False
+    send_welcome_whatsapp: bool = False
+
 
 class JobUpdateRequest(BaseModel):
     """Partial update request for a job."""

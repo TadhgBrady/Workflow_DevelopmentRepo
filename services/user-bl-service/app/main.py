@@ -6,6 +6,8 @@ All requests are authenticated via the auth-service.
 Delegates database operations to user-db-access-service.
 """
 
+import logging
+import os
 import sys
 from pathlib import Path
 
@@ -21,6 +23,10 @@ from common.redis import close_redis
 
 from .api.routes import router
 
+_logger = logging.getLogger(__name__)
+
+_debug = os.environ.get("DEBUG", "false").lower() in ("true", "1", "yes")
+
 # Create FastAPI application
 app = FastAPI(
     title="User Service (Business Logic)",
@@ -30,17 +36,17 @@ app = FastAPI(
         "to user-db-access-service."
     ),
     version="1.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url="/docs" if _debug else None,
+    redoc_url="/redoc" if _debug else None,
 )
 
 # Configure CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-Request-ID"],
 )
 
 

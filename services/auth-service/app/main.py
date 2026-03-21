@@ -6,6 +6,8 @@ login, JWT issuance, token refresh / revocation, and multi-tenant
 access-control primitives.
 """
 
+import logging
+import os
 import sys
 from pathlib import Path
 
@@ -24,6 +26,11 @@ from common.redis import close_redis
 
 from .api.routes import close_http_client, init_http_client, limiter, router
 
+_logger = logging.getLogger(__name__)
+
+# Disable OpenAPI docs outside of development
+_debug = os.environ.get("DEBUG", "false").lower() in ("true", "1", "yes")
+
 # Create FastAPI application
 app = FastAPI(
     title="Auth Service",
@@ -33,8 +40,8 @@ app = FastAPI(
         "and enforces multi-tenant isolation."
     ),
     version="1.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url="/docs" if _debug else None,
+    redoc_url="/redoc" if _debug else None,
 )
 
 app.state.limiter = limiter
@@ -43,10 +50,10 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 # Configure CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Restrict in production
+    allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-Request-ID"],
 )
 app.add_middleware(SlowAPIMiddleware)
 
@@ -71,6 +78,19 @@ async def service_exception_handler(
             "code": exc.code,
             "details": exc.details,
         },
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(
+    request: Request,
+    exc: Exception,
+) -> JSONResponse:
+    """Catch-all: log the real error, return a safe 500 to the client."""
+    _logger.exception("Unhandled exception on %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error", "code": "INTERNAL_ERROR"},
     )
 
 

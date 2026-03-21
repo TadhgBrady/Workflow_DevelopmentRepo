@@ -1,7 +1,8 @@
 # Maps Access Service Dependencies
 
 # FastAPI and ASGI server
-fastapi>=0.109.0
+fastapi>=0.115.0
+starlette>=0.52.0
 uvicorn[standard]>=0.27.0
 
 # HTTP client (Google Maps API calls)

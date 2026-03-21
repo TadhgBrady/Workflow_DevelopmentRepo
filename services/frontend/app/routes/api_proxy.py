@@ -288,6 +288,7 @@ async def proxy_auth_service(path: str, request: Request) -> JSONResponse:
 
     if response.status_code == 200 and path == "refresh":
         access_token = content.get("access_token")
+        refresh_token = content.get("refresh_token")
         if isinstance(access_token, str) and access_token:
             _set_cookie(
                 client_response,
@@ -295,6 +296,14 @@ async def proxy_auth_service(path: str, request: Request) -> JSONResponse:
                 _ACCESS_COOKIE,
                 access_token,
                 max_age=settings.access_token_expire_minutes * 60,
+            )
+        if isinstance(refresh_token, str) and refresh_token:
+            _set_cookie(
+                client_response,
+                request,
+                _REFRESH_COOKIE,
+                refresh_token,
+                max_age=settings.refresh_token_expire_days * 24 * 60 * 60,
             )
 
     if response.status_code == 200 and path == "impersonate":
@@ -489,6 +498,22 @@ async def proxy_admin_service(path: str, request: Request) -> JSONResponse:
     return await proxy_request(
         settings.admin_bl_service_url,
         f"/api/v1/admin/{path}" if path else "/api/v1/admin",
+        request,
+        request.method,
+    )
+
+
+# -- Notification Service  (/api/notifications/*) ------------------------------
+
+
+@router.api_route(
+    "/notifications/{path:path}", methods=["GET", "POST", "PUT", "DELETE"]
+)
+async def proxy_notification_service(path: str, request: Request) -> JSONResponse:
+    """Forward notification requests to **notification-service** (:8011)."""
+    return await proxy_request(
+        settings.notification_service_url,
+        f"/api/v1/notifications/{path}" if path else "/api/v1/notifications",
         request,
         request.method,
     )

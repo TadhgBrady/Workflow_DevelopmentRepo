@@ -18,6 +18,7 @@ GET /health    -- Health check (for load balancers / Docker).
 
 from __future__ import annotations
 
+import os
 import sys
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -43,6 +44,7 @@ from .routes import (  # noqa: E402
     calendar,
     customers,
     employees,
+    legal,
     map,
     profile,
     settings,
@@ -66,22 +68,24 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
 # -- Application factory ------------------------------------------------------
 
+_debug = os.environ.get("DEBUG", "false").lower() in ("true", "1", "yes")
+
 app = FastAPI(
     title="Workflow Platform Frontend",
     description="Web frontend for Workflow Platform application",
     version="1.0.0",
-    docs_url="/api/docs",
+    docs_url="/api/docs" if _debug else None,
     redoc_url=None,
     lifespan=lifespan,
 )
 
-# Cross-origin resource sharing (permissive for dev; tighten in production).
+# Cross-origin resource sharing
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-Request-ID"],
 )
 
 
@@ -174,6 +178,7 @@ async def readiness_check() -> HealthResponse:
 # -- Register sub-routers -----------------------------------------------------
 
 app.include_router(auth.router)
+app.include_router(legal.router)
 app.include_router(calendar.router)
 app.include_router(customers.router)
 app.include_router(employees.router)

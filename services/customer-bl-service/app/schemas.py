@@ -26,6 +26,8 @@ class CustomerCreateRequest(BaseModel):
     eircode: str | None = Field(None, max_length=10)
     latitude: float | None = None
     longitude: float | None = None
+    notify_whatsapp: bool = False
+    notify_email: bool = False
 
 
 class CustomerUpdateRequest(BaseModel):
@@ -42,6 +44,8 @@ class CustomerUpdateRequest(BaseModel):
     eircode: str | None = Field(None, max_length=10)
     latitude: float | None = None
     longitude: float | None = None
+    notify_whatsapp: bool | None = None
+    notify_email: bool | None = None
 
 
 class CustomerNoteCreateRequest(BaseModel):
@@ -84,6 +88,8 @@ class CustomerResponse(BaseModel):
     longitude: float | None = None
     owner_id: int
     is_active: bool
+    notify_whatsapp: bool = False
+    notify_email: bool = False
     created_at: datetime
     updated_at: datetime
 

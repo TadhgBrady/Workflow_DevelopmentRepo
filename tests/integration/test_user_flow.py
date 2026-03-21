@@ -45,9 +45,7 @@ class TestListUsers:
             items = data.get("data") or data.get("items") or data.get("users", [])
             assert len(items) >= 1
 
-    def test_list_users_requires_auth(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_list_users_requires_auth(self, http_client: httpx.Client) -> None:
         """
         Test that listing users without auth returns 401.
 
@@ -70,12 +68,8 @@ class TestListUsers:
         - Both return 200
         - Owner and employee belong to the same tenant in demo data
         """
-        owner_resp = http_client.get(
-            "/api/v1/users/", headers=owner_headers
-        )
-        emp_resp = http_client.get(
-            "/api/v1/users/", headers=employee_headers
-        )
+        owner_resp = http_client.get("/api/v1/users/", headers=owner_headers)
+        emp_resp = http_client.get("/api/v1/users/", headers=employee_headers)
         assert owner_resp.status_code == 200
         assert emp_resp.status_code == 200
 
@@ -96,12 +90,12 @@ class TestGetUser:
         - GET /users/{id} returns that user's details
         """
         # Get the user list to find the owner's ID
-        list_resp = http_client.get(
-            "/api/v1/users/", headers=owner_headers
-        )
+        list_resp = http_client.get("/api/v1/users/", headers=owner_headers)
         data = list_resp.json()
-        users = data if isinstance(data, list) else (
-            data.get("data") or data.get("items") or data.get("users", [])
+        users = (
+            data
+            if isinstance(data, list)
+            else (data.get("data") or data.get("items") or data.get("users", []))
         )
         assert len(users) > 0
 
@@ -134,9 +128,7 @@ class TestListEmployees:
         )
         assert resp.status_code == 200
 
-    def test_list_employees_requires_auth(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_list_employees_requires_auth(self, http_client: httpx.Client) -> None:
         """
         Test employees endpoint requires authentication.
 
@@ -150,6 +142,7 @@ class TestListEmployees:
 # ==========================================================================
 # User CRUD — Create, Update, Deactivate
 # ==========================================================================
+
 
 class TestUserCRUD:
     """
@@ -339,6 +332,7 @@ class TestUserCRUD:
 # Employee Invite (combined user + employee creation)
 # ==========================================================================
 
+
 class TestUserInvite:
     """
     Test the /users/invite endpoint for creating a user with employee details.
@@ -384,7 +378,8 @@ class TestUserInvite:
             data = resp.json()
             # Extract user_id for cleanup
             created_user_id = (
-                data.get("id") or data.get("user_id")
+                data.get("id")
+                or data.get("user_id")
                 or (data.get("user", {}) or {}).get("id")
             )
         finally:
@@ -423,6 +418,7 @@ class TestUserInvite:
 # Employee Details CRUD
 # ==========================================================================
 
+
 class TestEmployeeCRUD:
     """
     Test employee details retrieval and update.
@@ -443,8 +439,10 @@ class TestEmployeeCRUD:
         if resp.status_code != 200:
             return None
         data = resp.json()
-        employees = data if isinstance(data, list) else (
-            data.get("data") or data.get("items") or data.get("employees", [])
+        employees = (
+            data
+            if isinstance(data, list)
+            else (data.get("data") or data.get("items") or data.get("employees", []))
         )
         if not employees:
             return None
@@ -501,6 +499,7 @@ class TestEmployeeCRUD:
 # ==========================================================================
 # Company Profile
 # ==========================================================================
+
 
 class TestCompanyProfile:
     """

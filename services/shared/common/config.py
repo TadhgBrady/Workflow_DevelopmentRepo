@@ -5,9 +5,22 @@ Provides centralized configuration using Pydantic settings
 with environment variable support for different deployment environments.
 """
 
+import logging
 from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+logger = logging.getLogger(__name__)
+
+# SECRET_KEY values that are known-insecure defaults; reject them outside dev.
+_INSECURE_SECRET_KEYS = frozenset(
+    {
+        "your-secret-key-change-in-production",
+        "your-super-secret-key-change-this-in-production",
+        "changeme",
+        "secret",
+    }
+)
 
 
 class Settings(BaseSettings):
@@ -68,6 +81,21 @@ class Settings(BaseSettings):
     customer_bl_service_url: str = "http://customer-bl-service:8007"
     admin_bl_service_url: str = "http://admin-bl-service:8008"
 
+    # Notification Service
+    notification_service_url: str = "http://notification-service:8011"
+
+    # SMTP (email notifications)
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = "noreply@workflow.local"
+    smtp_from_name: str = "Workflow Platform"
+    smtp_use_tls: bool = False
+
+    # Notification encryption
+    notification_encryption_key: str = ""
+
     # Maps Access Layer
     maps_service_url: str = "http://maps-access-service:8009"
 
@@ -78,6 +106,9 @@ class Settings(BaseSettings):
 
     # Redis
     redis_url: str = "redis://redis:6379/0"
+
+    # CORS — comma-separated origins; "*" allows all (use only in dev)
+    cors_origins: str = "*"
 
     # Cache TTL defaults (seconds)
     cache_ttl_short: int = 30  # Frequently changing data
@@ -99,7 +130,19 @@ def get_settings() -> Settings:
     Returns:
         Settings: Application settings singleton
     """
-    return Settings()
+    settings = Settings()
+    _warn_insecure_secret_key(settings.secret_key)
+    return settings
+
+
+def _warn_insecure_secret_key(key: str) -> None:
+    """Log a critical warning if a known-insecure SECRET_KEY is in use."""
+    if key.lower().strip() in _INSECURE_SECRET_KEYS:
+        logger.critical(
+            "SECURITY: SECRET_KEY is set to a known insecure default! "
+            "Set a strong, unique SECRET_KEY environment variable before "
+            "deploying to staging or production."
+        )
 
 
 # Global settings instance

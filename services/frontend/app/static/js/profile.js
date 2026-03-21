@@ -26,6 +26,16 @@ function profileApp() {
             confirmPassword: ''
         },
 
+        /* -- GDPR data properties ---------------------------------------- */
+        /** @type {boolean} */
+        exportingData: false,
+        /** @type {boolean} */
+        anonymizeLoading: false,
+        /** @type {string|null} */
+        anonymizeScheduledAt: null,
+        /** @type {boolean} */
+        showDeleteConfirm: false,
+
         /**
          * Load current user information from the auth service.
          * @returns {Promise<void>}
@@ -39,6 +49,13 @@ function profileApp() {
                     throw new Error('Failed to load user information');
                 }
                 this.userInfo = await resp.json();
+
+                // Load GDPR consent / anonymization status
+                const consentResp = await authFetch('/api/users/me/consent-status');
+                if (consentResp.ok) {
+                    const consent = await consentResp.json();
+                    this.anonymizeScheduledAt = consent.anonymize_scheduled_at || null;
+                }
             } catch (err) {
                 console.error('Failed to load user info:', err);
                 this.error = err.message || 'Failed to load user information';
@@ -107,6 +124,79 @@ function profileApp() {
                 this.error = err.message || 'Failed to change password';
             } finally {
                 this.submitting = false;
+            }
+        },
+
+        /* -- GDPR methods ------------------------------------------------ */
+
+        /**
+         * Download all personal data as a JSON file (GDPR Article 15/20).
+         * @returns {Promise<void>}
+         */
+        async downloadMyData() {
+            this.exportingData = true;
+            this.error = null;
+            try {
+                const resp = await authFetch('/api/users/me/export');
+                if (!resp.ok) throw new Error('Failed to export data');
+                const data = await resp.json();
+                const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `my-data-export-${new Date().toISOString().slice(0, 10)}.json`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                this.successMessage = 'Data exported successfully';
+                setTimeout(() => { this.successMessage = null; }, 5000);
+            } catch (err) {
+                this.error = err.message || 'Failed to export data';
+            } finally {
+                this.exportingData = false;
+            }
+        },
+
+        /**
+         * Schedule account anonymization (72-hour grace period).
+         * @returns {Promise<void>}
+         */
+        async scheduleAnonymization() {
+            this.anonymizeLoading = true;
+            this.error = null;
+            try {
+                const resp = await authFetch('/api/users/me/anonymize/schedule', { method: 'POST' });
+                if (!resp.ok) throw new Error('Failed to schedule account deletion');
+                const data = await resp.json();
+                this.anonymizeScheduledAt = data.anonymize_scheduled_at;
+                this.showDeleteConfirm = false;
+                this.successMessage = 'Account deletion scheduled. You have 72 hours to cancel.';
+                setTimeout(() => { this.successMessage = null; }, 8000);
+            } catch (err) {
+                this.error = err.message || 'Failed to schedule account deletion';
+            } finally {
+                this.anonymizeLoading = false;
+            }
+        },
+
+        /**
+         * Cancel a pending account anonymization.
+         * @returns {Promise<void>}
+         */
+        async cancelAnonymization() {
+            this.anonymizeLoading = true;
+            this.error = null;
+            try {
+                const resp = await authFetch('/api/users/me/anonymize/cancel', { method: 'POST' });
+                if (!resp.ok) throw new Error('Failed to cancel account deletion');
+                this.anonymizeScheduledAt = null;
+                this.successMessage = 'Account deletion cancelled.';
+                setTimeout(() => { this.successMessage = null; }, 5000);
+            } catch (err) {
+                this.error = err.message || 'Failed to cancel account deletion';
+            } finally {
+                this.anonymizeLoading = false;
             }
         }
     };

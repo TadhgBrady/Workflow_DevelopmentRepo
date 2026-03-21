@@ -195,6 +195,31 @@ services:
       interval: 3s
       start_period: 5s
 
+  notification-service:
+    restart: "no"
+    build:
+      cache_from:
+        - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:notification-service-latest
+    environment:
+      DATABASE_URL: postgresql+asyncpg://crm_user:crm_password@db:5432/crm_calendar
+      REDIS_URL: redis://redis:6379/6
+      AUTH_SERVICE_URL: http://auth-service:8005
+      USER_SERVICE_URL: http://user-db-access-service:8001
+      JOB_BL_SERVICE_URL: http://job-bl-service:8006
+      CUSTOMER_BL_SERVICE_URL: http://customer-bl-service:8007
+      ADMIN_BL_SERVICE_URL: http://admin-bl-service:8008
+      NOTIFICATION_ENCRYPTION_KEY: N-eVJSkGN-xhTPlC0BbhogplusjhWprFlh0z6286lns=
+      SMTP_HOST: localhost
+      SMTP_PORT: "1025"
+      SMTP_FROM_EMAIL: noreply@ci.local
+      SMTP_FROM_NAME: CI Notifications
+      SMTP_USE_TLS: "false"
+      SECRET_KEY: ci-test-secret-key-not-for-production
+      DEBUG: "false"
+    healthcheck:
+      interval: 3s
+      start_period: 5s
+
   frontend:
     restart: "no"
     build:
@@ -205,6 +230,7 @@ services:
       CUSTOMER_SERVICE_URL: http://customer-bl-service:8007
       JOB_SERVICE_URL: http://job-bl-service:8006
       AUTH_SERVICE_URL: http://auth-service:8005
+      NOTIFICATION_SERVICE_URL: http://notification-service:8011
       DEBUG: "false"
     healthcheck:
       interval: 3s

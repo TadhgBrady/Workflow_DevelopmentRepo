@@ -411,3 +411,33 @@ async def get_jobs_for_customer(
     except httpx.ConnectError:
         # Graceful degradation — enrichment failure shouldn't block the response
         return []
+
+
+# ==============================================================================
+# GDPR Operations (Data Export & Anonymization)
+# ==============================================================================
+
+
+async def export_customer_data(customer_id: int) -> dict:
+    """Export all personal data for a customer (GDPR right of access)."""
+    try:
+        resp = await _customer_client.get(f"{_API}/customers/{customer_id}/export")
+        data = await _handle(resp)
+        if "profile" in data:
+            data["profile"] = _from_db_response(data["profile"])
+        return data
+    except httpx.ConnectError:
+        raise _unavailable("Customer DB Access Service")
+
+
+async def anonymize_customer(customer_id: int) -> dict:
+    """Immediately anonymize a customer's personal data (GDPR right to erasure)."""
+    try:
+        resp = await _customer_client.post(f"{_API}/customers/{customer_id}/anonymize")
+        data = await _handle(resp)
+        await cache_delete(f"{_CK_CUSTOMER}:{customer_id}")
+        await cache_delete_pattern(f"{_CK_CUSTOMERS}:*")
+        await cache_delete_pattern(f"{_CK_NOTES}:{customer_id}:*")
+        return data
+    except httpx.ConnectError:
+        raise _unavailable("Customer DB Access Service")

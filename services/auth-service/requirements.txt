@@ -1,7 +1,8 @@
 # Auth Service Dependencies
 
 # FastAPI and ASGI server
-fastapi>=0.109.0
+fastapi>=0.115.0
+starlette>=0.52.0
 uvicorn[standard]>=0.27.0
 
 # Database
@@ -18,9 +19,10 @@ email-validator>=2.0.0
 
 # Authentication
 python-jose[cryptography]>=3.4.0
+cryptography>=46.0.0
 passlib[bcrypt]>=1.7.4
 bcrypt==4.0.1
-python-multipart>=0.0.6
+python-multipart>=0.0.22
 
 # HTTP client for inter-service communication
 httpx>=0.26.0

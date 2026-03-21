@@ -15,4 +15,4 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy test files
 COPY . .
 
-CMD ["pytest", ".", "-v", "--timeout=120", "--tb=short", "-x", "--junitxml=/tests/results/integration-junit.xml"]
+CMD ["pytest", ".", "-v", "--timeout=120", "--tb=short", "--junitxml=/tests/results/integration-junit.xml"]

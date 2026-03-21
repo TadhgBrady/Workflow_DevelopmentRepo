@@ -87,6 +87,9 @@ function calendarApp() {
                 }
             }
 
+            // Refresh calendar to ensure we show current user's data
+            this.refreshCalendar();
+
             if (this._listenersAttached) return;
             console.log('Calendar initialized');
 
