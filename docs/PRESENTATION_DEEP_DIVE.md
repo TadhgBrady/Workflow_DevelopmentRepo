@@ -9,6 +9,7 @@
 
 1. [Architecture](#1-architecture--microservices-design)
 2. [CI/CD Pipelines](#2-cicd-pipelines--three-interconnected-repos)
+   - [2.5 Cross-Cutting Pipeline Design Decisions](#25-cross-cutting-pipeline-design-decisions)
 3. [Security — Defence in Depth](#3-security--defence-in-depth)
 4. [GDPR Compliance](#4-gdpr-compliance)
 5. [Testing Strategy — Methodology & Implementation](#5-testing-strategy--methodology--implementation)
@@ -218,6 +219,13 @@ Instead of copy-pasting auth logic into 11 services:
 
 **Why Ruff?** It replaces black + isort + flake8 in a single tool. Written in Rust, it runs in <1 second on the entire codebase.
 
+**Why lint is a SEPARATE stage before tests:**
+- A ~10-second lint check that catches formatting and import errors should fail the pipeline **before** 9 parallel unit-test jobs spin up (~5–10 minutes of CI compute). If code doesn't even pass formatting, there is no point running tests on it — this saves CI minutes on every push.
+- Separating lint from tests also gives developers faster feedback: they see lint failures in ~10 seconds rather than waiting for all unit tests to complete.
+
+**Why mypy is a soft gate (allow_failure: true):**
+- The codebase was not fully type-annotated from day one — mypy was adopted mid-project with `ignore_missing_imports=true` for gradual adoption. Making it a hard gate would block all development until every function has type annotations. Instead, it provides **visibility** into type safety without blocking the pipeline — we can track type coverage improving over time and promote it to a hard gate once the codebase is type-clean.
+
 #### Stage 2: TEST (runs on ALL branches, ~5–10 minutes)
 
 **9 parallel unit test jobs:**
@@ -234,6 +242,23 @@ Instead of copy-pasting auth logic into 11 services:
 | `security:bandit` | Bandit | Python SAST — SQL injection, hardcoded passwords, exec(), eval() | **HARD** |
 | `security:gitleaks` | Gitleaks | Secrets committed to git history (API keys, passwords, tokens) | **HARD** |
 
+**Why 9 parallel unit test jobs (not one monolithic test run):**
+- Each service is independently deployable, so each service is independently testable. Running `pytest` per-service means a failure in the job-bl-service tests doesn't mask a success in auth-service tests — developers see **exactly which service broke**.
+- Parallel execution exploits GitLab's runner capacity: 9 jobs running simultaneously complete in the time of the slowest service, not the sum of all services.
+- Each job produces its own Cobertura XML artifact, which SonarCloud aggregates per-service — giving per-service coverage metrics, not just a project-wide average that could hide a poorly-tested service.
+
+**Why 80% coverage gate (not 100%):**
+- 100% coverage creates perverse incentives — developers write meaningless tests to reach the number. 80% ensures critical paths are tested while allowing practical exceptions: error handlers for edge cases, platform-specific code paths, and framework boilerplate. The real quality signal comes from the 22 integration test files that test real business scenarios end-to-end.
+
+**Why DB-access services spin up PostgreSQL sidecars (not SQLite):**
+- In CI, DB-access service tests use a real `postgres:15-alpine` sidecar (not in-memory SQLite) so tests exercise PostgreSQL-specific behaviour: `BigInteger` types, `RETURNING` clauses, transaction isolation levels. Unit tests in local dev use SQLite for speed, but CI uses the same database engine as production to catch compatibility issues early.
+
+**Why 3 security scans run in the same TEST stage (not a separate security stage):**
+- Trivy (dependency CVEs), Bandit (Python SAST), and Gitleaks (secret detection) have `needs: []` — they run in parallel alongside unit tests with zero additional wait time. A separate security stage would add wall-clock time by making them wait for tests to finish first. Since they have no dependency on test results, parallel execution in the same stage is strictly faster.
+
+**Why Gitleaks alongside Bandit and Trivy:**
+- These three tools have **zero overlap**: Trivy scans *dependencies* for known CVEs (SCA), Bandit scans *your code* for insecure patterns (SAST), and Gitleaks scans *git history* for leaked credentials. A hardcoded API key that Bandit misses (because it's in a config file, not Python code) would be caught by Gitleaks. A vulnerable dependency that Gitleaks can't detect would be caught by Trivy.
+
 #### Stage 3: BUILD (MAIN branch only, ~30–40 minutes)
 
 - Builds **13 Docker images** (11 services + nginx-gateway + migration-runner)
@@ -241,6 +266,18 @@ Instead of copy-pasting auth logic into 11 services:
 - **Trivy scans every built image** for CRITICAL container CVEs
 - Images pushed to Docker Hub only after scan passes
 - **BuildKit cache from registry** for faster rebuilds (`cache_from: ${IMAGE_TAG}:service-latest`)
+
+**Why build happens BEFORE integration (not after):**
+- Integration tests on the main branch must test the **exact Docker images** that will be deployed to production. If you build after integration, you'd be integration-testing locally built images and then deploying separately built images — a different pip resolution, a different layer cache, or a different base image update could cause divergence. Building first and integration-testing the built image guarantees what you test is what you ship.
+
+**Why "release candidate" (RC) tagging:**
+- Images are tagged as `service-rc` during the build stage because they have NOT yet been integration-tested. The RC tag is a deliberate naming convention that signals these images are candidates, not final artifacts. Only after integration tests pass (in the push stage) do they get re-tagged as `service-latest` and `service-{version}`. This prevents untested images from being deployed if someone manually pulls `latest` from the registry.
+
+**Why Trivy scans images here (in addition to code-level scanning in the test stage):**
+- Code-level Trivy (test stage) scans `requirements.txt` files for known CVEs in Python dependencies. Image-level Trivy (build stage) scans the **final container image** which includes the OS base layer (`python:3.11-slim`), system packages, and any transitive native dependencies installed during `pip install`. A vulnerability in `libssl` or `glibc` inside the base image would be invisible to code-level scanning but caught by image scanning. These are complementary, not redundant — different layers of the same defence-in-depth strategy.
+
+**Why `--ignore-unfixed` on image scanning:**
+- Some CVEs have no patch available yet (the upstream maintainer hasn't released a fix). Failing the pipeline for a vulnerability with no available fix would block all deployments indefinitely with no actionable remediation. `--ignore-unfixed` focuses the gate on vulnerabilities that *can* be fixed, while the full report artifact (HIGH + CRITICAL, including unfixed) provides visibility for tracking.
 
 #### Stage 4: INTEGRATION (ALL branches, ~15–20 minutes)
 
@@ -251,45 +288,161 @@ Instead of copy-pasting auth logic into 11 services:
 - **22 integration test files** execute (details in Section 5)
 - Custom `RetryTransport` handles NGINX rate-limiting (429) gracefully
 
+**Why integration tests run on ALL branches (not just main):**
+- A developer pushing to a feature branch gets lint + unit tests + security scans + full integration tests — the same quality bar as main, minus the Docker image build/push. This catches integration bugs (e.g., a field renaming that breaks the BL→DA contract) *before* the merge request is approved. Discovering integration failures only on main would mean broken code has already been merged and must be reverted.
+
+**Why feature branches build locally while main uses pre-built images:**
+- Feature branches don't run the build stage (no images are pushed to the registry), so there are no RC images to pull. Instead, `docker compose up --build` rebuilds everything locally from Dockerfiles. This is slower (~5 min extra) but guarantees the developer's code changes are tested. Main uses pre-built RC images from Stage 3 because the whole point of the main pipeline is to test the *exact images* heading to production — not a second build that might differ.
+
 #### Stage 5: QUALITY (MAIN only, soft gate)
 
 - **SonarCloud** aggregates 9 Cobertura coverage reports
 - Provides dashboard for: code smells, duplication, maintainability index, security hotspots
 - `allow_failure: true` — Ruff is the hard quality gate; SonarCloud is for trend monitoring
 
+**Why SonarCloud is a soft gate (allow_failure: true):**
+- SonarCloud's free tier has scan quota limits that can exhaust mid-pipeline, causing **spurious failures unrelated to code quality**. Making it a hard gate would mean a SonarCloud outage or quota exhaustion blocks every deployment — an unacceptable operational risk for an external dependency. Ruff (open-source, runs locally, no API limits) already enforces code quality as a hard gate. SonarCloud's unique value is its **dashboard** — trend tracking over time, technical debt visualisation, and duplication metrics — not as a binary pass/fail gate.
+
 #### Stage 6: PUSH (MAIN only)
 
-- Re-tags RC images → final `service-latest`
+- Re-tags RC images → final `service-latest` and `service-{version}`
 - Pushes to Docker Hub registry
+
+**Why push is a SEPARATE stage from build (not combined):**
+- The push stage has `needs: [build-scan, integration-tests-main]` — it only runs **after** integration tests pass. If build and push were combined, images would reach the registry before being integration-tested. This separation enforces a critical invariant: **every image in the registry has been built, security-scanned, AND integration-tested**. No untested image ever reaches the registry where it could be accidentally deployed.
+
+**Why re-tag instead of rebuilding:**
+- Re-tagging (`docker tag service-rc → service-latest`) is a metadata operation — it doesn't rebuild the image. This guarantees **byte-for-byte identical images** between what was integration-tested and what is pushed. A rebuild could produce a different image if a dependency released a new version between the build and push stages (even minutes apart).
 
 #### Stage 7: RELEASE (MAIN only, soft gate)
 
 - **Aikido SAST/SCA** — commercial security dashboard for deeper analysis
 - `allow_failure: true` — supplementary to Trivy/Bandit/Gitleaks
 
+**Why Aikido is kept alongside open-source tools (instead of being removed):**
+- Aikido provides a **different CVE database** than Trivy (commercial vs. open-source advisory sources), so it occasionally catches vulnerabilities the open-source tools miss. It also provides **continuous post-deploy monitoring** — scanning for newly disclosed CVEs against already-deployed dependencies, which the CI pipeline (point-in-time scanning) cannot do. Its dashboard gives a unified security view across SAST, SCA, secrets, and licence compliance. The cost of running it as a soft gate is zero operational risk (it never blocks the pipeline) with potential upside from its broader scanning coverage.
+
 #### Stage 8: DEPLOY
 
 - **Cross-project trigger** to the Deployment Repo
 - Passes: `IMAGE_TAG`, `IMAGE_VERSION`, `SOURCE_COMMIT`, `SOURCE_BRANCH`
+- Also **auto-updates** the dev overlay `kustomization.yaml` with the new image tag (GitOps pattern)
+
+**Why the deploy trigger is automatic (not manual):**
+- The deploy stage fires as soon as images pass build + integration (the hard gates). This is safe because the deployment repo pipeline has **its own manual gate** before scaling up staging infrastructure (`trigger-infra-staging: when: manual`), and a **second manual gate** before promoting to production (`promote-to-production: when: manual`). Auto-triggering the deploy stage only kicks off validation and tag updates — no infrastructure cost or risk until a human approves.
+
+**Why the deploy stage does NOT depend on Aikido or SonarCloud (soft gates):**
+- Deploy depends on `push-images` and `integration-tests-main` — both hard gates. If it depended on Aikido (soft gate), a free-tier quota exhaustion would block deployment of code that has already passed all security scans (Bandit, Trivy, Gitleaks). The pipeline design ensures **no external commercial dependency can block deployment of verified code**.
 
 ### 2.3 Deployment Repo Pipeline — Stage by Stage
 
-| Stage | Job | What Happens |
-|-------|-----|-------------|
-| **Validate** | `validate-manifests` | kubeconform validates Kustomize overlays (strict mode) |
-| **Validate** | `validate-helm` | `helm template` renders all environment values files |
-| **Update Tags** | `update-image-tags` | Patches `overlays/staging/kustomization.yaml` with new image version, commits to repo |
-| **Ensure Staging** | `trigger-ensure-staging` | Cross-project trigger to infra repo: scale up EKS if needed |
-| **Deploy Staging** | `deploy-staging` | `kubectl apply -k kubernetes/overlays/staging`, waits 300s for healthy pods |
-| **Staging Tests** | `smoke-tests-staging` | Curls `/health` on all 9 services (HARD gate) |
-| **Staging Tests** | `playwright-e2e-staging` | Browser-based E2E tests (in progress) |
-| **Staging Tests** | `k6-load-tests-staging` | Performance/load tests (in progress) |
-| **Promote** | `promote-to-production` | **MANUAL human approval** — updates `overlays/production/kustomization.yaml` |
-| **Ensure Prod** | `trigger-ensure-production` | Cross-project trigger to infra repo: scale up production EKS |
-| **Deploy Prod** | `deploy-production` | kubectl apply, **canary rollout: 10% → 30% (2m) → 60% (2m) → 100%**, 900s timeout |
-| **Prod Validation** | `smoke-tests-production` | Health checks on production |
-| **Teardown** | `teardown-staging` | Scale down staging after production verified |
-| **Notify** | Slack/Teams | Deployment success/failure webhook |
+#### Stage 1: VALIDATE (runs on every trigger)
+
+| Job | Tool | What It Checks |
+|-----|------|---------------|
+| `validate-manifests` | kubeconform (strict mode) | Kustomize overlays produce valid Kubernetes YAML |
+| `validate-helm` | `helm template --debug` | Helm values files for all 3 environments render without errors |
+
+**Why validate manifests before deploying:**
+- A typo in a Kustomize overlay (e.g., wrong `apiVersion`, invalid resource kind) would cause `kubectl apply` to fail mid-deployment — potentially leaving the cluster in a partially-updated state with some services on the new version and some on the old. Validating **before** any infrastructure cost is incurred catches these errors when they're free to fix. kubeconform's `--strict` mode rejects unknown fields, catching copy-paste errors that `kubectl apply` would silently ignore.
+
+**Why validate both Kustomize AND Helm:**
+- The project maintains two deployment methods (Kustomize as primary, Helm as secondary). Validating both ensures neither path silently breaks when a developer modifies a base manifest. If a field is renamed in the Kustomize base, the Helm values file might need a corresponding update — this stage catches that drift.
+
+#### Stage 2: UPDATE TAGS (triggered by dev repo CI)
+
+- Patches `overlays/staging/kustomization.yaml` with the new `IMAGE_VERSION` from the CI trigger
+- Commits the change back to the deployment repo with `[skip ci]` to avoid trigger loops
+
+**Why update tags is a separate committed step (not just a pipeline variable):**
+- This implements a **GitOps pattern**: the deployment repo's `kustomization.yaml` is the single source of truth for which image version is deployed to each environment. By committing the tag update to git, we get an auditable history of every deployment: who triggered it, which commit it came from, and when. ArgoCD (or any GitOps tool) can watch this file and auto-sync. If the tag were only a pipeline variable, there would be no record of what's currently deployed.
+
+#### Stage 3: ENSURE STAGING (cross-project trigger to infra repo)
+
+- Fires the infra repo pipeline with `ENSURE_UP=true` and `TARGET_ENV=staging`
+- Uses `strategy: depend` — the CD pipeline **waits** until the infra pipeline finishes
+- After infra completes, a `wait-staging-ready` job confirms nodes are actually in Ready state
+
+**Why "ensure" instead of "always create":**
+- The infra repo handles three scenarios: (1) cluster running with nodes → exit 0 instantly, (2) cluster exists but 0 nodes → scale up, (3) cluster doesn't exist → full `terraform apply`. This avoids unnecessary Terraform runs when staging is already up, saving 5–10 minutes and reducing the risk of accidental infrastructure changes.
+
+**Why `strategy: depend` (blocking trigger):**
+- Without `strategy: depend`, the CD pipeline would continue to `deploy-staging` while the infra pipeline is still scaling up nodes. `kubectl apply` would fail because the cluster isn't ready. The blocking trigger ensures infrastructure is confirmed ready before any deployment attempt.
+
+**Why a separate `wait-staging-ready` job after the infra trigger:**
+- The infra pipeline might complete successfully (Terraform sees "no changes"), but nodes could still be in a NotReady state (e.g., the kubelet is still booting). The readiness check uses AWS API calls to confirm the desired node count is non-zero and the nodegroup reports active, providing an additional safety net before deployment.
+
+#### Stage 4: DEPLOY STAGING
+
+- `kubectl apply -k kubernetes/overlays/staging` applies the Kustomize overlay
+- Waits up to 300s per deployment for rollout to complete
+- Discovers the LoadBalancer hostname and exports it as a dotenv artifact for downstream smoke tests
+
+**Why 300-second timeout per deployment:**
+- Kubernetes rolling updates replace pods one by one. With container image pulls, health check grace periods, and startup probes, a deployment for 11 services can legitimately take several minutes. 300 seconds (5 minutes) is generous enough to handle slow image pulls on cold nodes while still failing fast if a deployment is truly stuck (e.g., CrashLoopBackOff).
+
+**Why staging is deployed automatically (no manual gate):**
+- Staging exists specifically for automated testing — it's not a user-facing environment. Every commit to main should be tested in a staging environment without manual intervention. The manual gate is reserved for the promotion to production, where the cost and risk of a bad deployment are much higher.
+
+#### Stage 5: STAGING TESTS (3 parallel jobs)
+
+| Job | Gate | What It Tests |
+|-----|------|--------------|
+| `smoke-tests-staging` | **HARD** | Curls `/health` on all 9 services — verifies pods are running and responding |
+| `playwright-e2e-staging` | Soft (in progress) | Browser-based E2E tests covering critical user journeys |
+| `k6-load-tests-staging` | Soft (in progress) | Performance/load tests: ramp-up, spike, threshold checks (p95 < 500ms) |
+
+**Why smoke tests are a hard gate but Playwright/k6 are soft:**
+- Smoke tests verify the absolute minimum: every service responds to health checks. If health checks fail, the deployment is fundamentally broken — there is no point promoting to production. Playwright and k6 are soft gates because they are still being implemented. Once complete, they will provide comprehensive validation (E2E user journeys and performance thresholds) before any production promotion.
+
+**Why three parallel test types (not just one):**
+- Smoke tests catch **infrastructure** failures (pods crashing, misconfigured services, network issues). E2E tests catch **functional** regressions (broken user flows, UI errors). Load tests catch **performance** regressions (a new query that's O(n²), a missing database index). Each test type catches a different class of deployment problem — together they provide comprehensive staging validation.
+
+#### Stage 6: PROMOTE TO PRODUCTION (MANUAL GATE)
+
+- **Requires human click** — `when: manual, allow_failure: false`
+- Updates `overlays/production/kustomization.yaml` with the same `IMAGE_VERSION` tested in staging
+- Commits and pushes back to the deployment repo
+
+**Why a manual gate (not fully automated promotion):**
+- Production deployments affect real users. Even after staging tests pass, a human reviewer should confirm: (1) the staging tests actually tested what they think they did (not a false positive), (2) there are no external dependencies that might break (third-party API changes, scheduled maintenance), (3) the timing is appropriate (not during peak hours or before a weekend). The manual gate is a deliberate **circuit breaker** between automated confidence and real-world judgement. It also satisfies audit requirements — every production deployment is traceable to a human decision.
+
+#### Stage 7: ENSURE PRODUCTION + DEPLOY PRODUCTION
+
+- Same cross-project trigger pattern as staging: fires infra repo to scale up production cluster
+- `kubectl apply -k kubernetes/overlays/production` with 300s rollout timeout
+- Discovers production LoadBalancer hostname for smoke tests
+
+**Why production uses the same deployment mechanism as staging (not a separate tool):**
+- Using the same `kubectl apply -k overlays/{env}` command for both environments means the deployment process itself is tested in staging before it runs in production. If a different tool or process were used for production, the staging deployment would not validate the production deployment path — defeating the purpose of staging.
+
+#### Stage 8: PRODUCTION VALIDATION
+
+- Health checks on all 9 services in the production environment
+- Hard gate — if any service fails, the pipeline reports failure for investigation
+
+**Why validate after deployment (not just before):**
+- Staging and production are different environments (different URLs, different database, different credentials, different resource limits). A service that works in staging could fail in production due to a missing environment variable, an exhausted database connection pool, or a misconfigured secret. Post-deploy validation catches environment-specific configuration issues.
+
+#### Stage 9: TEARDOWN STAGING
+
+- Scales staging EKS node group to 0 nodes
+- EKS control plane remains running (~$0.10/hr) for quick re-scaling on next deployment
+- `allow_failure: true` — teardown failure should never block a successful production deployment
+
+**Why tear down staging after production is validated (not immediately after staging tests):**
+- If production deployment fails, you want staging **still running** for debugging — you can SSH in, check logs, and compare behaviour. Tearing down staging only after production is validated ensures you always have a fallback environment during the most critical phase (production rollout). Once production is healthy, staging is no longer needed for this deployment cycle.
+
+**Why scale to 0 (not full destroy):**
+- Destroying the cluster takes 15–20 minutes to recreate. Scaling nodes to 0 keeps the EKS control plane (~$2.40/day) but removes all node costs. Bringing nodes back up takes ~3 minutes. This is a deliberate trade-off: minimal ongoing cost ($72/month for control plane) vs. fast re-scaling when the next deployment triggers.
+
+#### Stage 10: NOTIFY
+
+- Webhook notification (Slack/Teams) with deployment result (success/failure)
+- Includes image version, source commit, and environment deployed
+
+**Why notify at the end (not just rely on GitLab's UI):**
+- Not every team member monitors the GitLab pipeline UI. A Slack/Teams notification ensures the entire team knows a deployment happened, whether it succeeded, and which version is now live. This also creates a searchable record in the team's communication tool for "when did we deploy version X?"
 
 ### 2.4 Infrastructure Repo Pipeline — Stage by Stage
 
@@ -304,10 +457,95 @@ Instead of copy-pasting auth logic into 11 services:
 | `validate:tests` | terraform test | Unit tests for variable defaults, module wiring | **HARD** |
 | `validate:policies` | OPA/Conftest | Cost, encryption, network, tagging policies (Rego) | Soft |
 
+**Why 6 parallel validation jobs (not one combined check):**
+- Each tool catches a **different class of issue** with minimal overlap. `terraform fmt` catches style issues that `validate` ignores. `validate` catches syntax errors that TFLint ignores. TFLint catches invalid AWS instance types that Trivy has no rules for. Trivy catches CIS benchmark violations (unencrypted storage, public access) that TFLint doesn't check. `terraform test` verifies module logic (output wiring, variable constraints) that no linter can check. OPA/Conftest enforces **project-specific** rules (cost limits, tagging policies) that no generic tool knows about. Running them in parallel means the entire validation stage completes in ~2–3 minutes (the wall-clock time of the slowest job), not sequentially.
+
+**Why OPA/Conftest is in the plan stage (not validate):**
+- OPA policies evaluate against `terraform plan` JSON output — they inspect *what Terraform would do*, not just static HCL syntax. This means OPA needs AWS credentials to generate a plan (which isn't available in a pure validate stage running without backend configuration). The plan stage has backend access, so OPA runs there. This is also more powerful: OPA can detect that a plan would create a `db.r5.xlarge` instance even if the HCL uses a variable — the plan resolves variables first.
+
 **Plan stage:** Separate `terraform plan` for staging and production
+
+**Why separate plans per environment (not a shared plan):**
+- Staging and production have completely isolated infrastructure (separate EKS clusters, RDS instances, ElastiCache nodes, VPCs). A shared plan would conflate changes — you couldn't tell if a change only affects staging or also touches production. Separate plans allow the team to review staging changes independently and catch unintended production impacts. Plans are saved as CI artifacts so they can be inspected in merge request reviews.
+
 **Safety stage:** **DENIES the pipeline if the plan would destroy RDS or Redis** (protects data)
+
+**Why a dedicated safety stage (not just relying on OPA):**
+- OPA policies enforce static rules (instance types, encryption, network access). The safety stage does something different: it **parses `terraform plan` output** for the words "will be destroyed" on specific resource types (RDS, ElastiCache). This is a last-resort guardrail against accidental data loss — even if OPA passes, a plan that destroys the production database should never proceed automatically. This catches scenarios like: renaming a resource (which Terraform models as destroy + recreate), changing a parameter that forces replacement (e.g., `engine_version` on RDS), or accidentally deleting a module reference.
+
 **Apply stage:** Manual gate → `terraform apply`
+
+**Why apply requires manual approval:**
+- `terraform apply` creates, modifies, or destroys real AWS resources with real billing implications. An automated apply could accidentally create expensive resources (an extra NAT Gateway at $32/month, a second RDS instance at $15/month) or destroy critical data. The manual gate ensures a human reviews the plan output and confirms the changes are intentional. In an emergency, the manual button is still one click — it's not slow, just deliberate.
+
 **Ensure stage:** Called by CD pipeline — scales up nodes if at 0, or runs full apply if cluster missing
+
+**Why the ensure stage exists (instead of always having clusters running):**
+- A college project cannot afford 24/7 EKS nodes (~$72/month per environment in idle node costs). The ensure stage implements **on-demand infrastructure**: clusters are scaled to 0 when inactive, and the CD pipeline's cross-project trigger brings them up only when a deployment is needed. Three scenarios are handled: (1) cluster running → instant no-op, (2) nodes at 0 → scale up (~3 min), (3) cluster deleted → full apply (~15 min). This saves ~$72/month in node costs when not actively deploying.
+
+**Scale/Destroy stages:** Manual cost-control jobs
+
+**Why manual scale-down and destroy jobs are available:**
+- Scale-down (nodes → 0) preserves the EKS control plane for quick recovery. Destroy tears everything down (used before extended holidays or to reset environments). Both are manual-only because they have **irreversible data implications** — destroying an RDS instance permanently deletes its data. These jobs exist for cost control on a student budget, not as part of the automated pipeline.
+
+**How OPA policies run:** `terraform plan -out tfplan.binary` → `terraform show -json` → `conftest test tfplan.json --policy ../policy/ --all-namespaces`
+
+### 2.5 Cross-Cutting Pipeline Design Decisions
+
+These design decisions apply across all three pipelines and justify the overall architecture:
+
+#### Hard Gates vs. Soft Gates — The FOSS-First Principle
+
+| Category | Hard Gates (block pipeline) | Soft Gates (dashboard only) |
+|----------|---------------------------|----------------------------|
+| **Tools** | Ruff, Bandit, Gitleaks, Trivy, pytest (80% coverage) | SonarCloud, Aikido, mypy |
+| **Licence** | All open-source, no API limits | Commercial free tiers with quotas |
+| **Reliability** | Run offline, no external dependency | Depend on external APIs with potential outages |
+
+**Justification:** The pipeline must **never** be blocked by an external service outage or quota exhaustion. Open-source tools run locally on the CI runner with zero network dependency — they are deterministic and reliable. Commercial tools (SonarCloud, Aikido) provide valuable dashboards, trend tracking, and occasionally catch issues the FOSS tools miss, but their availability is outside our control. Making them soft gates gives us their benefits without their operational risk. This is a deliberate reliability engineering decision, not a shortcut.
+
+#### Three Repos — Separation of Concerns and Access Control
+
+| Repo | Contains | Who writes to it | Why separate |
+|------|----------|-------------------|--------------|
+| **Development** | Application code, tests, CI pipeline | Developers (frequent pushes) | Application changes are low-risk and high-frequency |
+| **Deployment** | K8s manifests, Helm charts, CD pipeline | CI pipeline + senior developers | Deployment config changes affect all environments |
+| **Infrastructure** | Terraform, OPA policies, IaC pipeline | Ops/senior developers only | Infra changes affect AWS billing and data durability |
+
+**Justification:** In a team setting, a junior developer should be able to push to the development repo without risk of accidentally modifying Kubernetes manifests or Terraform code. Separate repos enable separate access controls — the infra repo can require an additional approver, and the deployment repo changes are typically automated (by the CI trigger). Cross-project triggers connect them into a single automated flow while maintaining this separation.
+
+#### Feature Branch vs. Main Branch — Progressive Confidence
+
+| Stage | Feature Branch | Main Branch | Why Different |
+|-------|---------------|-------------|---------------|
+| Lint | ✅ Hard gate | ✅ Hard gate | Same quality bar for all code |
+| Unit tests | ✅ Hard gate (80%) | ✅ Hard gate (80%) | Same quality bar for all code |
+| Security scans | ✅ Hard gate | ✅ Hard gate | Secrets/CVEs must never reach main |
+| Integration tests | ✅ Local build | ✅ Pre-built RC images | Feature branches test code changes; main tests production images |
+| Build + Push | ❌ Skipped | ✅ Runs | No point pushing images for unmerged code |
+| Quality + Release | ❌ Skipped | ✅ Soft gates | Dashboard-only — only meaningful on main |
+| Deploy trigger | ❌ Skipped | ✅ Auto-trigger | Only main deploys to staging/production |
+
+**Justification:** Feature branches get fast feedback (~10 min) covering all hard gates. Main branch gets the full pipeline (~30–40 min) including image building, scanning, pushing, and deployment. This ensures developers get rapid iteration on feature branches while main branch gets the comprehensive validation required before code reaches any environment.
+
+#### The RC Image Pattern — Test What You Ship
+
+```
+Build Stage:  source code → Docker image → Trivy scan → tag as "service-rc" → push to registry
+Integration:  pull "service-rc" → spin up stack → run 22 test files → PASS
+Push Stage:   pull "service-rc" → re-tag as "service-latest" + "service-{version}" → push
+```
+
+**Justification:** The RC pattern ensures the **exact bytes** that were integration-tested are what gets deployed. No second build, no different pip resolution, no base image update between testing and deployment. The alternative — building twice (once for testing, once for pushing) — creates a window where the two images could diverge, defeating the purpose of integration testing.
+
+#### Cross-Project Triggers — Automated but Gated
+
+```
+Dev CI (auto) → Deploy CD (auto validate + tag update) → [MANUAL] staging infra → staging deploy
+              → staging tests → [MANUAL] production promote → production deploy → teardown staging
+```
+
+**Justification:** The pipeline chain is automated at every step except two deliberate manual gates: (1) scaling up staging infrastructure (cost control — don't spin up AWS resources unless needed), and (2) promoting to production (risk control — a human verifies staging results). Every other step fires automatically because the manual gates are positioned at the two points of highest consequence: infrastructure cost and production user impact.
 
 ---
 
