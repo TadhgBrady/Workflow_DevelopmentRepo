@@ -187,6 +187,16 @@ class PlatformSettingsListResponse(BaseModel):
 # ==============================================================================
 
 
+class AdminUserUpdateRequest(BaseModel):
+    """Request to update a user's role (superadmin only)."""
+
+    role: str = Field(
+        ...,
+        pattern=r"^(superadmin|owner|admin|manager|employee|viewer)$",
+        description="New role for the user.",
+    )
+
+
 class AdminUserResponse(BaseModel):
     """
     User response for superadmin cross-tenant user listing.

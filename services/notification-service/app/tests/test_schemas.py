@@ -34,7 +34,7 @@ class TestNotificationChannel:
 
 class TestNotificationType:
     def test_all_values(self):
-        expected = {"reminder_24h", "reminder_1h", "on_the_way", "completed", "test"}
+        expected = {"reminder_24h", "reminder_1h", "on_the_way", "completed", "welcome", "test"}
         assert {t.value for t in NotificationType} == expected
 
     def test_invalid_raises(self):

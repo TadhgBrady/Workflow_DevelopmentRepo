@@ -15,10 +15,12 @@ from common.health import HealthChecker
 from common.schemas import HealthResponse
 
 from ..crud import (
+    anonymize_customer,
     create_customer,
     create_note,
     delete_customer,
     delete_note,
+    export_customer_data,
     get_customer,
     get_customer_notes,
     get_customers,
@@ -231,6 +233,51 @@ async def delete_existing_customer(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Customer not found",
         )
+
+
+# ==============================================================================
+# GDPR Endpoints (Data Export & Anonymization)
+# ==============================================================================
+
+
+@router.get("/customers/{customer_id}/export")
+async def export_customer(
+    customer_id: int,
+    db: AsyncSession = Depends(get_async_db),
+) -> dict:
+    """
+    Export all personal data for a customer (GDPR Article 15/20).
+
+    Returns a JSON document containing all PII held for this customer,
+    suitable for data portability.
+    """
+    data = await export_customer_data(db, customer_id)
+    if not data:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Customer not found",
+        )
+    return data
+
+
+@router.post("/customers/{customer_id}/anonymize")
+async def anonymize_customer_endpoint(
+    customer_id: int,
+    db: AsyncSession = Depends(get_async_db),
+) -> dict:
+    """
+    Anonymize a customer's personal data (GDPR Article 17).
+
+    Replaces all PII with anonymized placeholders, scrubs all notes.
+    This is irreversible — only owner/admin should call this.
+    """
+    customer = await anonymize_customer(db, customer_id)
+    if not customer:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Customer not found",
+        )
+    return {"status": "anonymized", "customer_id": customer_id}
 
 
 # ==============================================================================

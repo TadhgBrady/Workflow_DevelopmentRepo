@@ -414,3 +414,62 @@ async def delete_note(
         details={"customer_id": note_data["customer_id"]},
         ip_address=request.client.host if request and request.client else None,
     )
+
+
+# ==============================================================================
+# GDPR Endpoints (Data Export & Anonymization)
+# ==============================================================================
+
+
+@router.get("/customers/{customer_id}/export")
+async def export_customer_data(
+    customer_id: int,
+    current_user: CurrentUser = Depends(require_permission("customers.view")),
+) -> dict:
+    """
+    Export all personal data for a customer (GDPR Article 15/20).
+
+    Owner/admin exports data on behalf of the customer and provides
+    it to them outside the application.
+    """
+    customer = await service_client.get_customer(customer_id)
+    if not verify_tenant_access(current_user, customer.get("owner_id")):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: customer belongs to a different tenant",
+        )
+
+    return await service_client.export_customer_data(customer_id)
+
+
+@router.post("/customers/{customer_id}/anonymize")
+async def anonymize_customer(
+    customer_id: int,
+    current_user: CurrentUser = Depends(require_permission("customers.delete")),
+    request: Request = None,
+) -> dict:
+    """
+    Anonymize a customer's personal data (GDPR Article 17).
+
+    This is irreversible. Only owner/admin can trigger this.
+    No grace period — the action is immediate upon confirmation.
+    """
+    customer = await service_client.get_customer(customer_id)
+    if not verify_tenant_access(current_user, customer.get("owner_id")):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: customer belongs to a different tenant",
+        )
+
+    data = await service_client.anonymize_customer(customer_id)
+
+    await log_action(
+        actor=current_user,
+        organization_id=_audit_scope_id(current_user),
+        action="customer.anonymized",
+        resource_type="customer",
+        resource_id=str(customer_id),
+        ip_address=request.client.host if request and request.client else None,
+    )
+
+    return data

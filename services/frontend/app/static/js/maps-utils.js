@@ -779,3 +779,88 @@ function clearRoutePolyline(polyline) {
         polyline.setMap(null);
     }
 }
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Numbered Route Marker Factory
+// ──────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Create a numbered marker for route stops.
+ *
+ * Renders a circular marker with a number inside. Supports both
+ * AdvancedMarkerElement (vector maps) and legacy Marker (raster maps).
+ * Used by the route planner to show stop order on the map.
+ *
+ * @param {number} number - The stop number to display (1-based).
+ * @param {{ lat: number, lng: number }} position - Marker coordinates.
+ * @param {google.maps.Map} map - The map instance.
+ * @param {Object} [options={}] - Configuration.
+ * @param {string} [options.colour="#0d9488"] - Background colour.
+ * @returns {{ marker: google.maps.marker.AdvancedMarkerElement|google.maps.Marker, isAdvanced: boolean }|null}
+ */
+function createNumberedMarker(number, position, map, options) {
+    if (!window.mapsReady || !map) return null;
+
+    var opts = options || {};
+    var colour = opts.colour || "#0d9488";
+    var label = String(number);
+    var useAdvanced = _isVectorMap(map);
+    var marker;
+
+    if (useAdvanced) {
+        // Custom HTML element: circular badge with number
+        var el = document.createElement("div");
+        el.style.cssText =
+            "display:flex;align-items:center;justify-content:center;" +
+            "width:30px;height:30px;border-radius:50%;background:" + colour + ";" +
+            "color:#fff;font-weight:700;font-size:14px;font-family:system-ui,sans-serif;" +
+            "border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.35);cursor:pointer;";
+        el.textContent = label;
+
+        marker = new google.maps.marker.AdvancedMarkerElement({
+            position: position,
+            map: map,
+            content: el,
+            zIndex: 1000 + number,
+        });
+    } else {
+        // Legacy marker with label overlay on a solid pin SVG
+        marker = new google.maps.Marker({
+            position: position,
+            map: map,
+            label: {
+                text: label,
+                color: "#FFFFFF",
+                fontWeight: "bold",
+                fontSize: "13px",
+            },
+            icon: {
+                url: _numberedPinDataUrl(colour),
+                scaledSize: new google.maps.Size(32, 44),
+                anchor: new google.maps.Point(16, 44),
+                labelOrigin: new google.maps.Point(16, 16),
+            },
+            zIndex: 1000 + number,
+        });
+    }
+
+    return { marker: marker, isAdvanced: useAdvanced };
+}
+
+/**
+ * Generate a data-URI SVG pin for numbered markers (legacy Marker).
+ *
+ * The pin is filled with colour and has a white stroke, but no inner
+ * elements — Google Maps overlays the `label` text on top.
+ *
+ * @param {string} colour - Hex colour for the pin.
+ * @returns {string} Data URI string.
+ */
+function _numberedPinDataUrl(colour) {
+    var svg =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="44" viewBox="0 0 32 44">' +
+        '<path d="M16 0C7.16 0 0 7.16 0 16c0 12 16 28 16 28s16-16 16-28C32 7.16 24.84 0 16 0z"' +
+        ' fill="' + colour + '" stroke="#fff" stroke-width="2"/>' +
+        "</svg>";
+    return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
+}

@@ -5,7 +5,7 @@ Defines all **async** HTTP endpoints for user and employee operations.
 """
 
 import sys
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,13 +18,19 @@ from common.health import HealthChecker
 from common.schemas import HealthResponse
 
 from ..crud import (
+    anonymize_user,
+    cancel_user_anonymization,
     check_user_permission,
+    cleanup_old_audit_logs,
     create_audit_log,
+    process_scheduled_anonymizations,
     create_company,
     create_employee,
     create_organization,
     create_user,
+    delete_organization,
     delete_user,
+    export_user_data,
     get_audit_logs,
     get_company,
     get_employee,
@@ -39,6 +45,7 @@ from ..crud import (
     get_user_by_email,
     get_user_permissions,
     get_users,
+    schedule_user_anonymization,
     seed_default_permissions,
     set_user_permissions,
     suspend_organization,
@@ -308,6 +315,104 @@ async def delete_existing_user(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found",
         )
+
+
+# ==============================================================================
+# GDPR Endpoints (Data Export & Anonymization)
+# ==============================================================================
+
+
+@router.get("/users/{user_id}/export")
+async def export_user(
+    user_id: int,
+    db: AsyncSession = Depends(get_async_db),
+) -> dict:
+    """
+    Export all personal data for a user (GDPR Article 15/20).
+
+    Returns a JSON document containing all PII held for this user,
+    suitable for data portability.
+    """
+    data = await export_user_data(db, user_id)
+    if not data:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found",
+        )
+    return data
+
+
+@router.post("/users/{user_id}/anonymize")
+async def anonymize_user_endpoint(
+    user_id: int,
+    db: AsyncSession = Depends(get_async_db),
+) -> dict:
+    """
+    Immediately anonymize a user's personal data (GDPR Article 17).
+
+    Replaces all PII with anonymized placeholders. This is irreversible.
+    """
+    user = await anonymize_user(db, user_id)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found",
+        )
+    return {"status": "anonymized", "user_id": user_id}
+
+
+@router.post("/users/{user_id}/anonymize/schedule")
+async def schedule_anonymize_user(
+    user_id: int,
+    db: AsyncSession = Depends(get_async_db),
+) -> dict:
+    """
+    Schedule user anonymization after a 72-hour grace period.
+
+    The user can cancel within the grace period.
+    """
+    scheduled_at = datetime.now(UTC) + timedelta(hours=72)
+    user = await schedule_user_anonymization(db, user_id, scheduled_at)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found",
+        )
+    return {
+        "status": "scheduled",
+        "user_id": user_id,
+        "anonymize_scheduled_at": user.anonymize_scheduled_at.isoformat(),
+    }
+
+
+@router.post("/users/{user_id}/anonymize/cancel")
+async def cancel_anonymize_user(
+    user_id: int,
+    db: AsyncSession = Depends(get_async_db),
+) -> dict:
+    """Cancel a pending anonymization request."""
+    user = await cancel_user_anonymization(db, user_id)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found",
+        )
+    return {"status": "cancelled", "user_id": user_id}
+
+
+@router.post("/users/anonymize/process-scheduled")
+async def process_scheduled_anonymizations_endpoint(
+    db: AsyncSession = Depends(get_async_db),
+) -> dict:
+    """Process all users whose anonymization grace period has expired.
+
+    Called by the notification-service scheduler.  Finds users where
+    ``anonymize_scheduled_at <= now()`` and anonymizes them.
+
+    Returns the count of users anonymized.
+    """
+    count = await process_scheduled_anonymizations(db)
+    return {"processed_count": count}
 
 
 # ==============================================================================
@@ -789,6 +894,21 @@ async def unsuspend_organization_by_id(
     return OrganizationResponse.model_validate(organization)
 
 
+@router.delete("/organizations/{org_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_organization_by_id(
+    org_id: int,
+    db: AsyncSession = Depends(get_async_db),
+) -> None:
+    """
+    Delete an organization by ID.
+
+    Used by admin-bl-service when superadmins delete organizations.
+    """
+    deleted = await delete_organization(db, org_id)
+    if not deleted:
+        raise NotFoundError(f"Organization {org_id} not found")
+
+
 # ==============================================================================
 # Audit Log Endpoints
 # ==============================================================================
@@ -877,6 +997,20 @@ async def create_audit_log_entry(
     """
     log = await create_audit_log(db, log_data)
     return AuditLogResponse.model_validate(log)
+
+
+@router.post("/audit-logs/cleanup")
+async def cleanup_audit_logs(
+    retention_days: int = 730,
+    db: AsyncSession = Depends(get_async_db),
+) -> dict:
+    """
+    Delete audit log entries older than retention_days (GDPR data minimization).
+
+    Internal endpoint called by the scheduler. Defaults to 730 days (2 years).
+    """
+    deleted = await cleanup_old_audit_logs(db, retention_days)
+    return {"deleted_count": deleted, "retention_days": retention_days}
 
 
 # ==============================================================================

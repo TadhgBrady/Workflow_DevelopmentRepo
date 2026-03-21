@@ -69,7 +69,7 @@ services:
     image: redis:7-alpine
     container_name: crm_redis
     restart: unless-stopped
-    command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru --appendonly yes
+    command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru --appendonly yes --requirepass ${REDIS_PASSWORD:-redis-dev-password}
     volumes:
       - redis_data:/data
     expose:
@@ -194,7 +194,7 @@ services:
     restart: unless-stopped
     environment:
       GOOGLE_MAPS_SERVER_KEY: ${GOOGLE_MAPS_SERVER_KEY:-}
-      REDIS_URL: redis://redis:6379/5
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis-dev-password}@redis:6379/5
       DEBUG: ${DEBUG:-false}
     expose:
       - "8009"
@@ -224,7 +224,7 @@ services:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-crm_user}:${POSTGRES_PASSWORD:-crm_password}@db:5432/${POSTGRES_DB:-crm_calendar}
       SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
       USER_SERVICE_URL: http://user-db-access-service:8001
-      REDIS_URL: redis://redis:6379/0
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis-dev-password}@redis:6379/0
       DEBUG: ${DEBUG:-false}
     expose:
       - "8005"
@@ -256,7 +256,7 @@ services:
       USER_SERVICE_URL: http://user-db-access-service:8001
       AUTH_SERVICE_URL: http://auth-service:8005
       SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
-      REDIS_URL: redis://redis:6379/1
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis-dev-password}@redis:6379/1
       DEBUG: ${DEBUG:-false}
     expose:
       - "8004"
@@ -285,7 +285,7 @@ services:
       AUTH_SERVICE_URL: http://auth-service:8005
       MAPS_SERVICE_URL: http://maps-access-service:8009
       SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
-      REDIS_URL: redis://redis:6379/2
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis-dev-password}@redis:6379/2
       DEBUG: ${DEBUG:-false}
     expose:
       - "8006"
@@ -315,7 +315,7 @@ services:
       AUTH_SERVICE_URL: http://auth-service:8005
       MAPS_SERVICE_URL: http://maps-access-service:8009
       SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
-      REDIS_URL: redis://redis:6379/3
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis-dev-password}@redis:6379/3
       DEBUG: ${DEBUG:-false}
     expose:
       - "8007"
@@ -346,7 +346,7 @@ services:
       USER_SERVICE_URL: http://user-db-access-service:8001
       AUTH_SERVICE_URL: http://auth-service:8005
       SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
-      REDIS_URL: redis://redis:6379/4
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis-dev-password}@redis:6379/4
       DEBUG: ${DEBUG:-false}
     expose:
       - "8008"
@@ -374,7 +374,7 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-crm_user}:${POSTGRES_PASSWORD:-crm_password}@db:5432/${POSTGRES_DB:-crm_calendar}
-      REDIS_URL: redis://redis:6379/6
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis-dev-password}@redis:6379/6
       AUTH_SERVICE_URL: http://auth-service:8005
       USER_SERVICE_URL: http://user-db-access-service:8001
       JOB_BL_SERVICE_URL: http://job-bl-service:8006
@@ -407,8 +407,6 @@ services:
         condition: service_healthy
       admin-bl-service:
         condition: service_healthy
-      mailpit:
-        condition: service_started
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8011/api/v1/health')"]
       interval: 5s
@@ -451,21 +449,6 @@ services:
       timeout: 3s
       start_period: 10s
       retries: 3
-    networks:
-      - crm_network
-
-  # ===========================================================================
-  # Mailpit — local SMTP server for dev (captures all outbound email)
-  # Web UI: http://localhost:8025
-  # ===========================================================================
-  mailpit:
-    image: axllent/mailpit:latest
-    container_name: crm_mailpit
-    restart: unless-stopped
-    ports:
-      - "8025:8025"
-    expose:
-      - "1025"
     networks:
       - crm_network
 

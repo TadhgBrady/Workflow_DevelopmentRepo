@@ -288,6 +288,7 @@ async def proxy_auth_service(path: str, request: Request) -> JSONResponse:
 
     if response.status_code == 200 and path == "refresh":
         access_token = content.get("access_token")
+        refresh_token = content.get("refresh_token")
         if isinstance(access_token, str) and access_token:
             _set_cookie(
                 client_response,
@@ -295,6 +296,14 @@ async def proxy_auth_service(path: str, request: Request) -> JSONResponse:
                 _ACCESS_COOKIE,
                 access_token,
                 max_age=settings.access_token_expire_minutes * 60,
+            )
+        if isinstance(refresh_token, str) and refresh_token:
+            _set_cookie(
+                client_response,
+                request,
+                _REFRESH_COOKIE,
+                refresh_token,
+                max_age=settings.refresh_token_expire_days * 24 * 60 * 60,
             )
 
     if response.status_code == 200 and path == "impersonate":

@@ -5,9 +5,21 @@ Provides centralized configuration using Pydantic settings
 with environment variable support for different deployment environments.
 """
 
+import logging
+import os
 from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+logger = logging.getLogger(__name__)
+
+# SECRET_KEY values that are known-insecure defaults; reject them outside dev.
+_INSECURE_SECRET_KEYS = frozenset({
+    "your-secret-key-change-in-production",
+    "your-super-secret-key-change-this-in-production",
+    "changeme",
+    "secret",
+})
 
 
 class Settings(BaseSettings):
@@ -94,6 +106,9 @@ class Settings(BaseSettings):
     # Redis
     redis_url: str = "redis://redis:6379/0"
 
+    # CORS — comma-separated origins; "*" allows all (use only in dev)
+    cors_origins: str = "*"
+
     # Cache TTL defaults (seconds)
     cache_ttl_short: int = 30  # Frequently changing data
     cache_ttl_medium: int = 120  # Moderately stable data
@@ -114,7 +129,19 @@ def get_settings() -> Settings:
     Returns:
         Settings: Application settings singleton
     """
-    return Settings()
+    settings = Settings()
+    _warn_insecure_secret_key(settings.secret_key)
+    return settings
+
+
+def _warn_insecure_secret_key(key: str) -> None:
+    """Log a critical warning if a known-insecure SECRET_KEY is in use."""
+    if key.lower().strip() in _INSECURE_SECRET_KEYS:
+        logger.critical(
+            "SECURITY: SECRET_KEY is set to a known insecure default! "
+            "Set a strong, unique SECRET_KEY environment variable before "
+            "deploying to staging or production."
+        )
 
 
 # Global settings instance

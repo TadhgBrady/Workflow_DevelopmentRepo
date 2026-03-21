@@ -48,6 +48,8 @@ class UserUpdateRequest(BaseModel):
     phone: str | None = Field(None, max_length=20)
     role: str | None = None
     is_active: bool | None = None
+    privacy_consent_at: datetime | None = None
+    privacy_consent_version: str | None = Field(None, max_length=20)
 
 
 class EmployeeCreateRequest(BaseModel):
@@ -186,6 +188,7 @@ class CompanyUpdateRequest(BaseModel):
     email: str | None = Field(None, max_length=255)
     eircode: str | None = Field(None, max_length=10)
     logo_url: str | None = Field(None, max_length=500)
+    notification_preferences: dict | None = None
 
 
 class CompanyResponse(BaseModel):
@@ -201,6 +204,7 @@ class CompanyResponse(BaseModel):
     eircode: str | None = None
     logo_url: str | None = None
     is_active: bool
+    notification_preferences: dict | None = None
     created_at: datetime
     updated_at: datetime
 

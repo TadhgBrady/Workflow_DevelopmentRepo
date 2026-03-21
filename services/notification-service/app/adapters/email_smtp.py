@@ -77,14 +77,17 @@ class EmailSmtpAdapter(MessageAdapter):
         msg.attach(MIMEText(body, "html"))
 
         try:
+            # Port 465 uses implicit TLS (encrypted from the start).
+            # Port 587 (and others) use STARTTLS to upgrade a plain connection.
+            # aiosmtplib handles both modes natively via use_tls / start_tls.
+            implicit_tls = self.use_tls and self.port == 465
             smtp = aiosmtplib.SMTP(
                 hostname=self.host,
                 port=self.port,
-                use_tls=False,  # We use STARTTLS below if configured
+                use_tls=implicit_tls,
+                start_tls=self.use_tls if not implicit_tls else False,
             )
             await smtp.connect()
-            if self.use_tls:
-                await smtp.starttls()
             if self.username:
                 await smtp.login(self.username, self.password)
 

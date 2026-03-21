@@ -117,9 +117,15 @@ async def _ensure_auth(request: Request) -> dict[str, str]:
             headers={"Content-Type": "application/json"},
         )
         if resp.status_code == 200:
-            new_token: str | None = resp.json().get("access_token")
+            data = resp.json()
+            new_token: str | None = data.get("access_token")
+            new_refresh: str | None = data.get("refresh_token")
             if new_token:
                 request.state.refreshed_access_token = new_token
+                # Stash rotated refresh token so the middleware can
+                # set it as a cookie on the outgoing response.
+                if new_refresh:
+                    request.state.refreshed_refresh_token = new_refresh
                 logger.info("Server-side token refresh succeeded")
                 return {"Authorization": f"Bearer {new_token}"}
         logger.warning("Server-side token refresh returned %s", resp.status_code)
@@ -167,6 +173,21 @@ def propagate_refreshed_cookie(
         samesite="lax",
         path="/",
     )
+
+    # Also propagate the rotated refresh token when available.
+    new_refresh: str | None = getattr(
+        request.state, "refreshed_refresh_token", None
+    )
+    if new_refresh:
+        response.set_cookie(
+            key=_REFRESH_COOKIE,
+            value=new_refresh,
+            max_age=7 * 24 * 60 * 60,  # 7 days
+            httponly=True,
+            secure=is_secure,
+            samesite="lax",
+            path="/",
+        )
 
 
 async def get_current_user(request: Request) -> dict[str, Any] | None:

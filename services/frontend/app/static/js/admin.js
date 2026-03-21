@@ -86,6 +86,12 @@ function adminApp() {
         orgDetail: null,
         /** @type {boolean} Saving org notification settings */
         savingOrgNotif: false,
+        /** @type {Object} Editable org fields (plan, limits) */
+        orgEdit: {
+            billing_plan: 'free',
+            max_users: 50,
+            max_customers: 500,
+        },
         /** @type {Object} Editable notification overrides for the selected org */
         orgNotif: {
             use_custom_smtp: false,
@@ -544,6 +550,13 @@ function adminApp() {
                 if (!resp.ok) throw new Error(`Failed to load organization (${resp.status})`);
                 this.orgDetail = await resp.json();
 
+                // Populate editable org fields
+                this.orgEdit = {
+                    billing_plan: this.orgDetail.billing_plan || 'free',
+                    max_users: this.orgDetail.max_users || 50,
+                    max_customers: this.orgDetail.max_customers || 500,
+                };
+
                 // Populate orgNotif from saved notification_settings or defaults
                 const ns = this.orgDetail.notification_settings || {};
                 this.orgNotif = {
@@ -572,15 +585,18 @@ function adminApp() {
         },
 
         /**
-         * Save the notification settings for the selected organization.
+         * Save all org changes (plan, limits, and notification settings).
          * @returns {Promise<void>}
          */
-        async saveOrgNotificationSettings() {
+        async saveOrgDetails() {
             if (this.savingOrgNotif || !this.orgDetail) return;
             this.savingOrgNotif = true;
             this.error = null;
             try {
                 const payload = {
+                    billing_plan: this.orgEdit.billing_plan,
+                    max_users: this.orgEdit.max_users,
+                    max_customers: this.orgEdit.max_customers,
                     notification_settings: {
                         use_custom_smtp: this.orgNotif.use_custom_smtp,
                         smtp: this.orgNotif.use_custom_smtp ? { ...this.orgNotif.smtp } : {},
@@ -600,11 +616,11 @@ function adminApp() {
                 }
 
                 this.showOrgDetailModal = false;
-                this.successMessage = `Notification settings saved for ${this.orgDetail.name}.`;
+                this.successMessage = `Organization "${this.orgDetail.name}" updated successfully.`;
                 await this.loadOrganizations();
                 setTimeout(() => { if (this.successMessage) this.successMessage = null; }, 3000);
             } catch (err) {
-                this.error = err.message || 'Failed to save notification settings';
+                this.error = err.message || 'Failed to save organization settings';
             } finally {
                 this.savingOrgNotif = false;
             }
@@ -656,6 +672,35 @@ function adminApp() {
                     }
                 }
             );
+        },
+
+        /**
+         * Update a user's role via the admin API.
+         * @param {number} userId - User ID
+         * @param {string} newRole - New role value
+         * @param {Event} event - Change event (to revert on failure)
+         * @returns {Promise<void>}
+         */
+        async updateUserRole(userId, newRole, event) {
+            this.error = null;
+            this.successMessage = null;
+            try {
+                const resp = await authFetch(`/api/admin/users/${userId}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ role: newRole }),
+                });
+                if (!resp.ok) {
+                    const data = await resp.json().catch(() => null);
+                    throw new Error(data?.detail || `Failed to update role (${resp.status})`);
+                }
+                this.successMessage = `Role updated to "${newRole}" successfully.`;
+                setTimeout(() => { if (this.successMessage) this.successMessage = null; }, 3000);
+            } catch (err) {
+                this.error = err.message || 'Failed to update user role';
+                // Revert the dropdown — reload users to get the real state
+                await this.loadUsers();
+            }
         },
 
         /**

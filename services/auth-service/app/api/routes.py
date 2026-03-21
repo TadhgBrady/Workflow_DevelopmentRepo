@@ -289,8 +289,9 @@ async def refresh_token(
     """
     Exchange a valid refresh token for a new access token.
 
-    The refresh token itself is **not** rotated in this implementation;
-    rotation can be added for higher security if required.
+    The old refresh token is revoked and a new one is issued
+    (token rotation).  This limits the window of abuse if a
+    refresh token is ever leaked.
 
     Raises:
         HTTPException 401 if the refresh token is invalid or revoked.
@@ -343,8 +344,24 @@ async def refresh_token(
         organization_id=organization_id,
     )
 
+    # ---- Rotate refresh token ----
+    # Revoke the old token and issue a fresh one.
+    db_token.is_revoked = True
+    await db.commit()
+
+    new_raw_refresh: str = create_refresh_token()
+    await store_refresh_token(
+        db=db,
+        user_id=db_token.user_id,
+        owner_id=db_token.owner_id,
+        raw_token=new_raw_refresh,
+        device_info=db_token.device_info,
+        ip_address=get_client_ip(request),
+    )
+
     return TokenRefreshResponse(
         access_token=access_token,
+        refresh_token=new_raw_refresh,
         token_type="bearer",
         expires_in=settings.access_token_expire_minutes * 60,
     )
@@ -870,6 +887,22 @@ async def run_token_cleanup(
 
     In production this would be triggered by a scheduler, but
     exposing it as an endpoint simplifies manual maintenance.
+    """
+    result: dict[str, int] = await cleanup_expired_tokens(db)
+    return result
+
+
+@router.post(
+    "/auth/internal/cleanup",
+    status_code=status.HTTP_200_OK,
+)
+async def run_internal_token_cleanup(
+    db: AsyncSession = Depends(get_async_db),
+) -> dict:
+    """Internal token cleanup endpoint for the scheduler.
+
+    No authentication required — only reachable from within the
+    Docker network (not exposed via nginx).
     """
     result: dict[str, int] = await cleanup_expired_tokens(db)
     return result

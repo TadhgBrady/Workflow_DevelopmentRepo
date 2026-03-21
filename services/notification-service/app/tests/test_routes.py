@@ -105,9 +105,9 @@ class TestSendTestEndpoint:
     """POST /api/v1/notifications/send-test."""
 
     @patch("app.api.routes.create_notification_log", new_callable=AsyncMock)
-    @patch("app.api.routes.get_adapter")
+    @patch("app.api.routes._resolve_whatsapp_adapter", new_callable=AsyncMock)
     def test_send_whatsapp_test(
-        self, mock_get_adapter, mock_create, test_client: TestClient
+        self, mock_resolve_wa, mock_create, test_client: TestClient
     ):
         from app.schemas import SendResult
 
@@ -117,7 +117,8 @@ class TestSendTestEndpoint:
             action="open_link",
             link="https://wa.me/353831234567?text=This+is+a+test",
         )
-        mock_get_adapter.return_value = mock_adapter
+        mock_adapter.get_channel_name.return_value = "whatsapp"
+        mock_resolve_wa.return_value = mock_adapter
 
         mock_log = MagicMock()
         mock_create.return_value = mock_log
@@ -132,14 +133,23 @@ class TestSendTestEndpoint:
         assert data["action"] == "open_link"
         assert "wa.me" in data["link"]
 
-        mock_get_adapter.assert_called_once_with("whatsapp_link")
-
     @patch("app.api.routes.create_notification_log", new_callable=AsyncMock)
     @patch("app.api.routes.get_adapter")
+    @patch("app.api.routes._resolve_smtp_config", new_callable=AsyncMock)
     def test_send_email_test(
-        self, mock_get_adapter, mock_create, test_client: TestClient
+        self, mock_resolve_smtp, mock_get_adapter, mock_create, test_client: TestClient
     ):
         from app.schemas import SendResult
+
+        mock_resolve_smtp.return_value = {
+            "smtp_host": "localhost",
+            "smtp_port": 1025,
+            "smtp_username": "",
+            "smtp_password": "",
+            "from_email": "noreply@example.com",
+            "from_name": "CRM Calendar",
+            "use_tls": False,
+        }
 
         mock_adapter = AsyncMock()
         mock_adapter.send.return_value = SendResult(
@@ -191,3 +201,112 @@ class TestRootAndHealth:
         resp = test_client.get("/api/v1/health")
         assert resp.status_code == 200
         assert resp.json()["status"] == "healthy"
+
+
+class TestSendWelcomeConsent:
+    """POST /api/v1/notifications/send-welcome — data_processing_consent checks."""
+
+    @patch("app.api.routes.service_client.get_customer", new_callable=AsyncMock)
+    def test_rejects_when_no_consent(self, mock_get_customer, test_client: TestClient):
+        """Should return 403 when the customer hasn't given data processing consent."""
+        mock_get_customer.return_value = {
+            "id": 10,
+            "first_name": "John",
+            "email": "john@example.com",
+            "phone": "+353831234567",
+            "data_processing_consent": False,
+            "notify_email": True,
+            "notify_whatsapp": True,
+        }
+
+        resp = test_client.post(
+            "/api/v1/notifications/send-welcome",
+            json={
+                "customer_id": 10,
+                "job_id": 42,
+                "send_email": True,
+                "send_whatsapp": False,
+            },
+        )
+        assert resp.status_code == 403
+        assert "consent" in resp.json()["detail"].lower()
+
+    @patch("app.api.routes.service_client.get_customer", new_callable=AsyncMock)
+    def test_rejects_when_consent_missing(self, mock_get_customer, test_client: TestClient):
+        """Should return 403 when data_processing_consent key is absent."""
+        mock_get_customer.return_value = {
+            "id": 10,
+            "first_name": "John",
+            "email": "john@example.com",
+        }
+
+        resp = test_client.post(
+            "/api/v1/notifications/send-welcome",
+            json={
+                "customer_id": 10,
+                "job_id": 42,
+                "send_email": True,
+                "send_whatsapp": False,
+            },
+        )
+        assert resp.status_code == 403
+
+    @patch("app.api.routes.create_notification_log", new_callable=AsyncMock)
+    @patch("app.api.routes._resolve_smtp_config", new_callable=AsyncMock)
+    @patch("app.api.routes.get_adapter")
+    @patch("app.api.routes.service_client.get_job", new_callable=AsyncMock)
+    @patch("app.api.routes.service_client.get_customer", new_callable=AsyncMock)
+    def test_allows_when_consent_given(
+        self,
+        mock_get_customer,
+        mock_get_job,
+        mock_get_adapter,
+        mock_resolve_smtp,
+        mock_create_log,
+        test_client: TestClient,
+    ):
+        """Should proceed to send when data_processing_consent is True."""
+        mock_get_customer.return_value = {
+            "id": 10,
+            "first_name": "John",
+            "email": "john@example.com",
+            "data_processing_consent": True,
+            "notify_email": True,
+        }
+        mock_get_job.return_value = {
+            "id": 42,
+            "title": "Window Cleaning",
+            "start_time": "2025-07-01T10:00:00Z",
+        }
+        mock_resolve_smtp.return_value = {
+            "smtp_host": "localhost",
+            "smtp_port": 1025,
+            "smtp_username": "",
+            "smtp_password": "",
+            "from_email": "noreply@example.com",
+            "from_name": "CRM",
+            "use_tls": False,
+        }
+
+        from app.schemas import SendResult
+
+        mock_adapter = AsyncMock()
+        mock_adapter.send.return_value = SendResult(success=True, action="sent", message_id="<id>")
+        mock_get_adapter.return_value = mock_adapter
+
+        mock_log = MagicMock()
+        mock_create_log.return_value = mock_log
+
+        resp = test_client.post(
+            "/api/v1/notifications/send-welcome",
+            json={
+                "customer_id": 10,
+                "job_id": 42,
+                "send_email": True,
+                "send_whatsapp": False,
+            },
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert len(data) == 1
+        assert data[0]["success"] is True

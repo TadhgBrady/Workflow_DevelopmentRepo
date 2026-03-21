@@ -424,12 +424,111 @@ class TestDayTimelineView:
 
 
 class TestDayView:
-    """Tests for day view endpoints (modal / detail)."""
+    """Tests for day view endpoints (modal / detail).
+
+    Covers:
+    - Basic rendering and HTTP status
+    - Modal layout: wider container (max-w-7xl), viewport-capped height
+    - Map sizing: uses min-h and flex-1 to fill available space
+    - Routing logic: per-employee routes, single-job skip behaviour
+    - Filter controls: employee and status dropdowns trigger updateMap()
+    - Map initialisation wiring (Alpine x-init + mapsReady listener)
+    - JSON data injection into script tags
+    - Starting point toggle (company / custom eircode)
+    - Route summary stats panel presence
+    """
 
     def test_day_view_returns_html(self, client: TestClient) -> None:
-        """Day view modal returns HTML."""
+        """Day view modal returns HTTP 200 with HTML content."""
         response = client.get("/calendar/day/2024-01-15")
         assert response.status_code == 200
+
+    def test_day_view_modal_is_wider(self, client: TestClient) -> None:
+        """Modal panel uses max-w-7xl for a wider layout to accommodate the map."""
+        response = client.get("/calendar/day/2024-01-15")
+        assert "max-w-7xl" in response.text
+
+    def test_day_view_modal_has_viewport_height_cap(self, client: TestClient) -> None:
+        """Modal panel uses max-h-[90vh] so it doesn't overflow the viewport."""
+        response = client.get("/calendar/day/2024-01-15")
+        assert "max-h-[90vh]" in response.text
+
+    def test_day_view_map_uses_flex_fill(self, client: TestClient) -> None:
+        """Map container uses flex-1 to fill available modal height."""
+        response = client.get("/calendar/day/2024-01-15")
+        assert "min-h-[28rem]" in response.text
+        assert "flex-1" in response.text
+
+    def test_day_view_contains_employee_filter(self, client: TestClient) -> None:
+        """Day view has an employee filter dropdown that triggers map refresh."""
+        response = client.get("/calendar/day/2024-01-15")
+        assert "filterEmployee" in response.text
+        assert "updateMap()" in response.text
+
+    def test_day_view_contains_status_filter(self, client: TestClient) -> None:
+        """Day view has a status filter dropdown with expected options."""
+        response = client.get("/calendar/day/2024-01-15")
+        assert "filterStatus" in response.text
+        assert "pending" in response.text
+        assert "scheduled" in response.text
+        assert "in_progress" in response.text
+        assert "completed" in response.text
+        assert "cancelled" in response.text
+
+    def test_day_view_has_json_data_scripts(self, client: TestClient) -> None:
+        """Day view injects events, employees, and company JSON into script tags."""
+        response = client.get("/calendar/day/2024-01-15")
+        assert 'id="day-events-data"' in response.text
+        assert 'id="day-employees-data"' in response.text
+        assert 'id="day-company-data"' in response.text
+
+    def test_day_view_map_init_wiring(self, client: TestClient) -> None:
+        """Map initialises via Alpine x-init with mapsReady check."""
+        response = client.get("/calendar/day/2024-01-15")
+        assert "initMap()" in response.text
+        assert "mapsReady" in response.text
+
+    def test_day_view_has_starting_point_toggle(self, client: TestClient) -> None:
+        """Day view has company/custom starting-point toggle buttons."""
+        response = client.get("/calendar/day/2024-01-15")
+        assert "Company Location" in response.text
+        assert "Enter Eircode / Address" in response.text
+        assert "startMode" in response.text
+
+    def test_day_view_has_route_summary_panel(self, client: TestClient) -> None:
+        """Day view contains the route summary stats panel."""
+        response = client.get("/calendar/day/2024-01-15")
+        assert "Route Summary" in response.text
+        assert "routeSummary" in response.text
+        assert "calculatingRoute" in response.text
+
+    def test_day_view_routing_skips_single_job_employees(self, client: TestClient) -> None:
+        """Template JS contains the single-job skip logic (empJobs.length === 1)."""
+        response = client.get("/calendar/day/2024-01-15")
+        assert "empJobs.length === 1" in response.text
+
+    def test_day_view_single_employee_route_skips_single_job(self, client: TestClient) -> None:
+        """Single filtered employee with 1 job shows marker only — no route calc."""
+        response = client.get("/calendar/day/2024-01-15")
+        # The _renderEmployeeRoute method checks if only 1 job before routing
+        assert "jobs.length === 1" in response.text
+
+    def test_day_view_renders_all_routes_per_employee(self, client: TestClient) -> None:
+        """_renderAllRoutes groups by employee and draws colour-coded routes."""
+        response = client.get("/calendar/day/2024-01-15")
+        assert "_renderAllRoutes" in response.text
+        assert "_empRouteColours" in response.text
+        assert "byEmployee" in response.text
+
+    def test_day_view_has_add_job_button(self, client: TestClient) -> None:
+        """Day view footer has an Add Job button."""
+        response = client.get("/calendar/day/2024-01-15")
+        assert "Add Job" in response.text
+
+    def test_day_view_body_uses_flex_overflow(self, client: TestClient) -> None:
+        """Two-column body uses flex-1 and overflow-hidden for proper sizing."""
+        response = client.get("/calendar/day/2024-01-15")
+        assert "flex-1 overflow-hidden" in response.text
 
 
 # ═══════════════════════════════════════════════════════════════════════

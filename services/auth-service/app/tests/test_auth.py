@@ -357,7 +357,20 @@ class TestRefreshEndpoint:
         assert response.status_code == 200
         data = response.json()
         assert "access_token" in data
+        assert "refresh_token" in data
         assert data["token_type"] == "bearer"
+
+        # The old token must be revoked (rotation).
+        reuse_resp = await client.post(
+            "/api/v1/auth/refresh", json={"refresh_token": raw_token}
+        )
+        assert reuse_resp.status_code == 401
+
+        # The new token must work.
+        new_resp = await client.post(
+            "/api/v1/auth/refresh", json={"refresh_token": data["refresh_token"]}
+        )
+        assert new_resp.status_code == 200
 
     async def test_refresh_with_invalid_token(self, client: AsyncClient) -> None:
         response = await client.post(
@@ -1434,7 +1447,9 @@ class TestRefreshDegradedMode:
             # Refresh should still succeed; token is issued with empty
             # email/role since user-fetch failed
             assert response.status_code == 200
-            assert "access_token" in response.json()
+            data = response.json()
+            assert "access_token" in data
+            assert "refresh_token" in data  # rotated
         finally:
             routes_mod._http_client = original
 
@@ -1460,7 +1475,9 @@ class TestRefreshDegradedMode:
                 json={"refresh_token": raw_token},
             )
             assert response.status_code == 200
-            assert "access_token" in response.json()
+            data = response.json()
+            assert "access_token" in data
+            assert "refresh_token" in data  # rotated
         finally:
             routes_mod._http_client = original
 

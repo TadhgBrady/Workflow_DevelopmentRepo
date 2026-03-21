@@ -149,6 +149,9 @@ async def _resolve_whatsapp_adapter(
                 "auth_token": tok,
                 "phone_number": phone,
             })
+        else:
+            missing = [k for k, v in [("account_sid", sid), ("auth_token", tok), ("phone_number", phone)] if not v]
+            logger.warning("Twilio Tier 2 enabled but missing: %s — falling back to wa.me links", ", ".join(missing))
 
     # --- Tier 3: Fallback to wa.me links ---
     logger.info("WhatsApp using wa.me link fallback (Tier 1)")
@@ -230,6 +233,13 @@ async def send_test_notification(
 
     if body.channel.value == "whatsapp":
         adapter = await _resolve_whatsapp_adapter(token, org_id=None)
+        if adapter.get_channel_name() == "whatsapp" and not hasattr(adapter, "client"):
+            # Resolved to wa.me link adapter — Twilio is not configured
+            return SendResult(
+                success=False,
+                action="failed",
+                error="Twilio WhatsApp not fully configured. Please ensure Account SID, Auth Token, and Phone Number are all saved in Platform Settings.",
+            )
         result = await adapter.send(
             to=body.recipient,
             subject=None,
@@ -355,6 +365,13 @@ async def send_welcome_message(
     customer = await service_client.get_customer(token, body.customer_id)
     if not customer:
         raise HTTPException(status_code=404, detail="Customer not found")
+
+    # GDPR: refuse to send if the customer hasn't given data-processing consent
+    if not customer.get("data_processing_consent"):
+        raise HTTPException(
+            status_code=403,
+            detail="Customer has not given data processing consent. Cannot send notifications.",
+        )
 
     job = await service_client.get_job(token, body.job_id)
     if not job:

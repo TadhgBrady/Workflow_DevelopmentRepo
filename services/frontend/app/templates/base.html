@@ -109,6 +109,9 @@
 
     <!-- Custom Styles -->
     <style>
+        /* Hide Alpine x-cloak elements until Alpine.js initialises */
+        [x-cloak] { display: none !important; }
+
         /* HTMX loading indicator */
         .htmx-request .htmx-indicator {
             opacity: 1;
@@ -433,6 +436,80 @@
         </div>
     </div>
 
+    <!-- Footer (GDPR transparency & legal links) -->
+    <footer class="bg-gray-50 border-t border-gray-200 py-4 text-center text-xs text-gray-500">
+        <a href="/privacy" class="hover:text-teal-600 hover:underline">Privacy Policy</a>
+        <span class="mx-2">&middot;</span>
+        <a href="/terms" class="hover:text-teal-600 hover:underline">Terms of Service</a>
+    </footer>
+
+    <!-- Cookie Consent Banner -->
+    <div x-data="cookieConsent()"
+         x-show="visible"
+         x-transition:enter="transition ease-out duration-300"
+         x-transition:enter-start="translate-y-full opacity-0"
+         x-transition:enter-end="translate-y-0 opacity-100"
+         x-transition:leave="transition ease-in duration-200"
+         x-transition:leave-start="translate-y-0 opacity-100"
+         x-transition:leave-end="translate-y-full opacity-0"
+         x-cloak
+         class="fixed bottom-0 inset-x-0 z-50 p-4 bg-white border-t border-gray-200 shadow-lg">
+        <div class="max-w-4xl mx-auto flex flex-col sm:flex-row items-center gap-4">
+            <p class="text-sm text-gray-700 flex-1">
+                This application uses <strong>essential cookies only</strong> for authentication.
+                No analytics or tracking cookies are used.
+                <a href="/privacy#cookies" class="text-teal-600 hover:underline ml-1">Learn more</a>
+            </p>
+            <button @click="accept()"
+                    class="shrink-0 px-4 py-2 bg-teal-600 text-white text-sm font-medium rounded-md hover:bg-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2">
+                Got it
+            </button>
+        </div>
+    </div>
+
+    <!-- Privacy Consent Modal (GDPR — first login) -->
+    <div x-data="privacyConsentModal()"
+         x-show="visible"
+         x-cloak
+         class="fixed inset-0 z-[60] flex items-center justify-center bg-black bg-opacity-50">
+        <div class="bg-white rounded-lg shadow-xl max-w-lg w-full mx-4 p-6"
+             @click.away="">
+            <div class="flex items-center mb-4">
+                <svg class="h-6 w-6 text-teal-600 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+                </svg>
+                <h2 class="text-lg font-semibold text-gray-900">Privacy Policy Consent</h2>
+            </div>
+            <p class="text-sm text-gray-700 mb-4">
+                Before continuing, please review and accept our Privacy Policy. We are committed
+                to protecting your personal data in accordance with the General Data Protection
+                Regulation (GDPR).
+            </p>
+            <ul class="text-sm text-gray-600 space-y-1 mb-4 list-disc pl-5">
+                <li>We only collect data necessary for the service</li>
+                <li>You can export or delete your data at any time</li>
+                <li>We use essential cookies only — no tracking</li>
+            </ul>
+            <div class="flex items-start mb-4">
+                <input type="checkbox" id="privacy-consent-checkbox" x-model="agreed"
+                       class="mt-0.5 h-4 w-4 text-teal-600 border-gray-300 rounded focus:ring-teal-500">
+                <label for="privacy-consent-checkbox" class="ml-2 text-sm text-gray-700">
+                    I have read and agree to the
+                    <a href="/privacy" target="_blank" class="text-teal-600 hover:underline">Privacy Policy</a>
+                    and
+                    <a href="/terms" target="_blank" class="text-teal-600 hover:underline">Terms of Service</a>
+                </label>
+            </div>
+            <button @click="acceptConsent()"
+                    :disabled="!agreed || saving"
+                    :class="agreed && !saving ? 'bg-teal-600 hover:bg-teal-700' : 'bg-gray-300 cursor-not-allowed'"
+                    class="w-full px-4 py-2 text-white text-sm font-medium rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2 transition-colors">
+                <span x-show="!saving">Accept &amp; Continue</span>
+                <span x-show="saving">Saving…</span>
+            </button>
+        </div>
+    </div>
+
     <!-- Modal Container -->
     <div id="modal-container"></div>
 
@@ -443,6 +520,69 @@
     </div>
 
     <!-- Global Scripts -->
+    <script>
+        /* ------------------------------------------------------------------ */
+        /*  Cookie Consent banner — Alpine component (localStorage-based)     */
+        /* ------------------------------------------------------------------ */
+        function cookieConsent() {
+            return {
+                visible: false,
+                init() {
+                    this.visible = !localStorage.getItem('cookie_consent_accepted');
+                },
+                accept() {
+                    localStorage.setItem('cookie_consent_accepted', '1');
+                    this.visible = false;
+                },
+            };
+        }
+
+        /* ------------------------------------------------------------------ */
+        /*  Privacy Consent modal — shown once when user has not consented    */
+        /* ------------------------------------------------------------------ */
+        function privacyConsentModal() {
+            return {
+                visible: false,
+                agreed: false,
+                saving: false,
+                async init() {
+                    // Only check when the user is authenticated
+                    const ctx = await getAuthContext();
+                    if (!ctx) return;
+
+                    try {
+                        const res = await fetch('/api/users/me/consent-status', { credentials: 'same-origin' });
+                        if (!res.ok) return;
+                        const data = await res.json();
+                        if (!data.privacy_consent_at) {
+                            this.visible = true;
+                        }
+                    } catch { /* silent — don't block the app */ }
+                },
+                async acceptConsent() {
+                    if (!this.agreed || this.saving) return;
+                    this.saving = true;
+                    try {
+                        const ctx = await getAuthContext();
+                        const res = await fetch(`/api/users/${ctx.user_id}`, {
+                            method: 'PUT',
+                            credentials: 'same-origin',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                privacy_consent_at: new Date().toISOString(),
+                                privacy_consent_version: '1.0',
+                            }),
+                        });
+                        if (res.ok) {
+                            this.visible = false;
+                        }
+                    } catch { /* silent */ }
+                    this.saving = false;
+                },
+            };
+        }
+    </script>
+
     <script>
         /**
          * Cached authenticated user context from /api/auth/me.
@@ -775,13 +915,19 @@
                 const adminLink = document.getElementById('admin-nav-link');
                 if (adminLink) adminLink.style.display = '';
 
-                ['nav-calendar', 'nav-employees', 'nav-customers', 'nav-job-queue'].forEach(id => {
+                ['nav-calendar', 'nav-employees', 'nav-customers', 'nav-job-queue', 'nav-map'].forEach(id => {
                     const el = document.getElementById(id);
                     if (el) el.style.display = 'none';
                 });
 
                 const logoLink = document.getElementById('logo-home-link');
                 if (logoLink) logoLink.href = '/admin';
+            }
+
+            // Admin role: hide Map (admin manages settings, not field ops)
+            if (role === 'admin') {
+                const mapLink = document.getElementById('nav-map');
+                if (mapLink) mapLink.style.display = 'none';
             }
         })();
     </script>

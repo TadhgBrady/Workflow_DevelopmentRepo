@@ -10,9 +10,15 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from app.logic.scheduler import (
+    ANONYMIZATION_INTERVAL,
+    ANONYMIZATION_KEY,
     POLL_INTERVAL,
     SCHEDULER_LOCK_KEY,
     SCHEDULER_LOCK_TTL,
+    TOKEN_CLEANUP_INTERVAL,
+    TOKEN_CLEANUP_KEY,
+    _maybe_cleanup_tokens,
+    _maybe_process_anonymizations,
     _process_reminders,
     _process_retries,
     scheduler_loop,
@@ -30,12 +36,70 @@ class TestSchedulerConstants:
 
 
 class TestProcessReminders:
-    """Tests for _process_reminders stub."""
+    """Tests for _process_reminders."""
 
     @pytest.mark.asyncio
-    async def test_process_reminders_runs_without_error(self):
+    async def test_process_reminders_no_jobs_is_noop(self):
+        """When no jobs fall in the reminder windows, nothing is sent."""
         mock_redis = AsyncMock()
-        await _process_reminders(mock_redis)  # should not raise
+
+        with patch(
+            "app.logic.scheduler._fetch_jobs_in_window",
+            new_callable=AsyncMock,
+            return_value=[],
+        ):
+            await _process_reminders(mock_redis)  # should not raise
+
+    @pytest.mark.asyncio
+    async def test_process_reminders_skips_no_consent(self):
+        """Jobs for customers without data_processing_consent are skipped."""
+        mock_redis = AsyncMock()
+
+        job = {"id": 1, "customer_id": 10, "owner_id": 5, "title": "Test"}
+        customer = {"data_processing_consent": False, "email": "a@b.com", "notify_email": True}
+
+        with patch(
+            "app.logic.scheduler._fetch_jobs_in_window",
+            new_callable=AsyncMock,
+            return_value=[job],
+        ):
+            with patch(
+                "app.logic.scheduler._fetch_customer",
+                new_callable=AsyncMock,
+                return_value=customer,
+            ):
+                with patch(
+                    "app.logic.scheduler._send_reminder_channels",
+                    new_callable=AsyncMock,
+                ) as mock_send:
+                    await _process_reminders(mock_redis)
+                    mock_send.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_process_reminders_sends_when_consent_given(self):
+        """Jobs for customers with consent trigger channel sends."""
+        mock_redis = AsyncMock()
+
+        job = {"id": 1, "customer_id": 10, "owner_id": 5, "title": "Test"}
+        customer = {"data_processing_consent": True, "email": "a@b.com", "notify_email": True}
+
+        with patch(
+            "app.logic.scheduler._fetch_jobs_in_window",
+            new_callable=AsyncMock,
+            return_value=[job],
+        ):
+            with patch(
+                "app.logic.scheduler._fetch_customer",
+                new_callable=AsyncMock,
+                return_value=customer,
+            ):
+                with patch(
+                    "app.logic.scheduler._send_reminder_channels",
+                    new_callable=AsyncMock,
+                ) as mock_send:
+                    await _process_reminders(mock_redis)
+                    # Called twice — once for each window (24h and 1h)
+                    assert mock_send.await_count == 2
 
 
 class TestProcessRetries:
@@ -162,24 +226,32 @@ class TestSchedulerLoop:
                     "app.logic.scheduler._process_retries", new_callable=AsyncMock
                 ) as mock_ret:
                     with patch(
-                        "app.logic.scheduler.asyncio.sleep", new_callable=AsyncMock
-                    ) as mock_sleep:
-                        # Cancel after first iteration
-                        call_count = 0
+                        "app.logic.scheduler._maybe_process_anonymizations", new_callable=AsyncMock
+                    ) as mock_anon:
+                        with patch(
+                            "app.logic.scheduler._maybe_cleanup_tokens", new_callable=AsyncMock
+                        ) as mock_tok:
+                            with patch(
+                                "app.logic.scheduler.asyncio.sleep", new_callable=AsyncMock
+                            ) as mock_sleep:
+                                # Cancel after first iteration
+                                call_count = 0
 
-                        async def controlled_sleep(seconds):
-                            nonlocal call_count
-                            call_count += 1
-                            if call_count >= 2:
-                                raise asyncio.CancelledError()
+                                async def controlled_sleep(seconds):
+                                    nonlocal call_count
+                                    call_count += 1
+                                    if call_count >= 2:
+                                        raise asyncio.CancelledError()
 
-                        mock_sleep.side_effect = controlled_sleep
+                                mock_sleep.side_effect = controlled_sleep
 
-                        await scheduler_loop()
+                                await scheduler_loop()
 
-                        mock_rem.assert_awaited_once()
-                        mock_ret.assert_awaited_once()
-                        mock_redis.delete.assert_awaited_once_with(SCHEDULER_LOCK_KEY)
+                                mock_rem.assert_awaited_once()
+                                mock_ret.assert_awaited_once()
+                                mock_anon.assert_awaited_once()
+                                mock_tok.assert_awaited_once()
+                                mock_redis.delete.assert_awaited_once_with(SCHEDULER_LOCK_KEY)
 
     @pytest.mark.asyncio
     async def test_skips_when_lock_not_acquired(self):
@@ -266,3 +338,128 @@ class TestSchedulerLoop:
 
                     # Lock MUST be released even after an error
                     mock_redis.delete.assert_awaited_with(SCHEDULER_LOCK_KEY)
+
+
+class TestMaybeProcessAnonymizations:
+    """Tests for _maybe_process_anonymizations."""
+
+    @pytest.mark.asyncio
+    async def test_skips_if_already_ran(self):
+        """Should skip when Redis key exists (already ran this interval)."""
+        mock_redis = AsyncMock()
+        mock_redis.get.return_value = b"1"  # already ran
+
+        with patch("app.logic.scheduler.app_settings") as mock_settings:
+            mock_settings.user_service_url = "http://user-db-access-service:8001"
+            with patch("app.logic.scheduler.httpx.AsyncClient") as mock_client_cls:
+                await _maybe_process_anonymizations(mock_redis)
+                mock_client_cls.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_calls_endpoint_and_sets_key(self):
+        """When key is absent, should call the anonymization endpoint and set the key."""
+        mock_redis = AsyncMock()
+        mock_redis.get.return_value = None  # hasn't run yet
+
+        mock_response = AsyncMock()
+        mock_response.status_code = 200
+        mock_response.json.return_value = {"processed_count": 3}
+
+        mock_client = AsyncMock()
+        mock_client.post.return_value = mock_response
+
+        with patch("app.logic.scheduler.app_settings") as mock_settings:
+            mock_settings.user_service_url = "http://user-db-access-service:8001"
+            with patch("app.logic.scheduler.httpx.AsyncClient") as mock_client_cls:
+                mock_client_cls.return_value.__aenter__ = AsyncMock(return_value=mock_client)
+                mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
+
+                await _maybe_process_anonymizations(mock_redis)
+
+                mock_client.post.assert_awaited_once()
+                mock_redis.set.assert_awaited_once_with(
+                    ANONYMIZATION_KEY, "1", ex=ANONYMIZATION_INTERVAL
+                )
+
+    @pytest.mark.asyncio
+    async def test_handles_endpoint_failure_gracefully(self):
+        """Network errors should be caught, not crash the scheduler."""
+        mock_redis = AsyncMock()
+        mock_redis.get.return_value = None
+
+        mock_client = AsyncMock()
+        mock_client.post.side_effect = Exception("Connection refused")
+
+        with patch("app.logic.scheduler.app_settings") as mock_settings:
+            mock_settings.user_service_url = "http://user-db-access-service:8001"
+            with patch("app.logic.scheduler.httpx.AsyncClient") as mock_client_cls:
+                mock_client_cls.return_value.__aenter__ = AsyncMock(return_value=mock_client)
+                mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
+
+                # Should not raise
+                await _maybe_process_anonymizations(mock_redis)
+
+                # Key should still be set to avoid hammering a broken endpoint
+                mock_redis.set.assert_awaited_once()
+
+
+class TestMaybeCleanupTokens:
+    """Tests for _maybe_cleanup_tokens."""
+
+    @pytest.mark.asyncio
+    async def test_skips_if_already_ran(self):
+        """Should skip when Redis key exists (already ran today)."""
+        mock_redis = AsyncMock()
+        mock_redis.get.return_value = b"1"
+
+        with patch("app.logic.scheduler.app_settings") as mock_settings:
+            mock_settings.auth_service_url = "http://auth-service:8005"
+            with patch("app.logic.scheduler.httpx.AsyncClient") as mock_client_cls:
+                await _maybe_cleanup_tokens(mock_redis)
+                mock_client_cls.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_calls_cleanup_endpoint_and_sets_key(self):
+        """When key is absent, should call auth internal cleanup and set the key."""
+        mock_redis = AsyncMock()
+        mock_redis.get.return_value = None
+
+        mock_response = AsyncMock()
+        mock_response.status_code = 200
+        mock_response.json.return_value = {"deleted_count": 15}
+
+        mock_client = AsyncMock()
+        mock_client.post.return_value = mock_response
+
+        with patch("app.logic.scheduler.app_settings") as mock_settings:
+            mock_settings.auth_service_url = "http://auth-service:8005"
+            with patch("app.logic.scheduler.httpx.AsyncClient") as mock_client_cls:
+                mock_client_cls.return_value.__aenter__ = AsyncMock(return_value=mock_client)
+                mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
+
+                await _maybe_cleanup_tokens(mock_redis)
+
+                mock_client.post.assert_awaited_once()
+                call_url = mock_client.post.call_args[0][0]
+                assert "/auth/internal/cleanup" in call_url
+                mock_redis.set.assert_awaited_once_with(
+                    TOKEN_CLEANUP_KEY, "1", ex=TOKEN_CLEANUP_INTERVAL
+                )
+
+    @pytest.mark.asyncio
+    async def test_handles_endpoint_failure_gracefully(self):
+        """Network errors should be caught, not crash the scheduler."""
+        mock_redis = AsyncMock()
+        mock_redis.get.return_value = None
+
+        mock_client = AsyncMock()
+        mock_client.post.side_effect = Exception("Connection refused")
+
+        with patch("app.logic.scheduler.app_settings") as mock_settings:
+            mock_settings.auth_service_url = "http://auth-service:8005"
+            with patch("app.logic.scheduler.httpx.AsyncClient") as mock_client_cls:
+                mock_client_cls.return_value.__aenter__ = AsyncMock(return_value=mock_client)
+                mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
+
+                await _maybe_cleanup_tokens(mock_redis)
+                mock_redis.set.assert_awaited_once()

@@ -84,6 +84,16 @@ function customersApp() {
         /** @type {boolean} Whether the delete request is in flight */
         deleting: false,
 
+        // ── GDPR (export / anonymize) ───────────────────────────────
+        /** @type {boolean} Whether a GDPR operation is in flight */
+        gdprLoading: false,
+        /** @type {boolean} Whether the anonymize confirmation modal is open */
+        anonymizeModalOpen: false,
+        /** @type {number|null} Customer ID queued for anonymization */
+        anonymizingCustomerId: null,
+        /** @type {string} Display name shown in the anonymize dialog */
+        anonymizingCustomerName: '',
+
         // ── Toast notification ──────────────────────────────────────
         /** @type {{show: boolean, message: string, type: string}} */
         toast: { show: false, message: '', type: 'success' },
@@ -646,6 +656,79 @@ function customersApp() {
                 .map((p) => p[0] || '')
                 .join('')
                 .toUpperCase();
+        },
+
+        // ====================================================================
+        // GDPR — Export & Anonymize
+        // ====================================================================
+
+        /**
+         * Export all data for a customer as a JSON download.
+         * @param {number} customerId
+         * @param {string} name - Display name for the filename
+         */
+        async exportCustomerData(customerId, name) {
+            if (!customerId) return;
+            this.gdprLoading = true;
+            try {
+                const resp = await authFetch(`/api/customers/${customerId}/export`);
+                if (!resp.ok) throw new Error('Export failed');
+                const data = await resp.json();
+                const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                const safeName = (name || 'customer').replace(/[^a-zA-Z0-9]/g, '_');
+                a.download = `customer-${safeName}-export-${new Date().toISOString().slice(0, 10)}.json`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                this.showToast('Customer data exported');
+            } catch (err) {
+                this.showToast(err.message || 'Failed to export data', 'error');
+            } finally {
+                this.gdprLoading = false;
+            }
+        },
+
+        /**
+         * Open the anonymize confirmation modal.
+         * @param {number} customerId
+         * @param {string} name
+         */
+        confirmAnonymize(customerId, name) {
+            this.anonymizingCustomerId = customerId;
+            this.anonymizingCustomerName = name || 'this customer';
+            this.anonymizeModalOpen = true;
+        },
+
+        /**
+         * Execute the anonymization request for the selected customer.
+         */
+        async anonymizeCustomer() {
+            if (!this.anonymizingCustomerId) return;
+            this.gdprLoading = true;
+            try {
+                const resp = await authFetch(
+                    `/api/customers/${this.anonymizingCustomerId}/anonymize`,
+                    { method: 'POST' },
+                );
+                if (!resp.ok) throw new Error('Anonymization failed');
+                this.anonymizeModalOpen = false;
+                this.showToast('Customer data anonymized (GDPR)');
+
+                // Close the detail panel and refresh the list
+                this.detailOpen = false;
+                this.selectedCustomer = null;
+                await this.loadCustomers();
+            } catch (err) {
+                this.showToast(err.message || 'Failed to anonymize customer', 'error');
+            } finally {
+                this.gdprLoading = false;
+                this.anonymizingCustomerId = null;
+                this.anonymizingCustomerName = '';
+            }
         },
 
         /**

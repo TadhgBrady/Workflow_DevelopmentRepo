@@ -226,15 +226,25 @@
                                     </div>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap">
-                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium capitalize"
-                                          :class="{
-                                              'bg-purple-100 text-purple-800': user.role === 'superadmin',
-                                              'bg-teal-100 text-teal-800': user.role === 'owner',
-                                              'bg-blue-100 text-blue-800': user.role === 'admin',
-                                              'bg-yellow-100 text-yellow-800': user.role === 'manager',
-                                              'bg-gray-100 text-gray-800': user.role === 'employee' || user.role === 'viewer'
-                                          }"
-                                          x-text="user.role"></span>
+                                    <select x-model="user.role"
+                                            @change="updateUserRole(user.id, user.role, $event)"
+                                            :disabled="user.role === 'superadmin'"
+                                            class="rounded-md border-gray-300 text-xs font-medium py-1 pr-7 pl-2 focus:ring-teal-500 focus:border-teal-500"
+                                            :class="{
+                                                'bg-purple-50 text-purple-800': user.role === 'superadmin',
+                                                'bg-teal-50 text-teal-800': user.role === 'owner',
+                                                'bg-blue-50 text-blue-800': user.role === 'admin',
+                                                'bg-yellow-50 text-yellow-800': user.role === 'manager',
+                                                'bg-gray-50 text-gray-800': user.role === 'employee' || user.role === 'viewer',
+                                                'opacity-60 cursor-not-allowed': user.role === 'superadmin'
+                                            }">
+                                        <option value="superadmin" x-show="user.role === 'superadmin'">superadmin</option>
+                                        <option value="owner">owner</option>
+                                        <option value="admin">admin</option>
+                                        <option value="manager">manager</option>
+                                        <option value="employee">employee</option>
+                                        <option value="viewer">viewer</option>
+                                    </select>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap">
                                     <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
@@ -583,11 +593,13 @@
                                 <p class="mt-1 text-xs text-gray-500">For Gmail, use a 16-character App Password</p>
                             </div>
                             <div class="w-72">
-                                <input type="password"
+                                <form autocomplete="off" @submit.prevent>
+                                <input type="password" autocomplete="off"
                                        :value="getSettingValue('smtp.password', 'value') || ''"
                                        @change="updateSetting('smtp.password', {value: $event.target.value.trim()}, $event.target)"
                                        placeholder="••••••••••••••••"
                                        class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm font-mono">
+                                </form>
                             </div>
                         </div>
                     </div>
@@ -747,11 +759,13 @@
                                 <p class="mt-1 text-xs text-gray-500">Stored encrypted at rest. Value is masked after saving.</p>
                             </div>
                             <div class="w-72">
-                                <input type="password"
+                                <form autocomplete="off" @submit.prevent>
+                                <input type="password" autocomplete="off"
                                        :value="getSettingValue('whatsapp.twilio_auth_token', 'value') || ''"
                                        @change="updateSetting('whatsapp.twilio_auth_token', {value: $event.target.value.trim()}, $event.target)"
                                        placeholder="••••••••••••••••"
                                        class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm font-mono">
+                                </form>
                             </div>
                         </div>
                     </div>
@@ -882,7 +896,7 @@
                 <h3 class="text-lg font-semibold text-gray-900 mb-2" x-text="reasonModalTitle"></h3>
                 <p class="text-sm text-gray-600 mb-4" x-text="reasonModalDescription"></p>
 
-                <form @submit.prevent="submitReasonModal()">
+                <form @submit.prevent="submitReasonModal()" hx-boost="false">
                     <label class="block text-sm font-medium text-gray-700 mb-1">Reason</label>
                     <textarea x-model="reasonText"
                               rows="4"
@@ -920,7 +934,7 @@
             <div class="relative transform rounded-lg bg-white px-4 pb-4 pt-5 text-left shadow-xl sm:my-8 sm:w-full sm:max-w-lg sm:p-6">
                 <h3 class="text-lg font-semibold text-gray-900 mb-4">Create Organization</h3>
 
-                <form @submit.prevent="createOrganization()">
+                <form @submit.prevent="createOrganization()" hx-boost="false">
                     <div class="space-y-4">
                         <div>
                             <label class="block text-sm font-medium text-gray-700">Name</label>
@@ -1010,20 +1024,34 @@
                     </div>
                 </div>
 
-                <form @submit.prevent="resetUserPassword()">
+                <form @submit.prevent="resetUserPassword()" hx-boost="false">
                     <div class="space-y-4">
-                        <div>
+                        <div x-data="{ show: false }">
                             <label class="block text-sm font-medium text-gray-700">New Password *</label>
-                            <input type="password" x-model="resetPasswordForm.newPassword" required
-                                   minlength="8"
-                                   class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 sm:text-sm border px-3 py-2">
+                            <div class="relative mt-1">
+                                <input :type="show ? 'text' : 'password'" x-model="resetPasswordForm.newPassword" required
+                                       minlength="8" autocomplete="new-password"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 sm:text-sm border px-3 py-2 pr-10">
+                                <button type="button" @click="show = !show"
+                                        class="absolute inset-y-0 right-0 z-10 flex items-center pr-3 text-gray-500 hover:text-gray-700">
+                                    <svg x-show="!show" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" /><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                                    <svg x-show="show" x-cloak class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12c1.292 4.338 5.31 7.5 10.066 7.5.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.522 10.522 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88" /></svg>
+                                </button>
+                            </div>
                             <p class="mt-1 text-xs text-gray-500">Minimum 8 characters</p>
                         </div>
-                        <div>
+                        <div x-data="{ show: false }">
                             <label class="block text-sm font-medium text-gray-700">Confirm Password *</label>
-                            <input type="password" x-model="resetPasswordForm.confirmPassword" required
-                                   minlength="8"
-                                   class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 sm:text-sm border px-3 py-2">
+                            <div class="relative mt-1">
+                                <input :type="show ? 'text' : 'password'" x-model="resetPasswordForm.confirmPassword" required
+                                       minlength="8" autocomplete="new-password"
+                                       class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 sm:text-sm border px-3 py-2 pr-10">
+                                <button type="button" @click="show = !show"
+                                        class="absolute inset-y-0 right-0 z-10 flex items-center pr-3 text-gray-500 hover:text-gray-700">
+                                    <svg x-show="!show" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" /><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                                    <svg x-show="show" x-cloak class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12c1.292 4.338 5.31 7.5 10.066 7.5.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.522 10.522 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88" /></svg>
+                                </button>
+                            </div>
                         </div>
                     </div>
 
@@ -1068,25 +1096,34 @@
                     </button>
                 </div>
 
-                <!-- Org Info Summary -->
+                <!-- Org Info — Editable -->
                 <div class="bg-gray-50 rounded-lg p-4 mb-6">
+                    <h4 class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">Organization Details</h4>
                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
                         <div>
-                            <span class="block text-xs text-gray-500">Plan</span>
-                            <span class="font-medium capitalize" x-text="orgDetail?.billing_plan || '—'"></span>
+                            <label class="block text-xs text-gray-500 mb-1">Plan</label>
+                            <select x-model="orgEdit.billing_plan"
+                                    class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm">
+                                <option value="free">Free</option>
+                                <option value="starter">Starter</option>
+                                <option value="professional">Professional</option>
+                                <option value="enterprise">Enterprise</option>
+                            </select>
                         </div>
                         <div>
                             <span class="block text-xs text-gray-500">Status</span>
-                            <span class="font-medium" :class="orgDetail?.is_active ? 'text-green-600' : 'text-red-600'"
+                            <span class="font-medium mt-1 inline-block" :class="orgDetail?.is_active ? 'text-green-600' : 'text-red-600'"
                                   x-text="orgDetail?.is_active ? 'Active' : 'Suspended'"></span>
                         </div>
                         <div>
-                            <span class="block text-xs text-gray-500">Max Users</span>
-                            <span class="font-medium" x-text="orgDetail?.max_users || '—'"></span>
+                            <label class="block text-xs text-gray-500 mb-1">Max Users</label>
+                            <input type="number" x-model.number="orgEdit.max_users" min="1"
+                                   class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm">
                         </div>
                         <div>
-                            <span class="block text-xs text-gray-500">Max Customers</span>
-                            <span class="font-medium" x-text="orgDetail?.max_customers || '—'"></span>
+                            <label class="block text-xs text-gray-500 mb-1">Max Customers</label>
+                            <input type="number" x-model.number="orgEdit.max_customers" min="1"
+                                   class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm">
                         </div>
                     </div>
                 </div>
@@ -1130,7 +1167,7 @@
                             </div>
                             <div>
                                 <label class="block text-xs font-medium text-gray-600 mb-1">Password / App Password</label>
-                                <input type="password" x-model="orgNotif.smtp.password" placeholder="••••••••"
+                                <input type="password" x-model="orgNotif.smtp.password" placeholder="••••••••" autocomplete="off"
                                        class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm font-mono">
                             </div>
                             <div>
@@ -1186,7 +1223,7 @@
                             </div>
                             <div>
                                 <label class="block text-xs font-medium text-gray-600 mb-1">Twilio Auth Token</label>
-                                <input type="password" x-model="orgNotif.whatsapp.auth_token" placeholder="••••••••••••••••"
+                                <input type="password" x-model="orgNotif.whatsapp.auth_token" placeholder="••••••••••••••••" autocomplete="off"
                                        class="block w-full rounded-md border-gray-300 shadow-sm focus:border-teal-500 focus:ring-teal-500 text-sm font-mono">
                             </div>
                             <div>
@@ -1204,11 +1241,11 @@
                             class="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
                         Cancel
                     </button>
-                    <button @click="saveOrgNotificationSettings()"
+                    <button @click="saveOrgDetails()"
                             :disabled="savingOrgNotif"
                             :class="savingOrgNotif ? 'opacity-50 cursor-not-allowed' : 'hover:bg-teal-600'"
                             class="px-4 py-2 bg-teal-500 text-white rounded-md text-sm font-medium transition-colors">
-                        <span x-show="!savingOrgNotif">Save Notification Settings</span>
+                        <span x-show="!savingOrgNotif">Save Changes</span>
                         <span x-show="savingOrgNotif">Saving…</span>
                     </button>
                 </div>

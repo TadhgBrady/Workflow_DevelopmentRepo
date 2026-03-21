@@ -168,6 +168,40 @@ async def create_organization(payload: dict[str, Any]) -> dict[str, Any]:
     return resp.json()
 
 
+async def delete_organization(org_id: int) -> None:
+    """
+    Delete an organization by ID.
+
+    Args:
+        org_id: Organization primary key.
+
+    Raises:
+        HTTPException 404: If organization not found.
+        HTTPException 503: If service is unreachable.
+    """
+    try:
+        resp = await _http_client.delete(
+            f"{settings.user_service_url}/api/v1/organizations/{org_id}",
+        )
+    except httpx.RequestError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="User DB service is unavailable",
+        )
+
+    if resp.status_code == 404:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Organization {org_id} not found",
+        )
+
+    if resp.status_code not in (200, 204):
+        raise HTTPException(
+            status_code=resp.status_code,
+            detail=_safe_detail(resp, "Failed to delete organization"),
+        )
+
+
 async def update_organization(org_id: int, payload: dict[str, Any]) -> dict[str, Any]:
     """
     Update an existing organization.
@@ -502,6 +536,43 @@ async def get_user(user_id: int) -> dict[str, Any]:
         raise HTTPException(
             status_code=resp.status_code,
             detail="Failed to fetch user",
+        )
+
+    return resp.json()
+
+
+async def update_user(user_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    """
+    Update a user (cross-tenant). Used for role changes by superadmin.
+
+    Args:
+        user_id: User primary key.
+        payload: Fields to update (e.g. {"role": "admin"}).
+
+    Returns:
+        Updated user data dictionary.
+    """
+    try:
+        resp = await _http_client.put(
+            f"{settings.user_service_url}/api/v1/users/{user_id}",
+            json=payload,
+        )
+    except httpx.RequestError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="User DB service is unavailable",
+        )
+
+    if resp.status_code == 404:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"User {user_id} not found",
+        )
+
+    if resp.status_code != 200:
+        raise HTTPException(
+            status_code=resp.status_code,
+            detail=_safe_detail(resp, "Failed to update user"),
         )
 
     return resp.json()

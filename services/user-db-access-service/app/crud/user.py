@@ -5,10 +5,12 @@ Provides **async** database access functions for users and employees.
 All database operations should go through these functions.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
+
+import secrets
 
 from passlib.context import CryptContext
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete as sa_delete, func, or_, select, update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -668,6 +670,26 @@ async def unsuspend_organization(
     return db_org
 
 
+async def delete_organization(db: AsyncSession, org_id: int) -> bool:
+    """
+    Delete an organization by ID.
+
+    Args:
+        db: Async database session
+        org_id: Organization's primary key
+
+    Returns:
+        True if the organization was deleted, False if not found.
+    """
+    db_org = await get_organization(db, org_id)
+    if not db_org:
+        return False
+
+    await db.delete(db_org)
+    await db.commit()
+    return True
+
+
 # ==============================================================================
 # Audit Log CRUD Operations
 # ==============================================================================
@@ -853,3 +875,213 @@ async def upsert_platform_setting(
     await db.commit()
     await db.refresh(new_setting)
     return new_setting
+
+
+# ==============================================================================
+# GDPR: Data Export & Anonymization
+# ==============================================================================
+
+
+async def export_user_data(db: AsyncSession, user_id: int) -> dict | None:
+    """
+    Export all personal data for a user (GDPR Article 15 / 20).
+
+    Returns a structured dict with the user's profile, employee record,
+    and audit log entries.  Returns ``None`` if the user does not exist.
+    """
+    user = await get_user(db, user_id)
+    if not user:
+        return None
+
+    employee = await get_employee_by_user_id(db, user_id)
+
+    # Audit log entries where the user was the actor
+    audit_stmt = (
+        select(AuditLog)
+        .filter(AuditLog.actor_id == user_id)
+        .order_by(AuditLog.timestamp.desc())
+        .limit(500)
+    )
+    audit_result = await db.execute(audit_stmt)
+    audit_logs = list(audit_result.scalars().all())
+
+    export = {
+        "user": {
+            "id": user.id,
+            "email": user.email,
+            "first_name": user.first_name,
+            "last_name": user.last_name,
+            "phone": user.phone,
+            "role": user.role,
+            "is_active": user.is_active,
+            "owner_id": user.owner_id,
+            "company_id": user.company_id,
+            "organization_id": user.organization_id,
+            "privacy_consent_at": user.privacy_consent_at.isoformat() if user.privacy_consent_at else None,
+            "privacy_consent_version": user.privacy_consent_version,
+            "created_at": user.created_at.isoformat(),
+            "updated_at": user.updated_at.isoformat(),
+        },
+        "employee": None,
+        "audit_log_entries": [],
+    }
+
+    if employee:
+        export["employee"] = {
+            "id": employee.id,
+            "department": employee.department,
+            "position": employee.position,
+            "phone": employee.phone,
+            "hire_date": employee.hire_date.isoformat() if employee.hire_date else None,
+            "hourly_rate": float(employee.hourly_rate) if employee.hourly_rate else None,
+            "skills": employee.skills,
+            "notes": employee.notes,
+            "is_active": employee.is_active,
+            "created_at": employee.created_at.isoformat(),
+        }
+
+    for log in audit_logs:
+        export["audit_log_entries"].append({
+            "id": log.id,
+            "timestamp": log.timestamp.isoformat(),
+            "action": log.action,
+            "resource_type": log.resource_type,
+            "resource_id": log.resource_id,
+            "ip_address": log.ip_address,
+        })
+
+    return export
+
+
+async def anonymize_user(db: AsyncSession, user_id: int) -> User | None:
+    """
+    Anonymize a user's personal data (GDPR Article 17 — right to erasure).
+
+    Replaces PII with anonymized placeholders while preserving referential
+    integrity.  Also anonymizes the linked employee record and scrubs
+    ``actor_email`` from audit logs authored by this user.
+
+    Returns the anonymized ``User`` or ``None`` if not found.
+    """
+    user = await get_user(db, user_id)
+    if not user:
+        return None
+
+    # Anonymize user PII
+    user.email = f"deleted_user_{user_id}@anonymized.local"
+    user.first_name = "Deleted"
+    user.last_name = "User"
+    user.phone = None
+    user.hashed_password = f"!anonymized_{secrets.token_hex(16)}"
+    user.is_active = False
+    user.anonymize_scheduled_at = None
+
+    # Anonymize linked employee record
+    employee = await get_employee_by_user_id(db, user_id)
+    if employee:
+        employee.phone = None
+        employee.skills = None
+        employee.notes = None
+        employee.hourly_rate = None
+        employee.is_active = False
+
+    # Scrub actor_email from audit logs authored by this user
+    await db.execute(
+        sa_update(AuditLog)
+        .where(AuditLog.actor_id == user_id)
+        .values(actor_email="anonymized")
+    )
+
+    # Record the anonymization in the audit log (no PII in details)
+    anon_log = AuditLog(
+        actor_id=user_id,
+        actor_email="anonymized",
+        actor_role=user.role,
+        action="user.anonymized",
+        resource_type="user",
+        resource_id=str(user_id),
+        details={"note": "User data anonymized per GDPR request"},
+    )
+    db.add(anon_log)
+
+    await db.commit()
+    await db.refresh(user)
+    return user
+
+
+async def schedule_user_anonymization(
+    db: AsyncSession, user_id: int, scheduled_at: datetime
+) -> User | None:
+    """
+    Schedule a user for anonymization after a 72-hour grace period.
+
+    Sets ``anonymize_scheduled_at`` — the actual anonymization is
+    performed by a scheduled task after the grace period expires.
+    """
+    user = await get_user(db, user_id)
+    if not user:
+        return None
+
+    user.anonymize_scheduled_at = scheduled_at
+    await db.commit()
+    await db.refresh(user)
+    return user
+
+
+async def cancel_user_anonymization(db: AsyncSession, user_id: int) -> User | None:
+    """Cancel a pending anonymization request."""
+    user = await get_user(db, user_id)
+    if not user:
+        return None
+
+    user.anonymize_scheduled_at = None
+    await db.commit()
+    await db.refresh(user)
+    return user
+
+
+async def get_users_due_for_anonymization(db: AsyncSession) -> list[User]:
+    """Return users whose ``anonymize_scheduled_at`` has passed.
+
+    These users requested account deletion and their 72-hour grace
+    period has expired.  The scheduler calls this to find accounts
+    that should be anonymized.
+    """
+    now = datetime.now(UTC)
+    result = await db.execute(
+        select(User).where(
+            User.anonymize_scheduled_at.isnot(None),
+            User.anonymize_scheduled_at <= now,
+            User.is_active.is_(True),
+        )
+    )
+    return list(result.scalars().all())
+
+
+async def process_scheduled_anonymizations(db: AsyncSession) -> int:
+    """Find and anonymize all users whose grace period has expired.
+
+    Returns the number of users anonymized.
+    """
+    users = await get_users_due_for_anonymization(db)
+    count = 0
+    for user in users:
+        await anonymize_user(db, user.id)
+        count += 1
+    return count
+
+
+async def cleanup_old_audit_logs(
+    db: AsyncSession, retention_days: int = 730
+) -> int:
+    """
+    Delete audit log entries older than ``retention_days`` (GDPR data minimization).
+
+    Defaults to 730 days (2 years).  Returns the number of rows deleted.
+    """
+    cutoff = datetime.now(UTC) - timedelta(days=retention_days)
+    result = await db.execute(
+        sa_delete(AuditLog).where(AuditLog.timestamp < cutoff)
+    )
+    await db.commit()
+    return result.rowcount

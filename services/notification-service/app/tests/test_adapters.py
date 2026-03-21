@@ -313,7 +313,7 @@ class TestEmailSmtpAdapter:
             mock_smtp = AsyncMock()
             MockSMTP.return_value = mock_smtp
             mock_smtp.connect = AsyncMock()
-            mock_smtp.starttls = AsyncMock()
+            mock_smtp.login = AsyncMock()
             mock_smtp.send_message = AsyncMock(return_value=({}, "OK"))
             mock_smtp.quit = AsyncMock()
 
@@ -322,7 +322,11 @@ class TestEmailSmtpAdapter:
             )
 
             assert result.success is True
-            mock_smtp.starttls.assert_awaited_once()
+            # TLS is configured via constructor args (start_tls=True for port 587)
+            MockSMTP.assert_called_once()
+            call_kwargs = MockSMTP.call_args[1] if MockSMTP.call_args[1] else {}
+            assert call_kwargs.get("start_tls") is True or call_kwargs.get("use_tls") is True
+            mock_smtp.login.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_send_bare_at_sign_rejected(self, adapter):

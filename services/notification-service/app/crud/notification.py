@@ -5,7 +5,7 @@ All queries are tenant-scoped by ``owner_id`` for isolation.
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, delete as sa_delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models.notification_log import NotificationLog
@@ -169,3 +169,33 @@ async def mark_failed(
     await db.commit()
     await db.refresh(log)
     return log
+
+
+# -- GDPR: Retention Cleanup -------------------------------------------------
+
+
+async def cleanup_old_notification_logs(
+    db: AsyncSession,
+    retention_days: int = 90,
+) -> int:
+    """
+    Delete notification log entries older than ``retention_days``.
+
+    Only deletes terminal-status entries (delivered, failed).
+    Pending and sent entries are kept until they resolve.
+
+    Returns the number of rows deleted.
+    """
+    cutoff = datetime.now(UTC) - timedelta(days=retention_days)
+    stmt = (
+        sa_delete(NotificationLog)
+        .where(
+            and_(
+                NotificationLog.created_at < cutoff,
+                NotificationLog.status.in_(["delivered", "failed"]),
+            )
+        )
+    )
+    result = await db.execute(stmt)
+    await db.commit()
+    return result.rowcount

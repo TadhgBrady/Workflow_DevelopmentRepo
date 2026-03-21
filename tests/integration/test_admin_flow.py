@@ -89,13 +89,19 @@ class TestOrganizationCRUD:
         assert created_org_id is not None
         assert org.get("name") == "Integration Test Org"
 
-        # Read
-        get_resp = http_client.get(
-            f"/api/v1/admin/organizations/{created_org_id}",
-            headers=superadmin_headers,
-        )
-        assert get_resp.status_code == 200
-        assert get_resp.json().get("name") == "Integration Test Org"
+        try:
+            # Read
+            get_resp = http_client.get(
+                f"/api/v1/admin/organizations/{created_org_id}",
+                headers=superadmin_headers,
+            )
+            assert get_resp.status_code == 200
+            assert get_resp.json().get("name") == "Integration Test Org"
+        finally:
+            http_client.delete(
+                f"/api/v1/admin/organizations/{created_org_id}",
+                headers=superadmin_headers,
+            )
 
     def test_update_organization(
         self, http_client: httpx.Client, superadmin_headers: dict[str, str]
@@ -112,15 +118,20 @@ class TestOrganizationCRUD:
         org = create_resp.json()
         created_org_id = org.get("id") or org.get("organization_id")
 
-        update_resp = http_client.put(
-            f"/api/v1/admin/organizations/{created_org_id}",
-            headers=superadmin_headers,
-            json={"name": "Updated Org Name"},
-        )
-        assert update_resp.status_code == 200
-        assert update_resp.json().get("name") == "Updated Org Name"
+        try:
+            update_resp = http_client.put(
+                f"/api/v1/admin/organizations/{created_org_id}",
+                headers=superadmin_headers,
+                json={"name": "Updated Org Name"},
+            )
+            assert update_resp.status_code == 200
+            assert update_resp.json().get("name") == "Updated Org Name"
+        finally:
+            http_client.delete(
+                f"/api/v1/admin/organizations/{created_org_id}",
+                headers=superadmin_headers,
+            )
 
-    @pytest.mark.xfail(reason="DELETE /admin/organizations not yet implemented")
     def test_delete_organization(
         self, http_client: httpx.Client, superadmin_headers: dict[str, str]
     ) -> None:
@@ -172,29 +183,35 @@ class TestOrganizationSuspension:
         org = create_resp.json()
         created_org_id = org.get("id") or org.get("organization_id")
 
-        # Suspend
-        suspend_resp = http_client.post(
-            f"/api/v1/admin/organizations/{created_org_id}/suspend",
-            headers=superadmin_headers,
-            json={"reason": "Integration test — testing suspension flow"},
-        )
-        assert suspend_resp.status_code == 200
+        try:
+            # Suspend
+            suspend_resp = http_client.post(
+                f"/api/v1/admin/organizations/{created_org_id}/suspend",
+                headers=superadmin_headers,
+                json={"reason": "Integration test — testing suspension flow"},
+            )
+            assert suspend_resp.status_code == 200
 
-        # Verify suspended
-        get_resp = http_client.get(
-            f"/api/v1/admin/organizations/{created_org_id}",
-            headers=superadmin_headers,
-        )
-        assert get_resp.status_code == 200
-        org_data = get_resp.json()
-        assert org_data.get("is_active") is False or org_data.get("suspended") is True
+            # Verify suspended
+            get_resp = http_client.get(
+                f"/api/v1/admin/organizations/{created_org_id}",
+                headers=superadmin_headers,
+            )
+            assert get_resp.status_code == 200
+            org_data = get_resp.json()
+            assert org_data.get("is_active") is False or org_data.get("suspended") is True
 
-        # Unsuspend
-        unsuspend_resp = http_client.post(
-            f"/api/v1/admin/organizations/{created_org_id}/unsuspend",
-            headers=superadmin_headers,
-        )
-        assert unsuspend_resp.status_code == 200
+            # Unsuspend
+            unsuspend_resp = http_client.post(
+                f"/api/v1/admin/organizations/{created_org_id}/unsuspend",
+                headers=superadmin_headers,
+            )
+            assert unsuspend_resp.status_code == 200
+        finally:
+            http_client.delete(
+                f"/api/v1/admin/organizations/{created_org_id}",
+                headers=superadmin_headers,
+            )
 
 
 # ==============================================================================

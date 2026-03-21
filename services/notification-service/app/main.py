@@ -1,7 +1,10 @@
 import asyncio
 import logging
+import os
 import sys
 from pathlib import Path
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s:%(name)s: %(message)s")
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "shared"))
 
@@ -19,20 +22,22 @@ from .service_client import close_http_client, init_http_client
 
 logger = logging.getLogger(__name__)
 
+_debug = os.environ.get("DEBUG", "false").lower() in ("true", "1", "yes")
+
 app = FastAPI(
     title="Notification Service",
     description="Manages WhatsApp and email notifications for the CRM Calendar platform.",
     version="1.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url="/docs" if _debug else None,
+    redoc_url="/redoc" if _debug else None,
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-Request-ID"],
 )
 
 _scheduler_task: asyncio.Task | None = None
@@ -43,6 +48,15 @@ async def service_exception_handler(request, exc):
     return JSONResponse(
         status_code=exc.status_code,
         content={"detail": exc.message, "code": exc.code, "details": exc.details},
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request, exc):
+    logger.exception("Unhandled exception on %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error", "code": "INTERNAL_ERROR"},
     )
 
 
