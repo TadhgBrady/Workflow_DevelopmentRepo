@@ -56,7 +56,11 @@ class TestProcessReminders:
         mock_redis = AsyncMock()
 
         job = {"id": 1, "customer_id": 10, "owner_id": 5, "title": "Test"}
-        customer = {"data_processing_consent": False, "email": "a@b.com", "notify_email": True}
+        customer = {
+            "data_processing_consent": False,
+            "email": "a@b.com",
+            "notify_email": True,
+        }
 
         with patch(
             "app.logic.scheduler._fetch_jobs_in_window",
@@ -81,7 +85,11 @@ class TestProcessReminders:
         mock_redis = AsyncMock()
 
         job = {"id": 1, "customer_id": 10, "owner_id": 5, "title": "Test"}
-        customer = {"data_processing_consent": True, "email": "a@b.com", "notify_email": True}
+        customer = {
+            "data_processing_consent": True,
+            "email": "a@b.com",
+            "notify_email": True,
+        }
 
         with patch(
             "app.logic.scheduler._fetch_jobs_in_window",
@@ -148,9 +156,7 @@ class TestProcessRetries:
                 new_callable=AsyncMock,
                 return_value=[mock_log],
             ):
-                with patch(
-                    "app.logic.scheduler.get_adapter"
-                ) as mock_get_adapter:
+                with patch("app.logic.scheduler.get_adapter") as mock_get_adapter:
                     mock_adapter = AsyncMock()
                     mock_adapter.send.return_value = mock_result
                     mock_get_adapter.return_value = mock_adapter
@@ -226,13 +232,16 @@ class TestSchedulerLoop:
                     "app.logic.scheduler._process_retries", new_callable=AsyncMock
                 ) as mock_ret:
                     with patch(
-                        "app.logic.scheduler._maybe_process_anonymizations", new_callable=AsyncMock
+                        "app.logic.scheduler._maybe_process_anonymizations",
+                        new_callable=AsyncMock,
                     ) as mock_anon:
                         with patch(
-                            "app.logic.scheduler._maybe_cleanup_tokens", new_callable=AsyncMock
+                            "app.logic.scheduler._maybe_cleanup_tokens",
+                            new_callable=AsyncMock,
                         ) as mock_tok:
                             with patch(
-                                "app.logic.scheduler.asyncio.sleep", new_callable=AsyncMock
+                                "app.logic.scheduler.asyncio.sleep",
+                                new_callable=AsyncMock,
                             ) as mock_sleep:
                                 # Cancel after first iteration
                                 call_count = 0
@@ -251,7 +260,9 @@ class TestSchedulerLoop:
                                 mock_ret.assert_awaited_once()
                                 mock_anon.assert_awaited_once()
                                 mock_tok.assert_awaited_once()
-                                mock_redis.delete.assert_awaited_once_with(SCHEDULER_LOCK_KEY)
+                                mock_redis.delete.assert_awaited_once_with(
+                                    SCHEDULER_LOCK_KEY
+                                )
 
     @pytest.mark.asyncio
     async def test_skips_when_lock_not_acquired(self):
@@ -371,7 +382,9 @@ class TestMaybeProcessAnonymizations:
         with patch("app.logic.scheduler.app_settings") as mock_settings:
             mock_settings.user_service_url = "http://user-db-access-service:8001"
             with patch("app.logic.scheduler.httpx.AsyncClient") as mock_client_cls:
-                mock_client_cls.return_value.__aenter__ = AsyncMock(return_value=mock_client)
+                mock_client_cls.return_value.__aenter__ = AsyncMock(
+                    return_value=mock_client
+                )
                 mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
 
                 await _maybe_process_anonymizations(mock_redis)
@@ -393,7 +406,9 @@ class TestMaybeProcessAnonymizations:
         with patch("app.logic.scheduler.app_settings") as mock_settings:
             mock_settings.user_service_url = "http://user-db-access-service:8001"
             with patch("app.logic.scheduler.httpx.AsyncClient") as mock_client_cls:
-                mock_client_cls.return_value.__aenter__ = AsyncMock(return_value=mock_client)
+                mock_client_cls.return_value.__aenter__ = AsyncMock(
+                    return_value=mock_client
+                )
                 mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
 
                 # Should not raise
@@ -434,7 +449,9 @@ class TestMaybeCleanupTokens:
         with patch("app.logic.scheduler.app_settings") as mock_settings:
             mock_settings.auth_service_url = "http://auth-service:8005"
             with patch("app.logic.scheduler.httpx.AsyncClient") as mock_client_cls:
-                mock_client_cls.return_value.__aenter__ = AsyncMock(return_value=mock_client)
+                mock_client_cls.return_value.__aenter__ = AsyncMock(
+                    return_value=mock_client
+                )
                 mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
 
                 await _maybe_cleanup_tokens(mock_redis)
@@ -458,7 +475,9 @@ class TestMaybeCleanupTokens:
         with patch("app.logic.scheduler.app_settings") as mock_settings:
             mock_settings.auth_service_url = "http://auth-service:8005"
             with patch("app.logic.scheduler.httpx.AsyncClient") as mock_client_cls:
-                mock_client_cls.return_value.__aenter__ = AsyncMock(return_value=mock_client)
+                mock_client_cls.return_value.__aenter__ = AsyncMock(
+                    return_value=mock_client
+                )
                 mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
 
                 await _maybe_cleanup_tokens(mock_redis)

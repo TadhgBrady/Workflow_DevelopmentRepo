@@ -6,7 +6,6 @@ with environment variable support for different deployment environments.
 """
 
 import logging
-import os
 from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -14,12 +13,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 logger = logging.getLogger(__name__)
 
 # SECRET_KEY values that are known-insecure defaults; reject them outside dev.
-_INSECURE_SECRET_KEYS = frozenset({
-    "your-secret-key-change-in-production",
-    "your-super-secret-key-change-this-in-production",
-    "changeme",
-    "secret",
-})
+_INSECURE_SECRET_KEYS = frozenset(
+    {
+        "your-secret-key-change-in-production",
+        "your-super-secret-key-change-this-in-production",
+        "changeme",
+        "secret",
+    }
+)
 
 
 class Settings(BaseSettings):

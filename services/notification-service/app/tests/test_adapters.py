@@ -6,10 +6,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.adapters.base import MessageAdapter
-from app.adapters.email_smtp import EmailSmtpAdapter, SmtpConfig
+from app.adapters.email_smtp import EmailSmtpAdapter
 from app.adapters.factory import ADAPTER_REGISTRY, get_adapter
 from app.adapters.whatsapp_link import WhatsAppLinkAdapter
-from app.adapters.whatsapp_twilio import TwilioConfig, WhatsAppTwilioAdapter
+from app.adapters.whatsapp_twilio import WhatsAppTwilioAdapter
 
 # =============================================================================
 # Adapter Factory
@@ -325,7 +325,10 @@ class TestEmailSmtpAdapter:
             # TLS is configured via constructor args (start_tls=True for port 587)
             MockSMTP.assert_called_once()
             call_kwargs = MockSMTP.call_args[1] if MockSMTP.call_args[1] else {}
-            assert call_kwargs.get("start_tls") is True or call_kwargs.get("use_tls") is True
+            assert (
+                call_kwargs.get("start_tls") is True
+                or call_kwargs.get("use_tls") is True
+            )
             mock_smtp.login.assert_awaited_once()
 
     @pytest.mark.asyncio

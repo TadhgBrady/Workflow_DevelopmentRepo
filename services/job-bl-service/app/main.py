@@ -68,6 +68,8 @@ async def unhandled_exception_handler(
         status_code=500,
         content={"detail": "Internal server error", "code": "INTERNAL_ERROR"},
     )
+
+
 @app.on_event("startup")
 async def startup_event() -> None:
     print("Job Service (Business Logic) started successfully")

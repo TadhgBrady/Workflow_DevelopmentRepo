@@ -5,7 +5,8 @@ All queries are tenant-scoped by ``owner_id`` for isolation.
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import and_, delete as sa_delete, func, select
+from sqlalchemy import and_, func, select
+from sqlalchemy import delete as sa_delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models.notification_log import NotificationLog
@@ -187,13 +188,10 @@ async def cleanup_old_notification_logs(
     Returns the number of rows deleted.
     """
     cutoff = datetime.now(UTC) - timedelta(days=retention_days)
-    stmt = (
-        sa_delete(NotificationLog)
-        .where(
-            and_(
-                NotificationLog.created_at < cutoff,
-                NotificationLog.status.in_(["delivered", "failed"]),
-            )
+    stmt = sa_delete(NotificationLog).where(
+        and_(
+            NotificationLog.created_at < cutoff,
+            NotificationLog.status.in_(["delivered", "failed"]),
         )
     )
     result = await db.execute(stmt)

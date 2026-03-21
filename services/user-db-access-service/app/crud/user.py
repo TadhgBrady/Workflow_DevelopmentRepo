@@ -5,12 +5,13 @@ Provides **async** database access functions for users and employees.
 All database operations should go through these functions.
 """
 
+import secrets
 from datetime import UTC, datetime, timedelta
 
-import secrets
-
 from passlib.context import CryptContext
-from sqlalchemy import delete as sa_delete, func, or_, select, update as sa_update
+from sqlalchemy import delete as sa_delete
+from sqlalchemy import func, or_, select
+from sqlalchemy import update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -917,7 +918,9 @@ async def export_user_data(db: AsyncSession, user_id: int) -> dict | None:
             "owner_id": user.owner_id,
             "company_id": user.company_id,
             "organization_id": user.organization_id,
-            "privacy_consent_at": user.privacy_consent_at.isoformat() if user.privacy_consent_at else None,
+            "privacy_consent_at": user.privacy_consent_at.isoformat()
+            if user.privacy_consent_at
+            else None,
             "privacy_consent_version": user.privacy_consent_version,
             "created_at": user.created_at.isoformat(),
             "updated_at": user.updated_at.isoformat(),
@@ -933,7 +936,9 @@ async def export_user_data(db: AsyncSession, user_id: int) -> dict | None:
             "position": employee.position,
             "phone": employee.phone,
             "hire_date": employee.hire_date.isoformat() if employee.hire_date else None,
-            "hourly_rate": float(employee.hourly_rate) if employee.hourly_rate else None,
+            "hourly_rate": float(employee.hourly_rate)
+            if employee.hourly_rate
+            else None,
             "skills": employee.skills,
             "notes": employee.notes,
             "is_active": employee.is_active,
@@ -941,14 +946,16 @@ async def export_user_data(db: AsyncSession, user_id: int) -> dict | None:
         }
 
     for log in audit_logs:
-        export["audit_log_entries"].append({
-            "id": log.id,
-            "timestamp": log.timestamp.isoformat(),
-            "action": log.action,
-            "resource_type": log.resource_type,
-            "resource_id": log.resource_id,
-            "ip_address": log.ip_address,
-        })
+        export["audit_log_entries"].append(
+            {
+                "id": log.id,
+                "timestamp": log.timestamp.isoformat(),
+                "action": log.action,
+                "resource_type": log.resource_type,
+                "resource_id": log.resource_id,
+                "ip_address": log.ip_address,
+            }
+        )
 
     return export
 
@@ -1071,17 +1078,13 @@ async def process_scheduled_anonymizations(db: AsyncSession) -> int:
     return count
 
 
-async def cleanup_old_audit_logs(
-    db: AsyncSession, retention_days: int = 730
-) -> int:
+async def cleanup_old_audit_logs(db: AsyncSession, retention_days: int = 730) -> int:
     """
     Delete audit log entries older than ``retention_days`` (GDPR data minimization).
 
     Defaults to 730 days (2 years).  Returns the number of rows deleted.
     """
     cutoff = datetime.now(UTC) - timedelta(days=retention_days)
-    result = await db.execute(
-        sa_delete(AuditLog).where(AuditLog.timestamp < cutoff)
-    )
+    result = await db.execute(sa_delete(AuditLog).where(AuditLog.timestamp < cutoff))
     await db.commit()
     return result.rowcount

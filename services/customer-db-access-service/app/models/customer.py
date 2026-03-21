@@ -75,11 +75,15 @@ class Customer(Base):
 
     # GDPR: data-processing consent (controller acknowledgment)
     data_processing_consent: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default="false", nullable=False,
+        Boolean,
+        default=False,
+        server_default="false",
+        nullable=False,
         doc="Owner/admin confirmed they have consent to process this customer's data",
     )
     data_processing_consent_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
         doc="When data-processing consent was recorded",
     )
 

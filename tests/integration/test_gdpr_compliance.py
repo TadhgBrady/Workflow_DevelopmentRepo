@@ -15,7 +15,6 @@ Covers:
 """
 
 import httpx
-import pytest
 
 
 class TestPrivacyConsentStatus:
@@ -44,9 +43,7 @@ class TestPrivacyConsentStatus:
         assert "privacy_consent_version" in data
         assert "anonymize_scheduled_at" in data
 
-    def test_consent_status_requires_auth(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_consent_status_requires_auth(self, http_client: httpx.Client) -> None:
         """
         Test that consent-status requires authentication.
 
@@ -91,7 +88,7 @@ class TestUserDataExportSelf:
 
         Verifies:
         - 200 status code
-        - Response contains a 'profile' key with user data
+        - Response contains a 'user' key with user data
         """
         resp = http_client.get(
             "/api/v1/users/me/export",
@@ -99,7 +96,7 @@ class TestUserDataExportSelf:
         )
         assert resp.status_code == 200
         data = resp.json()
-        assert "profile" in data
+        assert "user" in data
 
     def test_export_own_data_contains_expected_sections(
         self,
@@ -110,7 +107,7 @@ class TestUserDataExportSelf:
         Test that the export contains expected data sections.
 
         Verifies:
-        - Profile section with email and role
+        - User section with email and role
         """
         resp = http_client.get(
             "/api/v1/users/me/export",
@@ -118,13 +115,11 @@ class TestUserDataExportSelf:
         )
         assert resp.status_code == 200
         data = resp.json()
-        profile = data.get("profile", {})
-        assert "email" in profile
-        assert "role" in profile
+        user = data.get("user", {})
+        assert "email" in user
+        assert "role" in user
 
-    def test_export_requires_auth(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_export_requires_auth(self, http_client: httpx.Client) -> None:
         """
         Test that data export requires authentication.
 
@@ -353,9 +348,7 @@ class TestCustomerDataExport:
                 headers=owner_headers,
             )
 
-    def test_export_requires_auth(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_export_requires_auth(self, http_client: httpx.Client) -> None:
         """
         Test that customer export requires authentication.
 

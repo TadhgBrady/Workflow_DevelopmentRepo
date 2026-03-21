@@ -502,12 +502,16 @@ class TestDayView:
         assert "routeSummary" in response.text
         assert "calculatingRoute" in response.text
 
-    def test_day_view_routing_skips_single_job_employees(self, client: TestClient) -> None:
+    def test_day_view_routing_skips_single_job_employees(
+        self, client: TestClient
+    ) -> None:
         """Template JS contains the single-job skip logic (empJobs.length === 1)."""
         response = client.get("/calendar/day/2024-01-15")
         assert "empJobs.length === 1" in response.text
 
-    def test_day_view_single_employee_route_skips_single_job(self, client: TestClient) -> None:
+    def test_day_view_single_employee_route_skips_single_job(
+        self, client: TestClient
+    ) -> None:
         """Single filtered employee with 1 job shows marker only — no route calc."""
         response = client.get("/calendar/day/2024-01-15")
         # The _renderEmployeeRoute method checks if only 1 job before routing

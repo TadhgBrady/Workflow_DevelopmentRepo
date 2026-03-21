@@ -96,7 +96,9 @@ async def _send_welcome_notification(
             )
     except Exception:
         _logger.warning(
-            "Welcome notification failed for job %s (non-blocking)", job_id, exc_info=True
+            "Welcome notification failed for job %s (non-blocking)",
+            job_id,
+            exc_info=True,
         )
 
 
@@ -206,7 +208,9 @@ async def create_job(
     send_welcome_email = body.send_welcome_email
     send_welcome_whatsapp = body.send_welcome_whatsapp
 
-    payload = body.model_dump(mode="json", exclude={"send_welcome_email", "send_welcome_whatsapp"})
+    payload = body.model_dump(
+        mode="json", exclude={"send_welcome_email", "send_welcome_whatsapp"}
+    )
     payload["owner_id"] = current_user.effective_owner_id
     payload["created_by_id"] = current_user.user_id
     job = await service_client.create_job(payload)

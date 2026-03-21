@@ -18,13 +18,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from common.auth import CurrentUser
 from common.database import get_async_db
 
+from .. import service_client
 from ..adapters.factory import get_adapter
 from ..crud.notification import (
     create_notification_log,
     get_notification_log,
 )
 from ..dependencies import get_current_user
-from .. import service_client
 from ..schemas import (
     MarkSentRequest,
     NotificationLogListResponse,
@@ -106,7 +106,9 @@ async def _resolve_smtp_config(
             "smtp_port": getattr(app_settings, "smtp_port", 1025),
             "smtp_username": getattr(app_settings, "smtp_username", ""),
             "smtp_password": getattr(app_settings, "smtp_password", ""),
-            "from_email": getattr(app_settings, "smtp_from_email", "noreply@example.com"),
+            "from_email": getattr(
+                app_settings, "smtp_from_email", "noreply@example.com"
+            ),
             "from_name": getattr(app_settings, "smtp_from_name", "CRM Calendar"),
             "use_tls": getattr(app_settings, "smtp_use_tls", False),
         }
@@ -130,11 +132,14 @@ async def _resolve_whatsapp_adapter(
             wa = ns.get("whatsapp", {})
             if ns.get("use_custom_whatsapp") and wa.get("account_sid"):
                 logger.info("WhatsApp config resolved from org %s", org_id)
-                return get_adapter("whatsapp_twilio", {
-                    "account_sid": wa["account_sid"],
-                    "auth_token": wa.get("auth_token", ""),
-                    "phone_number": wa.get("phone_number", ""),
-                })
+                return get_adapter(
+                    "whatsapp_twilio",
+                    {
+                        "account_sid": wa["account_sid"],
+                        "auth_token": wa.get("auth_token", ""),
+                        "phone_number": wa.get("phone_number", ""),
+                    },
+                )
 
     # --- Tier 2: Platform settings ---
     wa_settings = await service_client.get_platform_settings_bulk(token, "whatsapp.")
@@ -144,14 +149,28 @@ async def _resolve_whatsapp_adapter(
         phone = _ps_val(wa_settings, "whatsapp.twilio_phone_number")
         if sid and tok and phone:
             logger.info("WhatsApp config resolved from platform settings")
-            return get_adapter("whatsapp_twilio", {
-                "account_sid": sid,
-                "auth_token": tok,
-                "phone_number": phone,
-            })
+            return get_adapter(
+                "whatsapp_twilio",
+                {
+                    "account_sid": sid,
+                    "auth_token": tok,
+                    "phone_number": phone,
+                },
+            )
         else:
-            missing = [k for k, v in [("account_sid", sid), ("auth_token", tok), ("phone_number", phone)] if not v]
-            logger.warning("Twilio Tier 2 enabled but missing: %s — falling back to wa.me links", ", ".join(missing))
+            missing = [
+                k
+                for k, v in [
+                    ("account_sid", sid),
+                    ("auth_token", tok),
+                    ("phone_number", phone),
+                ]
+                if not v
+            ]
+            logger.warning(
+                "Twilio Tier 2 enabled but missing: %s — falling back to wa.me links",
+                ", ".join(missing),
+            )
 
     # --- Tier 3: Fallback to wa.me links ---
     logger.info("WhatsApp using wa.me link fallback (Tier 1)")
@@ -293,10 +312,10 @@ def _build_welcome_email(customer: dict, job: dict) -> str:
             date_str = str(start)
 
     lines = [
-        f"<h2 style='color:#0d9488'>Job Confirmation</h2>",
+        "<h2 style='color:#0d9488'>Job Confirmation</h2>",
         f"<p>Hi {name},</p>",
-        f"<p>Thank you for choosing us! Here are the details of your upcoming job:</p>",
-        f"<table style='border-collapse:collapse;margin:16px 0'>",
+        "<p>Thank you for choosing us! Here are the details of your upcoming job:</p>",
+        "<table style='border-collapse:collapse;margin:16px 0'>",
         f"<tr><td style='padding:6px 12px;font-weight:600'>Job</td><td style='padding:6px 12px'>{title}</td></tr>",
     ]
     if date_str:

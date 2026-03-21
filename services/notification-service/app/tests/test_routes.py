@@ -232,7 +232,9 @@ class TestSendWelcomeConsent:
         assert "consent" in resp.json()["detail"].lower()
 
     @patch("app.api.routes.service_client.get_customer", new_callable=AsyncMock)
-    def test_rejects_when_consent_missing(self, mock_get_customer, test_client: TestClient):
+    def test_rejects_when_consent_missing(
+        self, mock_get_customer, test_client: TestClient
+    ):
         """Should return 403 when data_processing_consent key is absent."""
         mock_get_customer.return_value = {
             "id": 10,
@@ -291,7 +293,9 @@ class TestSendWelcomeConsent:
         from app.schemas import SendResult
 
         mock_adapter = AsyncMock()
-        mock_adapter.send.return_value = SendResult(success=True, action="sent", message_id="<id>")
+        mock_adapter.send.return_value = SendResult(
+            success=True, action="sent", message_id="<id>"
+        )
         mock_get_adapter.return_value = mock_adapter
 
         mock_log = MagicMock()

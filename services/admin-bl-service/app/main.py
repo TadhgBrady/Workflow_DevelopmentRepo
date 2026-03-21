@@ -98,6 +98,7 @@ async def unhandled_exception_handler(
     """Catch-all: log the real error, return a safe 500 to the client."""
     logger.exception("Unhandled exception on %s %s", request.method, request.url.path)
     from fastapi.responses import JSONResponse
+
     return JSONResponse(
         status_code=500,
         content={"detail": "Internal server error", "code": "INTERNAL_ERROR"},

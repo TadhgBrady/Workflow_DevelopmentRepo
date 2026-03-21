@@ -49,7 +49,8 @@ class NotificationLog(Base):
 
     # GDPR: hashed recipient for post-delivery data minimisation
     recipient_hash: Mapped[str | None] = mapped_column(
-        String(64), nullable=True,
+        String(64),
+        nullable=True,
         doc="SHA-256 hash of recipient after delivery — replaces plaintext",
     )
 

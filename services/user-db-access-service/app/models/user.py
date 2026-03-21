@@ -89,7 +89,9 @@ class Organization(Base):
     )
     suspended_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     notification_settings: Mapped[dict | None] = mapped_column(
-        JSON, nullable=True, doc="Per-org notification config (SMTP / WhatsApp overrides)"
+        JSON,
+        nullable=True,
+        doc="Per-org notification config (SMTP / WhatsApp overrides)",
     )
 
     # Timestamps
@@ -220,15 +222,18 @@ class User(Base):
 
     # GDPR: consent tracking and anonymization scheduling
     privacy_consent_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
         doc="When the user accepted the current privacy policy",
     )
     privacy_consent_version: Mapped[str | None] = mapped_column(
-        String(20), nullable=True,
+        String(20),
+        nullable=True,
         doc="Privacy policy version the user consented to",
     )
     anonymize_scheduled_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
         doc="If set, the user's data will be anonymized after this timestamp",
     )
 

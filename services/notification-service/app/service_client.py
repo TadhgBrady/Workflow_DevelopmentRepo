@@ -128,9 +128,7 @@ async def get_platform_setting(token: str, key: str) -> str | None:
         if resp.status_code == 200:
             data = resp.json()
             if not isinstance(data, dict):
-                logger.warning(
-                    "Expected dict for setting %s, got %s", key, type(data)
-                )
+                logger.warning("Expected dict for setting %s, got %s", key, type(data))
                 return None
             return data.get("value")
     except httpx.HTTPError:
@@ -188,9 +186,7 @@ async def get_organization(token: str, org_id: int) -> dict[str, Any] | None:
         if resp.status_code == 200:
             data = resp.json()
             if not isinstance(data, dict):
-                logger.warning(
-                    "Expected dict for org %s, got %s", org_id, type(data)
-                )
+                logger.warning("Expected dict for org %s, got %s", org_id, type(data))
                 return None
             return data
     except httpx.HTTPError:

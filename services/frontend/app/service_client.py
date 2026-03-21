@@ -175,9 +175,7 @@ def propagate_refreshed_cookie(
     )
 
     # Also propagate the rotated refresh token when available.
-    new_refresh: str | None = getattr(
-        request.state, "refreshed_refresh_token", None
-    )
+    new_refresh: str | None = getattr(request.state, "refreshed_refresh_token", None)
     if new_refresh:
         response.set_cookie(
             key=_REFRESH_COOKIE,

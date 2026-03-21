@@ -104,14 +104,21 @@ async def scheduler_loop() -> None:
 # Internal HTTP helpers
 # ---------------------------------------------------------------------------
 
+
 def _get_job_db_url() -> str:
     """Base URL for the job-db-access-service (internal, no auth)."""
-    return getattr(app_settings, "job_db_service_url", "http://job-db-access-service:8002")
+    return getattr(
+        app_settings, "job_db_service_url", "http://job-db-access-service:8002"
+    )
 
 
 def _get_customer_db_url() -> str:
     """Base URL for the customer-db-access-service (internal, no auth)."""
-    return getattr(app_settings, "customer_db_service_url", "http://customer-db-access-service:8003")
+    return getattr(
+        app_settings,
+        "customer_db_service_url",
+        "http://customer-db-access-service:8003",
+    )
 
 
 async def _process_reminders(redis: aioredis.Redis) -> None:
@@ -148,7 +155,9 @@ async def _process_reminders(redis: aioredis.Redis) -> None:
             try:
                 customer = await _fetch_customer(customer_id)
             except Exception:
-                logger.warning("Failed to fetch customer %s for job %s", customer_id, job_id)
+                logger.warning(
+                    "Failed to fetch customer %s for job %s", customer_id, job_id
+                )
                 continue
 
             if not customer:
@@ -244,11 +253,25 @@ async def _send_reminder_channels(
                 )
 
                 if result.success:
-                    logger.info("Sent %s %s to %s for job %s", notif_type, channel, recipient, job_id)
+                    logger.info(
+                        "Sent %s %s to %s for job %s",
+                        notif_type,
+                        channel,
+                        recipient,
+                        job_id,
+                    )
                 else:
-                    logger.warning("Failed %s %s to %s: %s", notif_type, channel, recipient, result.error)
+                    logger.warning(
+                        "Failed %s %s to %s: %s",
+                        notif_type,
+                        channel,
+                        recipient,
+                        result.error,
+                    )
             except Exception:
-                logger.exception("Error sending %s %s for job %s", notif_type, channel, job_id)
+                logger.exception(
+                    "Error sending %s %s for job %s", notif_type, channel, job_id
+                )
 
 
 def _build_reminder_message(notif_type: str, job: dict, customer: dict) -> str:
@@ -283,7 +306,9 @@ def _build_adapter_config(adapter_key: str) -> dict | None:
             "smtp_port": getattr(app_settings, "smtp_port", 1025),
             "smtp_username": getattr(app_settings, "smtp_username", ""),
             "smtp_password": getattr(app_settings, "smtp_password", ""),
-            "from_email": getattr(app_settings, "smtp_from_email", "noreply@example.com"),
+            "from_email": getattr(
+                app_settings, "smtp_from_email", "noreply@example.com"
+            ),
             "from_name": getattr(app_settings, "smtp_from_name", "CRM Calendar"),
             "use_tls": getattr(app_settings, "smtp_use_tls", False),
         }
@@ -313,7 +338,9 @@ async def _process_retries(redis: aioredis.Redis) -> None:
                     log_entry.channel,
                     log_entry.id,
                 )
-                await mark_failed(db, log_entry, f"No adapter for channel: {log_entry.channel}")
+                await mark_failed(
+                    db, log_entry, f"No adapter for channel: {log_entry.channel}"
+                )
                 continue
 
             try:
@@ -323,16 +350,25 @@ async def _process_retries(redis: aioredis.Redis) -> None:
                 if adapter_key == "email_smtp":
                     host = getattr(app_settings, "smtp_host", "")
                     if not host:
-                        logger.warning("SMTP not configured — cannot retry email log %s", log_entry.id)
-                        await mark_failed(db, log_entry, "SMTP not configured for retry")
+                        logger.warning(
+                            "SMTP not configured — cannot retry email log %s",
+                            log_entry.id,
+                        )
+                        await mark_failed(
+                            db, log_entry, "SMTP not configured for retry"
+                        )
                         continue
                     config = {
                         "smtp_host": host,
                         "smtp_port": getattr(app_settings, "smtp_port", 1025),
                         "smtp_username": getattr(app_settings, "smtp_username", ""),
                         "smtp_password": getattr(app_settings, "smtp_password", ""),
-                        "from_email": getattr(app_settings, "smtp_from_email", "noreply@example.com"),
-                        "from_name": getattr(app_settings, "smtp_from_name", "CRM Calendar"),
+                        "from_email": getattr(
+                            app_settings, "smtp_from_email", "noreply@example.com"
+                        ),
+                        "from_name": getattr(
+                            app_settings, "smtp_from_name", "CRM Calendar"
+                        ),
                         "use_tls": getattr(app_settings, "smtp_use_tls", False),
                     }
                 adapter = get_adapter(adapter_key, config)
@@ -382,7 +418,9 @@ async def _maybe_cleanup_retention(redis: aioredis.Redis) -> None:
     async with AsyncSessionLocal() as db:
         # Default 90 days; configurable via platform_settings
         deleted = await cleanup_old_notification_logs(db, retention_days=90)
-        logger.info("Retention cleanup: deleted %d old notification log entries", deleted)
+        logger.info(
+            "Retention cleanup: deleted %d old notification log entries", deleted
+        )
 
     # Also clean up old audit logs via user-db-access-service (730 days / 2 years)
     try:
@@ -400,7 +438,9 @@ async def _maybe_cleanup_retention(redis: aioredis.Redis) -> None:
                     result.get("retention_days", 730),
                 )
     except Exception:
-        logger.warning("Failed to trigger audit log cleanup (suppressed)", exc_info=True)
+        logger.warning(
+            "Failed to trigger audit log cleanup (suppressed)", exc_info=True
+        )
 
     # Mark as done for the next 24 hours
     await redis.set(RETENTION_CLEANUP_KEY, "1", ex=RETENTION_CLEANUP_INTERVAL)
@@ -450,9 +490,7 @@ async def _maybe_cleanup_tokens(redis: aioredis.Redis) -> None:
     try:
         auth_svc_url = app_settings.auth_service_url
         async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.post(
-                f"{auth_svc_url}/api/v1/auth/internal/cleanup"
-            )
+            resp = await client.post(f"{auth_svc_url}/api/v1/auth/internal/cleanup")
             if resp.status_code == 200:
                 result = resp.json()
                 logger.info(
