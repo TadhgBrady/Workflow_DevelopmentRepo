@@ -21,38 +21,43 @@
 <div class="fixed inset-0 z-50 overflow-y-auto"
      x-data="{
         /* ── Core state ── */
-        open: true,
-        events: [],
-        employees: [],
-        company: null,
-        filterEmployee: '',
-        filterStatus: '',
+        open: true,               /* Controls modal visibility */
+        events: [],               /* All events for this day (server-injected JSON) */
+        employees: [],            /* All employees available for filtering */
+        company: null,            /* Company object with address for route start */
+        filterEmployee: '',       /* Active employee filter (empty = all) */
+        filterStatus: '',         /* Active status filter (empty = all) */
 
         /* ── Map state ── */
-        map: null,
-        _rawMarkers: [],
-        _routePolylines: [],
-        mapReady: false,
+        map: null,                /* Google Maps instance (proxied by Alpine) */
+        _rawMarkers: [],          /* Currently rendered map markers */
+        _routePolylines: [],      /* Currently rendered route polylines */
+        mapReady: false,          /* True once the Google Map is initialised */
 
         /* ── Starting-point selector ── */
         startMode: 'company',          /* 'company' | 'custom' */
-        customStartInput: '',          /* bound to the eircode/address text field */
-        _startLatLng: null,            /* resolved {lat, lng} for custom address */
+        customStartInput: '',          /* Bound to the eircode/address text field */
+        _startLatLng: null,            /* Resolved {lat, lng} for custom address */
         _startAutocomplete: null,      /* Google Places Autocomplete instance */
-        resolvingAddress: false,       /* spinner while geocoding */
+        resolvingAddress: false,       /* Spinner while geocoding custom address */
 
         /* ── Route stats (shown in left-side panel) ── */
-        routeSummary: null,
-        calculatingRoute: false,
+        routeSummary: null,            /* {distance, duration, stopCount, durationInTraffic} */
+        calculatingRoute: false,       /* Spinner while route is being calculated */
 
-        /* ── Route colours per employee ── */
+        /* ── Route colours — one per employee, cycled for consistency ── */
         _empRouteColours: ['#0d9488','#6366f1','#ec4899','#f59e0b','#10b981','#ef4444','#8b5cf6','#3b82f6'],
 
         /* ───────────────────────────────
          *  Computed helpers
          * ─────────────────────────────── */
 
-        /** Return events matching the active filters. */
+        /**
+         * Return events matching the active employee and status filters.
+         *
+         * Both filters are optional \u2014 when empty (default), all events pass.
+         * Used to populate the event list and as the input for geoJobs().
+         *\n         * @returns {Array} Filtered event objects\n         */
         filteredEvents() {
             return this.events.filter((event) => {
                 const matchesEmployee = !this.filterEmployee ||
@@ -63,7 +68,8 @@
             });
         },
 
-        /** Return only the filtered events that have valid lat/lng. */
+        /**
+         * Return only filtered events that have valid lat/lng coordinates.\n         *\n         * These are the jobs that can be plotted on the map as markers\n         * and potentially included in route calculations.\n         *\n         * @returns {Array} Geo-tagged event objects\n         */
         geoJobs() {
             return this.filteredEvents().filter(
                 (e) => e.latitude && e.longitude && !isNaN(parseFloat(e.latitude)) && !isNaN(parseFloat(e.longitude))
@@ -149,7 +155,13 @@
          *  Map lifecycle
          * ─────────────────────────────── */
 
-        /** Create the Google Map when the DOM is ready. */
+        /**
+         * Create the Google Map instance when the DOM is ready.
+         *
+         * Stores the raw map reference in `_dayViewRawMap` (module scope)
+         * to avoid Alpine.js proxy wrapping, which breaks Google Maps
+         * internal API calls. Then triggers the initial `updateMap()`.
+         */
         initMap() {
             const el = this.$refs.dayMap;
             if (!el || this.map) return;
@@ -172,9 +184,21 @@
             this.updateMap();
         },
 
-        /** Re-render markers and routes after a filter or start-point change. */
+        /**
+         * Re-render markers and routes after a filter or start-point change.
+         *
+         * Called whenever the employee filter, status filter, or starting-
+         * point selector changes. Clears all existing markers and route
+         * polylines from the map, then redraws based on the current state.
+         *
+         * Routing logic:
+         *  - Single employee filtered → _renderEmployeeRoute()
+         *  - No filter (all employees) → _renderAllRoutes()
+         */
         updateMap() {
             if (!this.mapReady) return;
+
+            /* Clear previous markers and routes before redrawing */
             this._clearMarkers();
             this._clearRoutes();
             this.routeSummary = null;
@@ -186,14 +210,18 @@
             }
         },
 
+        /** Remove all job markers from the map and reset the array. */
         _clearMarkers() {
             this._rawMarkers.forEach((m) => {
+                /* AdvancedMarkerElement uses .map property */
                 try { m.map = null; } catch(_){}
+                /* Legacy Marker uses .setMap() method */
                 if (typeof m.setMap === 'function') { try { m.setMap(null); } catch(_){} }
             });
             this._rawMarkers = [];
         },
 
+        /** Remove all route polylines from the map and reset the array. */
         _clearRoutes() {
             this._routePolylines.forEach((p) => clearRoutePolyline(p));
             this._routePolylines = [];
@@ -203,23 +231,36 @@
          *  Route rendering
          * ─────────────────────────────── */
 
-        /** Show all markers and draw one colour-coded route per employee.
-         *  Aggregates totals into a combined route summary. */
+        /**
+         * Render all employees' daily routes on the map.
+         *
+         * Groups geo-tagged jobs by assigned employee and draws one
+         * colour-coded route per employee who has 2+ jobs. Employees
+         * with only a single job get a marker but NO route line, since
+         * a route with one stop is meaningless. Unassigned jobs are
+         * shown as markers only (never routed).
+         *
+         * Route stats (distance, time, traffic) are accumulated across
+         * all routed employees and displayed in the summary panel.
+         */
         async _renderAllRoutes() {
             const map = _dayViewRawMap;
             const jobs = this.geoJobs();
             const points = [];
 
-            /* Place markers for every geo-tagged job */
+            /* Step 1 — Place a marker for every geo-tagged job */
             jobs.forEach((job) => {
                 const created = createJobMarker(job, map);
                 if (!created) return;
                 this._rawMarkers.push(created.marker);
                 points.push({ lat: parseFloat(job.latitude), lng: parseFloat(job.longitude) });
             });
+
+            /* Fit the viewport to show all markers */
             fitMapBounds(map, points);
 
-            /* Group jobs by their assigned employee */
+            /* Step 2 — Group jobs by their assigned employee ID.
+             * Unassigned jobs are collected but never routed. */
             const byEmployee = {};
             jobs.forEach((job) => {
                 const empId = job.assigned_to || 'unassigned';
@@ -227,16 +268,18 @@
                 byEmployee[empId].push(job);
             });
 
+            /* Only consider assigned employees for routing */
             const empIds = Object.keys(byEmployee).filter((k) => k !== 'unassigned');
             if (empIds.length === 0) return;
 
-            /* Resolve the starting point (used as both origin and destination) */
+            /* Step 3 — Resolve the starting point (company or custom address).
+             * Used as both origin and destination for round-trip routes. */
             const start = await this._resolveStartPoint();
             if (!start) return;
 
             this.calculatingRoute = true;
             try {
-                /* Accumulate route stats across all employees */
+                /* Accumulate route stats across all routed employees */
                 let totalDist = 0;
                 let totalSec = 0;
                 let totalTrafficSec = 0;
@@ -247,18 +290,28 @@
                     const empJobs = byEmployee[empIds[i]];
                     if (empJobs.length === 0) continue;
 
+                    /* ── Single-job employee: marker only, no route ──
+                     * A single stop doesn't form a meaningful route,
+                     * so we just count it and skip route calculation. */
+                    if (empJobs.length === 1) {
+                        totalStops += 1;
+                        continue;
+                    }
+
+                    /* ── Multi-job employee: calculate a round-trip route ── */
+
                     /* Sort by scheduled start time for logical route order */
                     const sorted = [...empJobs].sort((a, b) =>
                         (a.start_time || '').localeCompare(b.start_time || ''));
 
-                    /* Build stops: start → jobs → back to start (round trip) */
+                    /* Build stops: start → jobs (sorted) → back to start */
                     const stops = [
                         { lat: start.lat, lng: start.lng },
                         ...sorted.map((j) => ({ lat: parseFloat(j.latitude), lng: parseFloat(j.longitude) })),
                         { lat: start.lat, lng: start.lng },
                     ];
-                    if (stops.length < 2) continue;
 
+                    /* Pick a colour from the rotating palette */
                     const colour = this._empRouteColours[i % this._empRouteColours.length];
                     try {
                         const result = await calculateRoute(stops, {
@@ -269,7 +322,7 @@
                         });
                         if (result.polyline) this._routePolylines.push(result.polyline);
 
-                        /* Accumulate totals from each employee's route */
+                        /* Accumulate totals from this employee's route */
                         if (result.summary) {
                             totalDist += result.summary.distanceMetres;
                             totalSec += result.summary.durationSeconds;
@@ -282,7 +335,7 @@
                     } catch (_) { /* skip this employee's route on error */ }
                 }
 
-                /* Build a combined summary for the stats panel */
+                /* Step 4 — Build a combined summary for the stats panel */
                 if (totalStops > 0) {
                     const km = (totalDist / 1000).toFixed(1);
                     const hrs = Math.floor(totalSec / 3600);
@@ -305,10 +358,20 @@
             }
         },
 
-        /** Render route for a single filtered employee with traffic info. */
+        /**
+         * Render the route for a single filtered employee.
+         *
+         * When an employee is selected in the filter dropdown, this
+         * method shows only their jobs. If the employee has 2+ jobs,
+         * a round-trip route is drawn (start → jobs → start). If the
+         * employee has only 1 job, only the marker is shown with no
+         * route line, since a single stop isn't a meaningful route.
+         */
         async _renderEmployeeRoute() {
             const map = _dayViewRawMap;
             const jobs = this.geoJobs();
+
+            /* No geo-tagged jobs — reset the map view */
             if (jobs.length === 0) { fitMapBounds(map, []); return; }
 
             /* Place markers for all matching jobs */
@@ -321,22 +384,31 @@
                 }
             });
 
+            /* ── Single job: show marker only, skip route calculation ──
+             * A single stop doesn't form a meaningful route, so just
+             * fit the map to show that one marker. */
+            if (jobs.length === 1) {
+                fitMapBounds(map, points);
+                this.routeSummary = { stopCount: 1, distance: '—', duration: '—', durationInTraffic: null };
+                return;
+            }
+
+            /* ── Multiple jobs: calculate a round-trip route ── */
+
             /* Sort jobs by start_time for logical route order */
             const sorted = [...jobs].sort((a, b) =>
                 (a.start_time || '').localeCompare(b.start_time || ''));
 
-            /* Resolve start point (used as both origin and destination) */
+            /* Resolve start point (company address or custom eircode) */
             const start = await this._resolveStartPoint();
             if (!start) { fitMapBounds(map, points); return; }
 
-            /* Build stops: start → jobs → back to start (round trip) */
+            /* Build stops: start → jobs (sorted) → back to start */
             const stops = [
                 { lat: start.lat, lng: start.lng },
                 ...sorted.map((j) => ({ lat: parseFloat(j.latitude), lng: parseFloat(j.longitude) })),
                 { lat: start.lat, lng: start.lng },
             ];
-
-            if (stops.length < 2) { fitMapBounds(map, points); return; }
 
             this.calculatingRoute = true;
             try {
@@ -401,7 +473,9 @@
          Modal Panel
          ═══════════════════════════════════════════════════════════ -->
     <div class="flex min-h-full items-center justify-center p-4">
-        <div class="relative bg-white rounded-xl shadow-2xl max-w-6xl w-full"
+        <!-- Modal panel — uses max-w-7xl and max-h-[90vh] for a larger
+             map area that fills most of the viewport -->
+        <div class="relative bg-white rounded-xl shadow-2xl max-w-7xl w-full max-h-[90vh] overflow-hidden flex flex-col"
              @click.stop
              x-transition>
 
@@ -521,8 +595,10 @@
 
             <!-- ═══════════════════════════════════════════════════
                  Two-Column Body: Left = Events + Stats, Right = Map
+                 flex-1 + overflow-hidden lets the body fill all
+                 remaining modal height so the map stretches vertically.
                  ═══════════════════════════════════════════════════ -->
-            <div class="flex flex-col lg:flex-row">
+            <div class="flex flex-col lg:flex-row flex-1 overflow-hidden">
 
                 <!-- ─── Left Panel: Events List + Route Stats ─── -->
                 <div class="lg:w-2/5 border-r border-gray-200 flex flex-col">
@@ -669,8 +745,11 @@
                 </div>
 
                 <!-- ─── Right Panel: Google Map ──────────────── -->
+                <!-- Map fills the right column; uses min-h-[28rem] on
+                     mobile and flex-1 on desktop to fill the available
+                     modal height, providing a larger map canvas. -->
                 <div class="lg:w-3/5 flex flex-col">
-                    <div x-ref="dayMap" class="w-full h-80 lg:h-[32rem] bg-gray-100 rounded-br-xl"></div>
+                    <div x-ref="dayMap" class="w-full min-h-[28rem] flex-1 bg-gray-100 rounded-br-xl"></div>
 
                     <!-- Job count indicator (always visible below map) -->
                     <div x-show="geoJobs().length > 0" x-cloak

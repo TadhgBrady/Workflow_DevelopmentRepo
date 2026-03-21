@@ -27,6 +27,8 @@ services:
         condition: service_healthy
       admin-bl-service:
         condition: service_healthy
+      notification-service:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1/health"]
       interval: 5s
@@ -67,7 +69,7 @@ services:
     image: redis:7-alpine
     container_name: crm_redis
     restart: unless-stopped
-    command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru --appendonly yes
+    command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru --appendonly yes --requirepass ${REDIS_PASSWORD:-redis-dev-password}
     volumes:
       - redis_data:/data
     expose:
@@ -192,7 +194,7 @@ services:
     restart: unless-stopped
     environment:
       GOOGLE_MAPS_SERVER_KEY: ${GOOGLE_MAPS_SERVER_KEY:-}
-      REDIS_URL: redis://redis:6379/5
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis-dev-password}@redis:6379/5
       DEBUG: ${DEBUG:-false}
     expose:
       - "8009"
@@ -222,7 +224,7 @@ services:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-crm_user}:${POSTGRES_PASSWORD:-crm_password}@db:5432/${POSTGRES_DB:-crm_calendar}
       SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
       USER_SERVICE_URL: http://user-db-access-service:8001
-      REDIS_URL: redis://redis:6379/0
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis-dev-password}@redis:6379/0
       DEBUG: ${DEBUG:-false}
     expose:
       - "8005"
@@ -254,7 +256,7 @@ services:
       USER_SERVICE_URL: http://user-db-access-service:8001
       AUTH_SERVICE_URL: http://auth-service:8005
       SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
-      REDIS_URL: redis://redis:6379/1
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis-dev-password}@redis:6379/1
       DEBUG: ${DEBUG:-false}
     expose:
       - "8004"
@@ -283,7 +285,7 @@ services:
       AUTH_SERVICE_URL: http://auth-service:8005
       MAPS_SERVICE_URL: http://maps-access-service:8009
       SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
-      REDIS_URL: redis://redis:6379/2
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis-dev-password}@redis:6379/2
       DEBUG: ${DEBUG:-false}
     expose:
       - "8006"
@@ -313,7 +315,7 @@ services:
       AUTH_SERVICE_URL: http://auth-service:8005
       MAPS_SERVICE_URL: http://maps-access-service:8009
       SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
-      REDIS_URL: redis://redis:6379/3
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis-dev-password}@redis:6379/3
       DEBUG: ${DEBUG:-false}
     expose:
       - "8007"
@@ -344,7 +346,7 @@ services:
       USER_SERVICE_URL: http://user-db-access-service:8001
       AUTH_SERVICE_URL: http://auth-service:8005
       SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
-      REDIS_URL: redis://redis:6379/4
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis-dev-password}@redis:6379/4
       DEBUG: ${DEBUG:-false}
     expose:
       - "8008"
@@ -353,6 +355,60 @@ services:
       - auth-service
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8008/api/v1/health')"]
+      interval: 5s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+    networks:
+      - crm_network
+
+  # ===========================================================================
+  # Notification Service — WhatsApp + email notifications
+  # ===========================================================================
+
+  notification-service:
+    build:
+      context: ./services
+      dockerfile: notification-service/Dockerfile
+    container_name: crm_notification_service
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-crm_user}:${POSTGRES_PASSWORD:-crm_password}@db:5432/${POSTGRES_DB:-crm_calendar}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis-dev-password}@redis:6379/6
+      AUTH_SERVICE_URL: http://auth-service:8005
+      USER_SERVICE_URL: http://user-db-access-service:8001
+      JOB_BL_SERVICE_URL: http://job-bl-service:8006
+      CUSTOMER_BL_SERVICE_URL: http://customer-bl-service:8007
+      ADMIN_BL_SERVICE_URL: http://admin-bl-service:8008
+      NOTIFICATION_ENCRYPTION_KEY: ${NOTIFICATION_ENCRYPTION_KEY:-generate-a-real-key}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-noreply@workflow.local}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-Workflow Platform}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-false}
+      SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
+      DEBUG: ${DEBUG:-false}
+    expose:
+      - "8011"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migration-runner:
+        condition: service_completed_successfully
+      auth-service:
+        condition: service_healthy
+      job-bl-service:
+        condition: service_healthy
+      customer-bl-service:
+        condition: service_healthy
+      admin-bl-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8011/api/v1/health')"]
       interval: 5s
       timeout: 3s
       start_period: 10s

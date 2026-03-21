@@ -214,7 +214,7 @@ async def update_user(
                 detail="You can only update your own profile",
             )
 
-    payload = body.model_dump(exclude_unset=True)
+    payload = body.model_dump(exclude_unset=True, mode="json")
     return await service_client.update_user(user_id, payload)
 
 
@@ -260,13 +260,24 @@ async def get_company(
     Get the current user's company details.
 
     Uses the ``company_id`` from the JWT to fetch company metadata.
+    Merges notification_preferences from the parent organization.
     """
     if not current_user.company_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="No company associated with this account",
         )
-    return await service_client.get_company(current_user.company_id)
+    company = await service_client.get_company(current_user.company_id)
+
+    # Merge notification preferences from the organization
+    if current_user.organization_id:
+        try:
+            org = await service_client.get_organization(current_user.organization_id)
+            company["notification_preferences"] = org.get("notification_settings")
+        except Exception:
+            company["notification_preferences"] = None
+
+    return company
 
 
 @router.put("/company", response_model=CompanyResponse)
@@ -279,6 +290,8 @@ async def update_company(
     Update the current user's company details.
 
     Only owners and admins may update company information.
+    If notification_preferences is included, it is saved to the
+    parent organization's notification_settings column.
     """
     if not current_user.company_id:
         raise HTTPException(
@@ -286,7 +299,23 @@ async def update_company(
             detail="No company associated with this account",
         )
     payload = body.model_dump(exclude_unset=True)
-    company = await service_client.update_company(current_user.company_id, payload)
+
+    # Extract notification_preferences — these go to the organization, not company
+    notif_prefs = payload.pop("notification_preferences", None)
+
+    # Update company fields (if any remain)
+    if payload:
+        company = await service_client.update_company(current_user.company_id, payload)
+    else:
+        company = await service_client.get_company(current_user.company_id)
+
+    # Save notification preferences to the organization
+    if notif_prefs is not None and current_user.organization_id:
+        await service_client.update_organization(
+            current_user.organization_id,
+            {"notification_settings": notif_prefs},
+        )
+        company["notification_preferences"] = notif_prefs
 
     await log_action(
         actor=current_user,
@@ -294,7 +323,7 @@ async def update_company(
         action="company.update",
         resource_type="company",
         resource_id=str(current_user.company_id),
-        details={"updated_fields": sorted(payload.keys())},
+        details={"updated_fields": sorted(body.model_dump(exclude_unset=True).keys())},
         ip_address=request.client.host if request and request.client else None,
     )
 
@@ -535,6 +564,136 @@ async def delete_employee(
         },
         ip_address=request.client.host if request and request.client else None,
     )
+
+
+# ==============================================================================
+# GDPR Endpoints (Data Export & Anonymization)
+# ==============================================================================
+
+
+@router.get("/users/me/consent-status")
+async def get_my_consent_status(
+    current_user: CurrentUser = Depends(get_current_user),
+) -> dict:
+    """Return the privacy consent and anonymization status for the authenticated user."""
+    user_data = await service_client.get_user(current_user.user_id)
+    return {
+        "privacy_consent_at": user_data.get("privacy_consent_at"),
+        "privacy_consent_version": user_data.get("privacy_consent_version"),
+        "anonymize_scheduled_at": user_data.get("anonymize_scheduled_at"),
+    }
+
+
+@router.get("/users/me/export")
+async def export_my_data(
+    current_user: CurrentUser = Depends(get_current_user),
+) -> dict:
+    """
+    Download all personal data held for the authenticated user (GDPR Article 15/20).
+
+    Any authenticated user can export their own data.
+    """
+    return await service_client.export_user_data(current_user.user_id)
+
+
+@router.post("/users/me/anonymize/schedule")
+async def schedule_my_anonymization(
+    current_user: CurrentUser = Depends(get_current_user),
+    request: Request = None,
+) -> dict:
+    """
+    Request anonymization of your own account (72-hour grace period).
+
+    The user can cancel within the grace period by calling the cancel endpoint.
+    """
+    data = await service_client.schedule_user_anonymization(current_user.user_id)
+
+    await log_action(
+        actor=current_user,
+        organization_id=_audit_scope_id(current_user),
+        action="user.anonymize_scheduled",
+        resource_type="user",
+        resource_id=str(current_user.user_id),
+        details={"scheduled_at": data.get("anonymize_scheduled_at")},
+        ip_address=request.client.host if request and request.client else None,
+    )
+
+    return data
+
+
+@router.post("/users/me/anonymize/cancel")
+async def cancel_my_anonymization(
+    current_user: CurrentUser = Depends(get_current_user),
+    request: Request = None,
+) -> dict:
+    """Cancel a pending anonymization request for the authenticated user."""
+    data = await service_client.cancel_user_anonymization(current_user.user_id)
+
+    await log_action(
+        actor=current_user,
+        organization_id=_audit_scope_id(current_user),
+        action="user.anonymize_cancelled",
+        resource_type="user",
+        resource_id=str(current_user.user_id),
+        ip_address=request.client.host if request and request.client else None,
+    )
+
+    return data
+
+
+@router.post("/users/{user_id}/anonymize")
+async def anonymize_user(
+    user_id: int,
+    current_user: CurrentUser = Depends(require_role("owner", "admin")),
+    request: Request = None,
+) -> dict:
+    """
+    Immediately anonymize a user's data (owner/admin only).
+
+    Superadmins can also anonymize any user system-wide.
+    """
+    # Verify tenant boundary
+    target_user = await service_client.get_user(user_id)
+    resource_owner_id = target_user.get("owner_id") or target_user.get("id")
+    if not verify_tenant_access(current_user, resource_owner_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: user belongs to a different tenant",
+        )
+
+    data = await service_client.anonymize_user(user_id)
+
+    await log_action(
+        actor=current_user,
+        organization_id=_audit_scope_id(current_user),
+        action="user.anonymized",
+        resource_type="user",
+        resource_id=str(user_id),
+        ip_address=request.client.host if request and request.client else None,
+    )
+
+    return data
+
+
+@router.get("/users/{user_id}/export")
+async def export_user_data(
+    user_id: int,
+    current_user: CurrentUser = Depends(require_role("owner", "admin")),
+) -> dict:
+    """
+    Export all personal data for a user (owner/admin only).
+
+    Regular users should use ``/users/me/export`` instead.
+    """
+    target_user = await service_client.get_user(user_id)
+    resource_owner_id = target_user.get("owner_id") or target_user.get("id")
+    if not verify_tenant_access(current_user, resource_owner_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: user belongs to a different tenant",
+        )
+
+    return await service_client.export_user_data(user_id)
 
 
 # ==============================================================================

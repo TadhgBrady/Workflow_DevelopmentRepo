@@ -155,6 +155,26 @@ function settingsApp() {
         auditLoading: false,
 
         /* ------------------------------------------------------------------ */
+        /* Notifications tab state                                             */
+        /* ------------------------------------------------------------------ */
+
+        /** @type {Object} Organisation notification preferences */
+        notifPrefs: {
+            reminder_24h: true,
+            reminder_1h: true,
+            default_whatsapp: false,
+            default_email: false,
+            notify_on_the_way: false,
+            notify_completed: false,
+        },
+
+        /** @type {boolean} Whether the notification prefs saved flash is visible */
+        notifPrefsSaved: false,
+
+        /** @type {number|null} Debounce timer for saving notification prefs */
+        _notifSaveTimer: null,
+
+        /* ------------------------------------------------------------------ */
         /* Computed-like getters                                                */
         /* ------------------------------------------------------------------ */
 
@@ -701,6 +721,61 @@ function settingsApp() {
             } finally {
                 this.auditLoading = false;
             }
+        },
+
+        /* ================================================================== */
+        /* Notifications Tab                                                   */
+        /* ================================================================== */
+
+        /**
+         * Load organisation notification preferences from the company/settings API.
+         * Falls back to defaults if no preferences have been saved yet.
+         * @returns {Promise<void>}
+         */
+        async loadNotificationPrefs() {
+            this.loading = true;
+            try {
+                const resp = await authFetch('/api/company');
+                if (!resp.ok) throw new Error(`Failed to load company (${resp.status})`);
+                const data = await resp.json();
+                const prefs = data.notification_preferences || {};
+                this.notifPrefs = {
+                    reminder_24h: prefs.reminder_24h !== false,
+                    reminder_1h: prefs.reminder_1h !== false,
+                    default_whatsapp: prefs.default_whatsapp || false,
+                    default_email: prefs.default_email || false,
+                    notify_on_the_way: prefs.notify_on_the_way || false,
+                    notify_completed: prefs.notify_completed || false,
+                };
+            } catch (err) {
+                this.error = err.message || 'Failed to load notification preferences';
+            } finally {
+                this.loading = false;
+            }
+        },
+
+        /**
+         * Persist organisation notification preferences.
+         * Debounced to avoid rapid-fire saves on quick checkbox toggles.
+         */
+        saveNotifPrefs() {
+            if (this._notifSaveTimer) clearTimeout(this._notifSaveTimer);
+            this._notifSaveTimer = setTimeout(async () => {
+                try {
+                    const resp = await authFetch('/api/company', {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            notification_preferences: { ...this.notifPrefs },
+                        }),
+                    });
+                    if (!resp.ok) throw new Error('Failed to save notification preferences');
+                    this.notifPrefsSaved = true;
+                    setTimeout(() => { this.notifPrefsSaved = false; }, 2000);
+                } catch (err) {
+                    this.error = err.message || 'Failed to save notification preferences';
+                }
+            }, 400);
         },
     };
 }

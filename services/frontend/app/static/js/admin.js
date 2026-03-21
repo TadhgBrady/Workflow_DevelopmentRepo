@@ -38,6 +38,24 @@ function adminApp() {
         /** @type {Array<Object>} Platform settings */
         platformSettings: [],
 
+        /** @type {string} Phone number for WhatsApp test */
+        testWhatsAppNumber: '',
+        /** @type {boolean} Whether a WhatsApp test is in flight */
+        testingWhatsApp: false,
+        /** @type {string|null} 'success' or 'error' after test */
+        testWhatsAppResult: null,
+        /** @type {string|null} Error detail from failed test */
+        testWhatsAppError: null,
+
+        /** @type {string} Email address for email test */
+        testEmailAddress: '',
+        /** @type {boolean} Whether an email test is in flight */
+        testingEmail: false,
+        /** @type {string|null} 'success' or 'error' after test */
+        testEmailResult: null,
+        /** @type {string|null} Error detail from failed email test */
+        testEmailError: null,
+
         /** @type {boolean} Create org modal visibility */
         showCreateOrgModal: false,
         /** @type {Object} New organization form data */
@@ -60,6 +78,26 @@ function adminApp() {
         resetPasswordForm: {
             newPassword: '',
             confirmPassword: '',
+        },
+
+        /** @type {boolean} Org detail modal visibility */
+        showOrgDetailModal: false,
+        /** @type {Object|null} Loaded organization detail */
+        orgDetail: null,
+        /** @type {boolean} Saving org notification settings */
+        savingOrgNotif: false,
+        /** @type {Object} Editable org fields (plan, limits) */
+        orgEdit: {
+            billing_plan: 'free',
+            max_users: 50,
+            max_customers: 500,
+        },
+        /** @type {Object} Editable notification overrides for the selected org */
+        orgNotif: {
+            use_custom_smtp: false,
+            smtp: { host: '', port: 587, username: '', password: '', from_email: '', from_name: '', use_tls: false },
+            use_custom_whatsapp: false,
+            whatsapp: { account_sid: '', auth_token: '', phone_number: '' },
         },
 
         /** @type {boolean} Reason modal visibility */
@@ -215,10 +253,12 @@ function adminApp() {
          * Load platform settings from the admin API.
          * @returns {Promise<void>}
          */
-        async loadSettings() {
-            this.loading = true;
-            this.error = null;
-            this.successMessage = null;
+        async loadSettings(silent = false) {
+            if (!silent) {
+                this.loading = true;
+                this.error = null;
+                this.successMessage = null;
+            }
             try {
                 const resp = await authFetch('/api/admin/settings');
                 if (!resp.ok) throw new Error(`Failed to load settings (${resp.status})`);
@@ -227,7 +267,7 @@ function adminApp() {
             } catch (err) {
                 this.error = err.message || 'Failed to load settings';
             } finally {
-                this.loading = false;
+                if (!silent) this.loading = false;
             }
         },
 
@@ -284,9 +324,98 @@ function adminApp() {
                     body: JSON.stringify({ value: { enabled: newValue } }),
                 });
                 if (!resp.ok) throw new Error('Failed to update maintenance mode');
-                await this.loadSettings(); // Reload to get updated timestamp
+                await this.loadSettings(true);
             } catch (err) {
                 this.error = err.message || 'Failed to toggle maintenance mode';
+            }
+        },
+
+        /**
+         * Toggle WhatsApp Tier 2 (automated messaging) on/off.
+         * @returns {Promise<void>}
+         */
+        async toggleWhatsAppTier2() {
+            const current = this.getSettingValue('whatsapp.tier2_enabled', 'enabled');
+            try {
+                const resp = await authFetch('/api/admin/settings/whatsapp.tier2_enabled', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ value: { enabled: !current } }),
+                });
+                if (!resp.ok) throw new Error('Failed to update WhatsApp Tier 2 setting');
+                await this.loadSettings(true);
+            } catch (err) {
+                this.error = err.message || 'Failed to toggle WhatsApp Tier 2';
+            }
+        },
+
+        /**
+         * Send a test email to verify SMTP configuration.
+         * @returns {Promise<void>}
+         */
+        async testEmailConfig() {
+            if (this.testingEmail || !this.testEmailAddress.trim()) return;
+            this.testingEmail = true;
+            this.testEmailResult = null;
+            this.testEmailError = null;
+            try {
+                const resp = await authFetch('/api/notifications/send-test', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        channel: 'email',
+                        recipient: this.testEmailAddress.trim(),
+                    }),
+                });
+                if (!resp.ok) {
+                    const data = await resp.json().catch(() => null);
+                    throw new Error(data?.detail || `Test failed (${resp.status})`);
+                }
+                const result = await resp.json();
+                if (!result.success) {
+                    throw new Error(result.error || 'Email send failed — check SMTP settings');
+                }
+                this.testEmailResult = 'success';
+            } catch (err) {
+                this.testEmailResult = 'error';
+                this.testEmailError = err.message || 'Test failed — check SMTP configuration';
+            } finally {
+                this.testingEmail = false;
+            }
+        },
+
+        /**
+         * Send a test WhatsApp message to verify Twilio configuration.
+         * @returns {Promise<void>}
+         */
+        async testWhatsAppConfig() {
+            if (this.testingWhatsApp || !this.testWhatsAppNumber.trim()) return;
+            this.testingWhatsApp = true;
+            this.testWhatsAppResult = null;
+            this.testWhatsAppError = null;
+            try {
+                const resp = await authFetch('/api/notifications/send-test', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        channel: 'whatsapp',
+                        recipient: this.testWhatsAppNumber.trim(),
+                    }),
+                });
+                if (!resp.ok) {
+                    const data = await resp.json().catch(() => null);
+                    throw new Error(data?.detail || `Test failed (${resp.status})`);
+                }
+                const result = await resp.json();
+                if (!result.success) {
+                    throw new Error(result.error || 'WhatsApp send failed — check Twilio credentials');
+                }
+                this.testWhatsAppResult = 'success';
+            } catch (err) {
+                this.testWhatsAppResult = 'error';
+                this.testWhatsAppError = err.message || 'Test failed — check Twilio credentials';
+            } finally {
+                this.testingWhatsApp = false;
             }
         },
 
@@ -306,7 +435,7 @@ function adminApp() {
                     body: JSON.stringify({ value }),
                 });
                 if (!resp.ok) throw new Error(`Failed to update ${key}`);
-                await this.loadSettings(); // Reload to get updated setting
+                await this.loadSettings(true); // Silent reload — no loading flash
             } catch (err) {
                 this.error = err.message || `Failed to update ${key}`;
                 input.value = originalValue; // Restore original on error
@@ -410,6 +539,94 @@ function adminApp() {
         },
 
         /**
+         * Open the org detail modal with notification settings.
+         * @param {number} orgId - Organization ID
+         * @returns {Promise<void>}
+         */
+        async viewOrgDetail(orgId) {
+            this.error = null;
+            try {
+                const resp = await authFetch(`/api/admin/organizations/${orgId}`);
+                if (!resp.ok) throw new Error(`Failed to load organization (${resp.status})`);
+                this.orgDetail = await resp.json();
+
+                // Populate editable org fields
+                this.orgEdit = {
+                    billing_plan: this.orgDetail.billing_plan || 'free',
+                    max_users: this.orgDetail.max_users || 50,
+                    max_customers: this.orgDetail.max_customers || 500,
+                };
+
+                // Populate orgNotif from saved notification_settings or defaults
+                const ns = this.orgDetail.notification_settings || {};
+                this.orgNotif = {
+                    use_custom_smtp: ns.use_custom_smtp || false,
+                    smtp: {
+                        host: ns.smtp?.host || '',
+                        port: ns.smtp?.port || 587,
+                        username: ns.smtp?.username || '',
+                        password: ns.smtp?.password || '',
+                        from_email: ns.smtp?.from_email || '',
+                        from_name: ns.smtp?.from_name || '',
+                        use_tls: ns.smtp?.use_tls || false,
+                    },
+                    use_custom_whatsapp: ns.use_custom_whatsapp || false,
+                    whatsapp: {
+                        account_sid: ns.whatsapp?.account_sid || '',
+                        auth_token: ns.whatsapp?.auth_token || '',
+                        phone_number: ns.whatsapp?.phone_number || '',
+                    },
+                };
+
+                this.showOrgDetailModal = true;
+            } catch (err) {
+                this.error = err.message || 'Failed to load organization details';
+            }
+        },
+
+        /**
+         * Save all org changes (plan, limits, and notification settings).
+         * @returns {Promise<void>}
+         */
+        async saveOrgDetails() {
+            if (this.savingOrgNotif || !this.orgDetail) return;
+            this.savingOrgNotif = true;
+            this.error = null;
+            try {
+                const payload = {
+                    billing_plan: this.orgEdit.billing_plan,
+                    max_users: this.orgEdit.max_users,
+                    max_customers: this.orgEdit.max_customers,
+                    notification_settings: {
+                        use_custom_smtp: this.orgNotif.use_custom_smtp,
+                        smtp: this.orgNotif.use_custom_smtp ? { ...this.orgNotif.smtp } : {},
+                        use_custom_whatsapp: this.orgNotif.use_custom_whatsapp,
+                        whatsapp: this.orgNotif.use_custom_whatsapp ? { ...this.orgNotif.whatsapp } : {},
+                    },
+                };
+
+                const resp = await authFetch(`/api/admin/organizations/${this.orgDetail.id}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                });
+                if (!resp.ok) {
+                    const data = await resp.json().catch(() => null);
+                    throw new Error(data?.detail || `Failed to save (${resp.status})`);
+                }
+
+                this.showOrgDetailModal = false;
+                this.successMessage = `Organization "${this.orgDetail.name}" updated successfully.`;
+                await this.loadOrganizations();
+                setTimeout(() => { if (this.successMessage) this.successMessage = null; }, 3000);
+            } catch (err) {
+                this.error = err.message || 'Failed to save organization settings';
+            } finally {
+                this.savingOrgNotif = false;
+            }
+        },
+
+        /**
          * Impersonate a user via the auth service.
          *
          * Creates a shadow token and stores it, replacing
@@ -455,6 +672,35 @@ function adminApp() {
                     }
                 }
             );
+        },
+
+        /**
+         * Update a user's role via the admin API.
+         * @param {number} userId - User ID
+         * @param {string} newRole - New role value
+         * @param {Event} event - Change event (to revert on failure)
+         * @returns {Promise<void>}
+         */
+        async updateUserRole(userId, newRole, event) {
+            this.error = null;
+            this.successMessage = null;
+            try {
+                const resp = await authFetch(`/api/admin/users/${userId}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ role: newRole }),
+                });
+                if (!resp.ok) {
+                    const data = await resp.json().catch(() => null);
+                    throw new Error(data?.detail || `Failed to update role (${resp.status})`);
+                }
+                this.successMessage = `Role updated to "${newRole}" successfully.`;
+                setTimeout(() => { if (this.successMessage) this.successMessage = null; }, 3000);
+            } catch (err) {
+                this.error = err.message || 'Failed to update user role';
+                // Revert the dropdown — reload users to get the real state
+                await this.loadUsers();
+            }
         },
 
         /**

@@ -14,6 +14,7 @@ GET    /api/v1/admin/organizations          – List all organizations.
 POST   /api/v1/admin/organizations          – Create an organization.
 GET    /api/v1/admin/organizations/{id}     – Get a single organization.
 PUT    /api/v1/admin/organizations/{id}     – Update an organization.
+DELETE /api/v1/admin/organizations/{id}     – Delete an organization.
 POST   /api/v1/admin/organizations/{id}/suspend   – Suspend an org.
 POST   /api/v1/admin/organizations/{id}/unsuspend – Reactivate an org.
 
@@ -44,6 +45,7 @@ from ..dependencies import CurrentUser, require_superadmin
 from ..schemas import (
     AdminUserListResponse,
     AdminUserResponse,
+    AdminUserUpdateRequest,
     AuditLogListResponse,
     MessageResponse,
     OrganizationCreateRequest,
@@ -334,6 +336,44 @@ async def unsuspend_organization(
     return MessageResponse(message=f"Organization {org_id} has been reactivated")
 
 
+@router.delete(
+    "/admin/organizations/{org_id}",
+    response_model=MessageResponse,
+)
+async def delete_organization(
+    org_id: int,
+    current_user: CurrentUser = Depends(require_superadmin),
+) -> MessageResponse:
+    """
+    Delete an organization.
+
+    **Superadmin only.**  Writes an audit log entry on success.
+
+    Args:
+        org_id: Organization primary key.
+
+    Returns:
+        Confirmation message.
+    """
+    await service_client.delete_organization(org_id)
+
+    # Audit trail
+    await service_client.create_audit_log(
+        {
+            "actor_id": current_user.user_id,
+            "actor_email": current_user.email,
+            "actor_role": current_user.role,
+            "impersonator_id": current_user.impersonator_id,
+            "organization_id": org_id,
+            "action": "organization.delete",
+            "resource_type": "organization",
+            "resource_id": str(org_id),
+        }
+    )
+
+    return MessageResponse(message=f"Organization {org_id} has been deleted")
+
+
 # ==============================================================================
 # Audit Logs (Read-Only)
 # ==============================================================================
@@ -517,4 +557,42 @@ async def get_user(
         User details including tenant context.
     """
     data = await service_client.get_user(user_id)
+    return AdminUserResponse(**data)
+
+
+@router.put("/admin/users/{user_id}", response_model=AdminUserResponse)
+async def update_user(
+    user_id: int,
+    body: AdminUserUpdateRequest,
+    current_user: CurrentUser = Depends(require_superadmin),
+) -> AdminUserResponse:
+    """
+    Update a user's role (cross-tenant).
+
+    **Superadmin only.** Writes an audit log entry.
+
+    Args:
+        user_id: User primary key.
+        body:    Fields to update.
+
+    Returns:
+        Updated user details.
+    """
+    update_data = body.model_dump(exclude_unset=True)
+    data = await service_client.update_user(user_id, update_data)
+
+    # Audit trail
+    await service_client.create_audit_log(
+        {
+            "actor_id": current_user.user_id,
+            "actor_email": current_user.email,
+            "actor_role": current_user.role,
+            "impersonator_id": current_user.impersonator_id,
+            "action": "user.update_role",
+            "resource_type": "user",
+            "resource_id": str(user_id),
+            "details": {"updated_fields": list(update_data.keys())},
+        }
+    )
+
     return AdminUserResponse(**data)

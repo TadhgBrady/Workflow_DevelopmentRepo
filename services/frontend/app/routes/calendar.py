@@ -810,7 +810,10 @@ async def calendar_page(
     cust_ids = _parse_ids(customer_ids)
     await _inject_events(request, context, emp_ids, cust_ids)
 
-    return templates.TemplateResponse("pages/calendar.html", context)
+    response = templates.TemplateResponse("pages/calendar.html", context)
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    return response
 
 
 @router.get("/calendar/prev")

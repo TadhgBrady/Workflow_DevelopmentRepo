@@ -42,9 +42,7 @@ class TestListJobs:
         )
         assert resp.status_code == 200
 
-    def test_list_jobs_requires_auth(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_list_jobs_requires_auth(self, http_client: httpx.Client) -> None:
         """
         Test jobs endpoint requires authentication.
 
@@ -160,8 +158,7 @@ class TestCalendarEndpoint:
                 # date may be a date object serialized as "2026-03-09"
                 day_str = str(day_date)[:10]
                 day_job_ids = [
-                    j.get("id") or j.get("job_id")
-                    for j in day.get("jobs", [])
+                    j.get("id") or j.get("job_id") for j in day.get("jobs", [])
                 ]
                 date_jobs[day_str] = day_job_ids
 
@@ -184,9 +181,7 @@ class TestCalendarEndpoint:
                 headers=owner_headers,
             )
 
-    def test_calendar_requires_auth(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_calendar_requires_auth(self, http_client: httpx.Client) -> None:
         """Test calendar requires authentication."""
         resp = http_client.get("/api/v1/jobs/calendar")
         assert resp.status_code in (401, 403)
@@ -212,9 +207,7 @@ class TestQueueEndpoint:
         )
         assert resp.status_code == 200
 
-    def test_queue_requires_auth(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_queue_requires_auth(self, http_client: httpx.Client) -> None:
         """Test queue requires authentication."""
         resp = http_client.get("/api/v1/jobs/queue")
         assert resp.status_code in (401, 403)
@@ -236,8 +229,10 @@ class TestJobCRUD:
         if resp.status_code != 200:
             return None
         data = resp.json()
-        customers = data if isinstance(data, list) else (
-            data.get("data") or data.get("items") or data.get("customers", [])
+        customers = (
+            data
+            if isinstance(data, list)
+            else (data.get("data") or data.get("items") or data.get("customers", []))
         )
         if not customers:
             return None
@@ -454,6 +449,7 @@ class TestJobCRUD:
 # Job Assignment
 # ==========================================================================
 
+
 class TestJobAssignment:
     """
     Test job assignment to employees.
@@ -477,8 +473,10 @@ class TestJobAssignment:
         if resp.status_code != 200:
             return None
         data = resp.json()
-        employees = data if isinstance(data, list) else (
-            data.get("data") or data.get("items") or data.get("employees", [])
+        employees = (
+            data
+            if isinstance(data, list)
+            else (data.get("data") or data.get("items") or data.get("employees", []))
         )
         if not employees:
             return None
@@ -576,6 +574,7 @@ class TestJobAssignment:
 # ==========================================================================
 # Job Scheduling and Conflict Detection
 # ==========================================================================
+
 
 class TestJobScheduling:
     """

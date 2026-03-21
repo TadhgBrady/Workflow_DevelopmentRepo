@@ -84,7 +84,10 @@ class TestConcurrentScheduling:
     def _base_time(self, days_ahead: int = 100) -> datetime:
         """Return a clean future datetime for scheduling."""
         return (datetime.now(UTC) + timedelta(days=days_ahead)).replace(
-            hour=10, minute=0, second=0, microsecond=0,
+            hour=10,
+            minute=0,
+            second=0,
+            microsecond=0,
         )
 
     def test_parallel_schedule_same_slot_consistency(
@@ -255,12 +258,8 @@ class TestConcurrentScheduling:
                 code2 = f2.result()
 
             # No 500s
-            assert code1 in (200, 409), (
-                f"Job1 assign+schedule got {code1}"
-            )
-            assert code2 in (200, 409), (
-                f"Job2 schedule got {code2}"
-            )
+            assert code1 in (200, 409), f"Job1 assign+schedule got {code1}"
+            assert code2 in (200, 409), f"Job2 schedule got {code2}"
         finally:
             _delete_job(http_client, owner_headers, job1_id)
             _delete_job(http_client, owner_headers, job2_id)

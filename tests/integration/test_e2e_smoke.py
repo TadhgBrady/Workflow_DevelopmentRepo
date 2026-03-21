@@ -8,7 +8,6 @@ These tests verify cross-cutting concerns: NGINX routing, auth token
 propagation, field name translation, and data enrichment.
 """
 
-
 import httpx
 
 
@@ -25,9 +24,7 @@ class TestHealthChecks:
         resp = http_client.get("/health")
         assert resp.status_code == 200
 
-    def test_frontend_serves_login_page(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_frontend_serves_login_page(self, http_client: httpx.Client) -> None:
         """
         Test that the frontend serves the login page HTML.
 
@@ -91,13 +88,10 @@ class TestCriticalBusinessPath:
                 },
             )
             assert cust_resp.status_code in (200, 201), (
-                f"Customer creation failed: {cust_resp.status_code} "
-                f"— {cust_resp.text}"
+                f"Customer creation failed: {cust_resp.status_code} — {cust_resp.text}"
             )
             customer = cust_resp.json()
-            created_customer_id = (
-                customer.get("id") or customer.get("customer_id")
-            )
+            created_customer_id = customer.get("id") or customer.get("customer_id")
             assert created_customer_id is not None
 
             # ---------------------------------------------------------------
@@ -115,8 +109,7 @@ class TestCriticalBusinessPath:
                 },
             )
             assert job_resp.status_code in (200, 201), (
-                f"Job creation failed: {job_resp.status_code} "
-                f"— {job_resp.text}"
+                f"Job creation failed: {job_resp.status_code} — {job_resp.text}"
             )
             job = job_resp.json()
             created_job_id = job.get("id") or job.get("job_id")
@@ -195,9 +188,7 @@ class TestCrossServiceDataEnrichment:
 class TestNginxRouting:
     """Test that NGINX correctly routes to all services."""
 
-    def test_auth_route(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_auth_route(self, http_client: httpx.Client) -> None:
         """Test NGINX routes /api/v1/auth/* to auth-service."""
         # POST without body should return 422 (validation), not 404/502
         resp = http_client.post("/api/v1/auth/login", json={})
@@ -210,9 +201,7 @@ class TestNginxRouting:
         owner_headers: dict[str, str],
     ) -> None:
         """Test NGINX routes /api/v1/jobs/* to job-bl-service."""
-        resp = http_client.get(
-            "/api/v1/jobs/", headers=owner_headers
-        )
+        resp = http_client.get("/api/v1/jobs/", headers=owner_headers)
         assert resp.status_code != 502, "NGINX cannot reach job-bl-service"
 
     def test_customers_route(
@@ -221,9 +210,7 @@ class TestNginxRouting:
         owner_headers: dict[str, str],
     ) -> None:
         """Test NGINX routes /api/v1/customers/* to customer-bl-service."""
-        resp = http_client.get(
-            "/api/v1/customers/", headers=owner_headers
-        )
+        resp = http_client.get("/api/v1/customers/", headers=owner_headers)
         assert resp.status_code != 502, "NGINX cannot reach customer-bl-service"
 
     def test_users_route(
@@ -232,14 +219,10 @@ class TestNginxRouting:
         owner_headers: dict[str, str],
     ) -> None:
         """Test NGINX routes /api/v1/users/* to user-bl-service."""
-        resp = http_client.get(
-            "/api/v1/users/", headers=owner_headers
-        )
+        resp = http_client.get("/api/v1/users/", headers=owner_headers)
         assert resp.status_code != 502, "NGINX cannot reach user-bl-service"
 
-    def test_internal_routes_blocked(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_internal_routes_blocked(self, http_client: httpx.Client) -> None:
         """
         Test that NGINX blocks direct access to internal DB-access services.
 
@@ -255,9 +238,7 @@ class TestNginxRouting:
             f"Internal route NOT blocked! Got {resp.status_code}"
         )
 
-    def test_maps_service_not_exposed(
-        self, http_client: httpx.Client
-    ) -> None:
+    def test_maps_service_not_exposed(self, http_client: httpx.Client) -> None:
         """
         Test that the maps-access-service is NOT reachable through NGINX.
 

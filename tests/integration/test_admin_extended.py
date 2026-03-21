@@ -17,13 +17,13 @@ Industry-standard practices applied:
     - Full docstrings on every test
 """
 
-
 import httpx
 import pytest
 
 # ==========================================================================
 # Helpers
 # ==========================================================================
+
 
 def _get_shadow_headers(
     http_client: httpx.Client,
@@ -59,6 +59,7 @@ def _get_shadow_headers(
 # Admin User Detail
 # ==========================================================================
 
+
 class TestAdminUserDetail:
     """
     Test GET /admin/users/{user_id} — single-user lookup.
@@ -84,15 +85,11 @@ class TestAdminUserDetail:
             "/api/v1/admin/users/1",
             headers=superadmin_headers,
         )
-        assert resp.status_code == 200, (
-            f"GET /admin/users/1 failed: {resp.status_code}"
-        )
+        assert resp.status_code == 200, f"GET /admin/users/1 failed: {resp.status_code}"
         data = resp.json()
         # Should contain user data (may be nested under "data" key)
         user = data.get("data", data)
-        assert "email" in user or "id" in user, (
-            "Response missing user fields"
-        )
+        assert "email" in user or "id" in user, "Response missing user fields"
 
     def test_owner_cannot_get_admin_user_by_id(
         self,
@@ -137,6 +134,7 @@ class TestAdminUserDetail:
 # Shadow-Token Write Operations
 # ==========================================================================
 
+
 class TestShadowTokenWriteOps:
     """
     Verify that a superadmin's shadow token (impersonating an owner)
@@ -158,8 +156,10 @@ class TestShadowTokenWriteOps:
         )
         assert resp.status_code == 200
         data = resp.json()
-        users = data if isinstance(data, list) else (
-            data.get("data") or data.get("items") or data.get("users", [])
+        users = (
+            data
+            if isinstance(data, list)
+            else (data.get("data") or data.get("items") or data.get("users", []))
         )
         for u in users:
             if u.get("email") == "owner@demo.com":
@@ -186,7 +186,9 @@ class TestShadowTokenWriteOps:
         """
         owner_id = self._get_owner_user_id(http_client, superadmin_headers)
         shadow_headers = _get_shadow_headers(
-            http_client, superadmin_headers, owner_id,
+            http_client,
+            superadmin_headers,
+            owner_id,
         )
 
         # Create customer via shadow token
@@ -226,7 +228,9 @@ class TestShadowTokenWriteOps:
         """
         owner_id = self._get_owner_user_id(http_client, superadmin_headers)
         shadow_headers = _get_shadow_headers(
-            http_client, superadmin_headers, owner_id,
+            http_client,
+            superadmin_headers,
+            owner_id,
         )
 
         resp = http_client.post(
@@ -254,6 +258,7 @@ class TestShadowTokenWriteOps:
 # ==========================================================================
 # Audit Trail Verification
 # ==========================================================================
+
 
 class TestAuditTrailForImpersonation:
     """
@@ -285,8 +290,10 @@ class TestAuditTrailForImpersonation:
         )
         assert resp.status_code == 200
         data = resp.json()
-        logs = data if isinstance(data, list) else (
-            data.get("data") or data.get("items") or data.get("logs", [])
+        logs = (
+            data
+            if isinstance(data, list)
+            else (data.get("data") or data.get("items") or data.get("logs", []))
         )
         assert len(logs) > 0, "Audit log is empty after admin operations"
 
@@ -307,8 +314,10 @@ class TestAuditTrailForImpersonation:
         )
         assert resp.status_code == 200
         data = resp.json()
-        logs = data if isinstance(data, list) else (
-            data.get("data") or data.get("items") or data.get("logs", [])
+        logs = (
+            data
+            if isinstance(data, list)
+            else (data.get("data") or data.get("items") or data.get("logs", []))
         )
         if not logs:
             pytest.skip("No audit logs to inspect")

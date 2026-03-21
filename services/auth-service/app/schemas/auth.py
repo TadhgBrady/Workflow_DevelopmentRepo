@@ -135,15 +135,17 @@ class TokenRefreshRequest(BaseModel):
 
 class TokenRefreshResponse(BaseModel):
     """
-    New access token returned after a successful refresh.
+    New access token (and rotated refresh token) returned after a successful refresh.
 
     Attributes:
-        access_token: Freshly minted JWT.
-        token_type:   Always ``"bearer"``.
-        expires_in:   Lifetime in seconds.
+        access_token:  Freshly minted JWT.
+        refresh_token: Rotated refresh token (replaces the old one).
+        token_type:    Always ``"bearer"``.
+        expires_in:    Access-token lifetime in seconds.
     """
 
     access_token: str
+    refresh_token: str
     token_type: str = "bearer"
     expires_in: int
 

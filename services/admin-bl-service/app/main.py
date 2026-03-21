@@ -17,6 +17,7 @@ Port: 8008 (internal only, routed via NGINX).
 """
 
 import logging
+import os
 import sys
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -60,24 +61,48 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 # FastAPI App
 # ==============================================================================
 
+_debug = os.environ.get("DEBUG", "false").lower() in ("true", "1", "yes")
+
 app = FastAPI(
     title="Admin BL Service",
     description="Platform administration service for superadmins",
     version="1.0.0",
     lifespan=lifespan,
+    docs_url="/docs" if _debug else None,
+    redoc_url="/redoc" if _debug else None,
 )
 
 # CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-Request-ID"],
 )
 
 # Include the admin router
 app.include_router(router)
+
+
+# ==============================================================================
+# Exception Handlers
+# ==============================================================================
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(
+    request,
+    exc: Exception,
+):
+    """Catch-all: log the real error, return a safe 500 to the client."""
+    logger.exception("Unhandled exception on %s %s", request.method, request.url.path)
+    from fastapi.responses import JSONResponse
+
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error", "code": "INTERNAL_ERROR"},
+    )
 
 
 # ==============================================================================

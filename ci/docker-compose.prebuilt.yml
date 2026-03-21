@@ -49,5 +49,8 @@ services:
   maps-access-service:
     image: ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:maps-access-service-rc
 
+  notification-service:
+    image: ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:notification-service-rc
+
   frontend:
     image: ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:frontend-rc

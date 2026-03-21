@@ -133,6 +133,8 @@ async def create_customer(db: AsyncSession, customer_data: CustomerCreate) -> Cu
         address=customer_data.address,
         eircode=customer_data.eircode,
         company_name=customer_data.company_name,
+        notify_whatsapp=customer_data.notify_whatsapp,
+        notify_email=customer_data.notify_email,
     )
 
     db.add(db_customer)
@@ -323,3 +325,105 @@ async def delete_note(db: AsyncSession, note_id: int) -> bool:
     await db.commit()
 
     return True
+
+
+# ==============================================================================
+# GDPR: Data Export & Anonymization
+# ==============================================================================
+
+
+async def export_customer_data(db: AsyncSession, customer_id: int) -> dict | None:
+    """
+    Export all personal data for a customer (GDPR Article 15 / 20).
+
+    Returns a structured dict with the customer's profile and notes.
+    Returns ``None`` if the customer does not exist.
+    """
+    customer = await get_customer(db, customer_id)
+    if not customer:
+        return None
+
+    # Fetch all notes for this customer
+    notes_result = await db.execute(
+        select(CustomerNote)
+        .filter(CustomerNote.customer_id == customer_id)
+        .order_by(CustomerNote.created_at.desc())
+    )
+    notes = list(notes_result.scalars().all())
+
+    export = {
+        "profile": {
+            "id": customer.id,
+            "owner_id": customer.owner_id,
+            "name": customer.name,
+            "email": customer.email,
+            "phone": customer.phone,
+            "address": customer.address,
+            "eircode": customer.eircode,
+            "latitude": customer.latitude,
+            "longitude": customer.longitude,
+            "company_name": customer.company_name,
+            "notify_whatsapp": customer.notify_whatsapp,
+            "notify_email": customer.notify_email,
+            "data_processing_consent": customer.data_processing_consent,
+            "data_processing_consent_at": (
+                customer.data_processing_consent_at.isoformat()
+                if customer.data_processing_consent_at
+                else None
+            ),
+            "is_active": customer.is_active,
+            "created_at": customer.created_at.isoformat(),
+            "updated_at": customer.updated_at.isoformat(),
+        },
+        "notes": [
+            {
+                "id": note.id,
+                "content": note.content,
+                "created_by_id": note.created_by_id,
+                "created_at": note.created_at.isoformat(),
+            }
+            for note in notes
+        ],
+    }
+
+    return export
+
+
+async def anonymize_customer(db: AsyncSession, customer_id: int) -> Customer | None:
+    """
+    Anonymize a customer's personal data (GDPR Article 17).
+
+    Replaces all PII with anonymized placeholders and scrubs the
+    content of any associated notes.  This is irreversible.
+
+    Returns the anonymized ``Customer`` or ``None`` if not found.
+    """
+    customer = await get_customer(db, customer_id)
+    if not customer:
+        return None
+
+    # Anonymize customer PII
+    customer.name = f"Deleted Customer #{customer_id}"
+    customer.email = None
+    customer.phone = None
+    customer.address = None
+    customer.eircode = None
+    customer.latitude = None
+    customer.longitude = None
+    customer.company_name = None
+    customer.notify_whatsapp = False
+    customer.notify_email = False
+    customer.data_processing_consent = False
+    customer.data_processing_consent_at = None
+    customer.is_active = False
+
+    # Scrub notes content
+    notes_result = await db.execute(
+        select(CustomerNote).filter(CustomerNote.customer_id == customer_id)
+    )
+    for note in notes_result.scalars().all():
+        note.content = "[Content removed — data subject request]"
+
+    await db.commit()
+    await db.refresh(customer)
+    return customer
