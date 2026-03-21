@@ -1,7 +1,8 @@
 # User Service (Business Logic) Dependencies
 
 # FastAPI and ASGI server
-fastapi>=0.109.0
+fastapi>=0.115.0
+starlette>=0.46.0
 uvicorn[standard]>=0.27.0
 
 # Pydantic and settings
@@ -11,7 +12,7 @@ email-validator>=2.0.0
 
 # Authentication
 python-jose[cryptography]>=3.4.0
-cryptography>=44.0.0
+cryptography>=45.0.0
 
 # HTTP client for inter-service communication
 httpx>=0.26.0
@@ -20,7 +21,7 @@ httpx>=0.26.0
 redis>=5.0.0
 
 # Multipart form support
-python-multipart>=0.0.18
+python-multipart>=0.0.20
 
 # Testing
 pytest>=7.4.0
