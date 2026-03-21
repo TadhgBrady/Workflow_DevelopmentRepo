@@ -8,6 +8,7 @@
 ## Table of Contents
 
 1. [Architecture](#1-architecture--microservices-design)
+   - [1.8 Notification Dual-Layer Access](#18-notification-service--dual-layer-access-pattern)
 2. [CI/CD Pipelines](#2-cicd-pipelines--three-interconnected-repos)
 3. [Security — Defence in Depth](#3-security--defence-in-depth)
 4. [GDPR Compliance](#4-gdpr-compliance)
@@ -174,6 +175,49 @@ Instead of copy-pasting auth logic into 11 services:
 | `redis.py` | Async Redis client, cache get/set/delete operations |
 | `exceptions.py` | Custom exception hierarchy (NotFound/Validation/Unauthorized/Forbidden/Conflict/Database) |
 | `schemas.py` | Pydantic base models (PaginatedResponse, HealthResponse, ErrorResponse) |
+
+### 1.8 Notification Service — Dual-Layer Access Pattern
+
+The notification service is the **only service that legitimately talks to both BL and DA layers**. This is not an oversight — it's a deliberate architectural decision driven by two fundamentally different execution contexts:
+
+**Context 1: User-triggered API routes → BL services (with JWT)**
+
+When a user (e.g., admin) calls a notification endpoint through the browser/API, the request arrives with a JWT. The notification service verifies it through the auth service just like every other BL service, enforces RBAC and multi-tenancy, then delegates to BL services as normal:
+
+```
+Browser → NGINX → notification-service → auth-service (verify JWT)
+                                       → customer-bl-service (fetch customer, with auth)
+                                       → job-bl-service (fetch jobs, with auth)
+```
+
+**Context 2: Background scheduler → DA services (no JWT)**
+
+The notification scheduler runs as a background daemon on a 60-second cycle. It has **no user context and no JWT** — it's a system process, not a user request. It cannot call BL services because those services would reject the request (no valid Bearer token). Instead, it talks directly to DA services on the internal network:
+
+```
+Scheduler (60s cycle) → customer-db-access (fetch customers with reminders due)
+                       → job-db-access (fetch upcoming jobs)
+                       → customer-db-access (check data_processing_consent flag — GDPR)
+```
+
+**Context 3: Housekeeping tasks → DA / Auth (system maintenance)**
+
+The scheduler also runs periodic housekeeping tasks that require DA-level access:
+
+| Task | Target | Why DA-level? |
+|------|--------|---------------|
+| Audit log cleanup (>730 days) | job-db-access | GDPR Article 5(1)(e) — storage limitation. No user context needed. |
+| GDPR anonymisation | customer-db-access | Automated compliance. System action, not user-triggered. |
+| Token blacklist cleanup | auth-service | Remove expired entries from Redis. Internal maintenance. |
+
+**Why this is safe:**
+
+1. **NGINX blocks external access** — DA services (ports 8001–8003) are never exposed through the gateway. The `/api/v1/internal/*` route returns 403.
+2. **Kubernetes RBAC** — the notification service has its own read-only ServiceAccount; it cannot escalate privileges.
+3. **GDPR consent is checked at DA level** — the scheduler explicitly queries the `data_processing_consent` flag from the customer-db-access service before sending any notification. Customers who have opted out are skipped.
+4. **Redis deduplication** — the scheduler uses Redis db6 with lock keys to prevent duplicate sends during overlapping cycles.
+
+**The alternative (and why it was rejected):** You could give the scheduler a long-lived "service account" JWT and route through BL. This was rejected because: (a) long-lived tokens are a security risk (if leaked, attacker has persistent access), (b) BL auth verification adds latency on a 60-second cycle processing potentially hundreds of customers, and (c) the scheduler doesn't need RBAC or multi-tenancy filtering — it processes all tenants in a single sweep.
 
 ---
 
@@ -828,7 +872,7 @@ A: Four mechanisms. (1) **Shared library** — common patterns for auth, audit, 
 
 **Q: "How does your notification system work?"**
 
-A: Adapter pattern with provider abstraction. Three adapters: `WhatsAppLinkAdapter` (click-to-chat links, no API key), `WhatsAppTwilioAdapter` (Twilio API with Meta-approved content templates), `EmailSmtpAdapter` (async SMTP). The scheduler uses Redis dedup locks (prevent duplicate sends), 3× retry with exponential backoff, phone normalisation (E.164 format), timezone handling (UTC → Dublin), and Fernet encryption for stored credentials. GDPR opt-out is respected per customer. All designed to be swappable — you can add a new adapter (e.g., Slack, Teams) without changing the core scheduling logic.
+A: Adapter pattern with provider abstraction. Three adapters: `WhatsAppLinkAdapter` (click-to-chat links, no API key), `WhatsAppTwilioAdapter` (Twilio API with Meta-approved content templates), `EmailSmtpAdapter` (async SMTP). The scheduler uses Redis dedup locks (prevent duplicate sends), 3× retry with exponential backoff, phone normalisation (E.164 format), timezone handling (UTC → Dublin), and Fernet encryption for stored credentials. GDPR opt-out is respected per customer. All designed to be swappable — you can add a new adapter (e.g., Slack, Teams) without changing the core scheduling logic. Note: the scheduler talks directly to DA services (not BL) because it runs as a background daemon with no JWT — see [section 1.8](#18-notification-service--dual-layer-access-pattern) for the full justification.
 
 **Q: "How does the frontend work?"**
 
