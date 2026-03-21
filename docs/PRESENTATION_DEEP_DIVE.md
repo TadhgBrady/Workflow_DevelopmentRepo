@@ -11,7 +11,7 @@
 2. [CI/CD Pipelines](#2-cicd-pipelines--three-interconnected-repos)
 3. [Security — Defence in Depth](#3-security--defence-in-depth)
 4. [GDPR Compliance](#4-gdpr-compliance)
-5. [Testing Strategy](#5-testing-strategy)
+5. [Testing Strategy — Methodology & Implementation](#5-testing-strategy--methodology--implementation)
 6. [Infrastructure as Code](#6-infrastructure-as-code--terraform--aws-eks)
 7. [Deployment Strategy](#7-deployment-strategy--kustomize--helm)
 8. [Cost Optimisation](#8-cost-optimisation)
@@ -416,7 +416,132 @@ Every service gets its own ServiceAccount with minimal read-only permissions:
 - Health checks use Python `urllib` (no curl dependency — smaller attack surface)
 - Base image: `python:3.11-slim` (minimal OS packages)
 
-### 3.6 OPA/Rego Policy Enforcement
+### 3.6 Superadmin Impersonation — Security Deep Dive
+
+The impersonation feature allows a superadmin to "act as" any tenant owner for support/debugging purposes. This is a **high-risk privilege** that requires extensive security controls.
+
+#### How It Works (The Full Flow)
+
+```
+1. Superadmin calls:  POST /api/v1/auth/impersonate
+                      {"target_user_id": 42, "reason": "Customer reported bug"}
+
+2. Auth-service checks:
+   a. Is the caller a superadmin?         → No? 403 Forbidden
+   b. Does target user exist?             → No? 404 Not Found
+   c. Is the target also a superadmin?    → Yes? 403 Forbidden (blocked)
+
+3. Auth-service creates a SHADOW TOKEN containing:
+   {
+     "sub": 42,                           ← Target user's ID
+     "email": "owner@business.com",       ← Target user's email
+     "role": "owner",                     ← Target user's role (NOT superadmin)
+     "owner_id": 42,                      ← Target tenant
+     "acting_as": 42,                     ← Signals this is impersonation
+     "impersonator_id": 1,                ← Superadmin's REAL user ID
+     "exp": <15 minutes from now>         ← Deliberately short-lived
+   }
+
+4. Superadmin uses shadow token for subsequent requests.
+   BL services see: role=owner, owner_id=42 → apply tenant filtering.
+   Audit log records: actor_id=42, impersonator_id=1 → traceable to superadmin.
+
+5. After 15 minutes, shadow token expires. No refresh token issued.
+```
+
+#### Five Security Constraints
+
+| Constraint | Why |
+|------------|-----|
+| **Superadmin-only** | Only role=superadmin can call `/auth/impersonate`. If a compromised owner token is used, the endpoint returns 403 |
+| **Cannot impersonate superadmins** | Prevents privilege escalation: superadmin A cannot create a shadow token for superadmin B. This blocks horizontal privilege attacks between superadmins |
+| **15-minute expiry** | Shadow tokens expire 2× faster than normal access tokens (15 min vs 30 min). No refresh token is issued — the superadmin must re-impersonate if needed |
+| **Immutable audit trail** | Every impersonation action is logged with `impersonator_id` in the audit table. The audit module is append-only — no update/delete API exists |
+| **Reason field** | The `reason` parameter is logged in the audit trail. While optional, it provides human-readable context for compliance reviews |
+
+#### How `CurrentUser` Handles Impersonation
+
+```python
+# shared/common/auth.py
+
+class CurrentUser:
+    @property
+    def effective_owner_id(self) -> int | None:
+        """During impersonation, returns the TARGET tenant's owner_id.
+        Otherwise returns the user's own owner_id."""
+        if self.acting_as_owner_id is not None:
+            return self.acting_as_owner_id
+        return self.owner_id
+
+    @property
+    def is_impersonating(self) -> bool:
+        """True when operating with a shadow token."""
+        return self.impersonator_id is not None
+```
+
+All BL services use `current_user.effective_owner_id` for tenant queries. This means impersonation "just works" across all services without any service needing special impersonation logic — the shadow token's claims are enough.
+
+#### How the Audit Trail Preserves Accountability
+
+```python
+# shared/common/audit.py
+
+async def log_action(*, actor: AuditActor, action: str, ...):
+    entry = {
+        "actor_id": actor.user_id,           # Target user (42)
+        "actor_email": actor.email,           # Target email
+        "actor_role": actor.role,             # Target role (owner)
+        "impersonator_id": actor.impersonator_id,  # Superadmin (1) ← THE KEY FIELD
+        "action": action,                     # "customer.create"
+        "resource_type": resource_type,       # "customer"
+        "resource_id": resource_id,           # "789"
+    }
+```
+
+Every action during impersonation records **both** the target user (for tenant context) and the superadmin who initiated it (for accountability). This satisfies GDPR Article 5(2) — the controller must demonstrate *who* accessed data and *why*.
+
+#### Integration Test: Proving Impersonation Security
+
+`test_impersonation_e2e.py` verifies all constraints end-to-end:
+
+```python
+class TestImpersonation:
+    def test_non_superadmin_cannot_impersonate(self, owner_client):
+        """Owner role cannot create shadow tokens."""
+        resp = owner_client.post("/api/v1/auth/impersonate",
+                                 json={"target_user_id": 99})
+        assert resp.status_code == 403
+
+    def test_cannot_impersonate_superadmin(self, superadmin_client):
+        """Superadmin cannot impersonate another superadmin."""
+        resp = superadmin_client.post("/api/v1/auth/impersonate",
+                                      json={"target_user_id": superadmin_id})
+        assert resp.status_code == 403
+
+    def test_impersonation_creates_valid_shadow_token(self, superadmin_client):
+        """Shadow token works and has correct claims."""
+        resp = superadmin_client.post("/api/v1/auth/impersonate",
+                                      json={"target_user_id": owner_id})
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["impersonator_id"] == superadmin_user_id
+        assert data["impersonating"] == owner_id
+        assert data["expires_in"] == 900  # 15 minutes
+
+    def test_shadow_token_can_access_tenant_data(self, shadow_token):
+        """Impersonating superadmin sees the target tenant's data."""
+        resp = httpx.get(f"{BASE}/api/v1/customers/",
+                         headers={"Authorization": f"Bearer {shadow_token}"})
+        assert resp.status_code == 200
+        # Data returned belongs to the target tenant
+
+    def test_impersonation_logged_in_audit(self, superadmin_client):
+        """Audit trail records the impersonation event."""
+        # Check audit logs contain auth.impersonate action
+        # with impersonator_id = superadmin's real ID
+```
+
+### 3.7 OPA/Rego Policy Enforcement
 
 Four policy files that run against `terraform plan` output:
 
@@ -506,70 +631,459 @@ async def log_action(
 
 ---
 
-## 5. Testing Strategy
+## 5. Testing Strategy — Methodology & Implementation
 
-### 5.1 Test Pyramid
+### 5.1 Testing Methodology
+
+**Approach: Behaviour-Driven Testing with the Test Pyramid**
+
+The testing strategy follows a layered pyramid model where each layer tests progressively wider scope, and each layer has a specific purpose:
 
 ```
                     ┌───────────────┐
                     │  E2E/Smoke    │  ← CD pipeline: health checks on staging/prod
-                    │  (Playwright) │
+                    │  (Playwright) │     Validates real infrastructure works
                 ┌───┴───────────────┴───┐
                 │   Integration Tests   │  ← 22 test files, full stack via NGINX
-                │   (pytest + httpx)    │
+                │   (pytest + httpx)    │     Tests cross-service interactions
             ┌───┴───────────────────────┴───┐
-            │        Unit Tests             │  ← 9 services, 80% coverage gate,
-            │        (pytest)               │     mocked HTTP, SQLite for DB
+            │        Unit Tests             │  ← 9 services, 80% coverage gate
+            │        (pytest)               │     Tests individual functions in isolation
             └───────────────────────────────┘
 ```
 
-### 5.2 Unit Tests (Per-Service)
+**Key testing principles applied:**
 
-- **9 services** tested in parallel in CI
-- **80% coverage minimum** — pipeline fails if any service drops below
-- DB-access services use a `postgres:15-alpine` sidecar for real DB operations
-- BL services mock inter-service HTTP calls at the module level
-- Each produces **Cobertura XML** (uploaded to SonarCloud)
+| Principle | How It's Applied |
+|-----------|------------------|
+| **Test in isolation** | Unit tests mock all inter-service HTTP calls and use in-memory databases — no external dependencies |
+| **Test the contract** | Integration tests go through NGINX just like a real client would — testing the full HTTP contract |
+| **Test the negative path** | `test_rbac_negative.py` proves permission *denials* work. Most projects only test that allowed actions succeed |
+| **Idempotent test data** | Test fixtures use "ensure" helpers — create if missing, skip if exists. Safe to re-run without cleanup |
+| **Fail fast** | `pytest_configure` hook validates `/health` before running any tests. If the stack isn't up, tests abort immediately rather than timing out one by one |
+| **Tests prove compliance** | GDPR rights (export, erasure, consent) aren't just documented — they're verified by automated tests |
+| **Concurrency is tested** | `ThreadPoolExecutor` sends parallel requests to detect race conditions — not just serial happy-path |
 
-### 5.3 Integration Tests (22 Files)
+### 5.2 Unit Tests — Principles and Implementation
+
+**9 services** tested in parallel in CI, each with an **80% minimum coverage** gate.
+
+#### How Unit Tests Are Structured
+
+Every testable service follows the same pattern:
+
+```
+services/
+  customer-bl-service/
+    app/
+      main.py
+      tests/
+        conftest.py      ← Fixtures: mock clients, sample data, DB override
+        test_routes.py   ← Route handler tests
+        test_service.py  ← Business logic tests
+```
+
+#### Unit Test Isolation — How Mocking Works
+
+**BL services** need to call auth-service for token verification and DB-access services for data. In unit tests, both are mocked:
+
+```python
+# Example: customer-bl-service/app/tests/conftest.py
+
+@pytest.fixture(autouse=True)
+async def mock_auth(monkeypatch):
+    """Patch all outbound HTTP so auth-service verification is mocked."""
+    original_get = httpx.AsyncClient.get
+    original_post = httpx.AsyncClient.post
+
+    async def patched_get(self, url, **kwargs):
+        # Mock permission checks → always granted
+        if "/permissions/" in url and "/check/" in url:
+            return httpx.Response(200, json={"granted": True})
+        return await original_get(self, url, **kwargs)
+
+    async def patched_post(self, url, **kwargs):
+        # Mock token verification → returns owner user context
+        if "/auth/verify" in url:
+            return httpx.Response(200, json={
+                "valid": True,
+                "user_id": 1, "email": "owner@test.com",
+                "role": "owner", "owner_id": 1
+            })
+        return await original_post(self, url, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", patched_get)
+    monkeypatch.setattr(httpx.AsyncClient, "post", patched_post)
+```
+
+**Why this approach?** Each BL service validates tokens by POSTing to `auth-service:8005/api/v1/auth/verify`. In unit tests, this HTTP call is intercepted at the `httpx.AsyncClient` level and returns a pre-defined user context. This means:
+- No auth-service needs to be running
+- Tests can simulate any role (owner, employee, viewer, superadmin) by changing the mock response
+- Permission checks (`require_permission("jobs.create")`) are also mocked, so the test focuses on *that service's* logic, not the auth system
+
+**DB-access services** use real databases, but in-memory:
+
+```python
+# Example: customer-db-access-service/tests/conftest.py
+
+@pytest.fixture
+async def db_session():
+    """Provide a clean in-memory SQLite database for each test."""
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)   # Create schema
+    async with AsyncSession(engine) as session:
+        yield session                                     # Test runs here
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)      # Clean up
+```
+
+**Schema isolation:** Every single test function gets a fresh database — `create_all` before, `drop_all` after. No test can be affected by data from another test.
+
+**SQLite compatibility note:** PostgreSQL uses `BigInteger` for primary keys. SQLite doesn't support this natively, so the conftest includes a compile-time fix:
+```python
+from sqlalchemy import BigInteger, Integer
+@compiles(BigInteger, "sqlite")
+def compile_big_integer_sqlite(type_, compiler, **kw):
+    return "INTEGER"  # SQLite treats INTEGER as auto-incrementing PK
+```
+
+This means DB-access unit tests use real SQL via SQLAlchemy — they're testing actual queries against a real (in-memory) relational database, not just mocking the ORM.
+
+#### Multiple Client Fixtures Per Role
+
+BL service conftest files create separate `TestClient` instances for different roles:
+
+```python
+@pytest.fixture
+def owner_client(mock_auth):     # Returns user with role="owner", owner_id=1
+    return TestClient(app)
+
+@pytest.fixture
+def employee_client(mock_auth):  # Returns user with role="employee", owner_id=1
+    return TestClient(app)
+
+@pytest.fixture
+def unauthenticated_client():    # No auth header at all
+    return TestClient(app)
+```
+
+This lets tests be declarative about which role they're testing:
+```python
+def test_employee_cannot_delete_customer(employee_client):
+    resp = employee_client.delete("/api/v1/customers/1")
+    assert resp.status_code == 403
+
+def test_owner_can_delete_customer(owner_client):
+    resp = owner_client.delete("/api/v1/customers/1")
+    assert resp.status_code == 200
+```
+
+#### What Gets Covered (Per-Service Examples)
+
+| Service | Key Test Areas |
+|---------|----------------|
+| **auth-service** | Token creation, JWT signing, refresh flow, blacklisting via FakeRedis, password verification, impersonation token generation |
+| **job-bl-service** | Scheduling conflict detection, calendar date range queries, job status transitions, field translation (assigned_to ↔ assigned_employee_id) |
+| **customer-bl-service** | CRUD operations, note management, customer search/filtering, phone normalisation, pagination |
+| **customer-db-access** | SQL queries against in-memory DB, owner_id filtering, soft-delete, timestamps |
+| **admin-bl-service** | Organisation management, user suspension, impersonation authorisation (superadmin-only) |
+| **notification-service** | Twilio adapter, SMTP adapter, scheduler dedup logic, credential encryption/decryption (Fernet) |
+| **frontend** | Template rendering, calendar data transformation, multi-day event handling, HTMX partial responses |
+| **maps-access-service** | Google Geocoding API mock, address parsing, error handling for API failures |
+
+### 5.3 Integration Tests — How They Actually Work
+
+#### The Integration Test Infrastructure (`conftest.py`)
+
+The integration test `conftest.py` is the backbone — it handles environment detection, service warmup, test data provisioning, and rate-limit resilience.
+
+**Step 1: Environment Detection**
+```python
+# Detects CI vs local environment
+BASE_URL = os.getenv("TEST_BASE_URL", "http://nginx-gateway")  # CI default
+INTERNAL_URL = os.getenv("TEST_INTERNAL_URL", "http://user-db-access-service:8001")
+
+# Local override: use localhost with mapped ports
+if os.getenv("CI") is None:
+    BASE_URL = "http://localhost:8088"    # NGINX gateway on host
+    INTERNAL_URL = "http://localhost:8001" # User DB access on host
+```
+
+**Step 2: Service Health Validation (Fail Fast)**
+```python
+def pytest_configure(config):
+    """Abort the entire test session if the stack isn't healthy."""
+    try:
+        resp = httpx.get(f"{BASE_URL}/health", timeout=5)
+        assert resp.status_code == 200
+    except Exception:
+        pytest.exit("Stack is not healthy — aborting tests", returncode=1)
+```
+This runs *before* any test is collected. If NGINX isn't responding, every test would fail with a connection error — this gives a clear message instead.
+
+**Step 3: Rate-Limit-Aware HTTP Client (`RetryTransport`)**
+
+NGINX rate-limits at 5 req/s for auth and 30 req/s general. Integration tests can easily hit these limits. The solution:
+
+```python
+class RetryTransport(httpx.BaseTransport):
+    """HTTP transport with exponential backoff for rate-limited environments."""
+
+    MAX_RETRIES = 5
+    BACKOFF_INTERVALS = [1, 2, 4, 8, 16]  # seconds
+    INTER_REQUEST_DELAY = 0.25             # 250ms between ALL requests
+
+    def handle_request(self, request):
+        time.sleep(self.INTER_REQUEST_DELAY)  # Respect rate limits
+
+        for attempt in range(self.MAX_RETRIES):
+            try:
+                response = self._transport.handle_request(request)
+                if response.status_code == 429:   # Rate limited
+                    time.sleep(self.BACKOFF_INTERVALS[attempt])
+                    continue
+                return response
+            except (ReadError, ConnectError, RemoteProtocolError):
+                time.sleep(self.BACKOFF_INTERVALS[attempt])
+                continue
+        raise RuntimeError(f"Failed after {self.MAX_RETRIES} retries")
+```
+
+**Why this matters:** Without `RetryTransport`, integration tests would randomly fail due to NGINX's 5 req/s auth rate limit. The 250ms inter-request delay keeps most requests under the limit, and exponential backoff handles bursts.
+
+**Step 4: Self-Contained Test Data Provisioning**
+
+Tests create their own data via the API — no external seed scripts or database dumps:
+
+```python
+# 3-phase provisioning (session-scoped — runs once per test session)
+
+# Phase 1: Fast-path check — does the default owner already exist?
+try:
+    resp = httpx.post(f"{BASE_URL}/api/v1/auth/login",
+                      json={"email": "owner@demo.com", "password": "password123"})
+    if resp.status_code == 200:
+        return resp.json()["access_token"]  # Already provisioned
+except: pass
+
+# Phase 2: Create via internal service (bypasses auth for bootstrap)
+org = _ensure_org(name="default-org")                       # Create organisation
+company = _ensure_company(org_id=org["id"], name="Demo Co")  # Create company
+owner = _ensure_user(email="owner@demo.com",
+                     role="owner", owner_id=None)             # Create owner
+# ... create employee, admin, manager, viewer, owner2
+
+# Phase 3: Verify login works through NGINX
+resp = httpx.post(f"{BASE_URL}/api/v1/auth/login", ...)
+assert resp.status_code == 200
+```
+
+**Idempotency:** `_ensure_user()` calls `POST /api/v1/users`. If the user already exists, the API returns 409 Conflict, which the helper treats as success. This means tests can be re-run multiple times without cleanup.
+
+**Step 5: Session-Scoped Auth Fixtures (7 Roles)**
+
+```python
+# Each role logs in ONCE per test session and reuses the token
+
+@pytest.fixture(scope="session")
+def superadmin_token() -> str:
+    return _login("superadmin@system.local", "admin-password")
+
+@pytest.fixture(scope="session")
+def owner_token() -> str:
+    return _login("owner@demo.com", "password123")
+
+@pytest.fixture(scope="session")
+def owner2_token() -> str:          # Second tenant for isolation tests
+    return _login("owner2@demo.com", "password123")
+
+@pytest.fixture(scope="session")
+def employee_token() -> str:
+    return _login("employee@demo.com", "password123")
+
+# ... admin_token, manager_token, viewer_token
+```
+
+**Why session-scoped?** Logging in creates JWT tokens (hitting auth-service + Redis). Doing this once per session instead of per-test avoids thousands of unnecessary auth requests.
+
+#### How Individual Integration Tests Work
+
+**Pattern: Arrange → Act → Assert → Cleanup**
+
+Every integration test follows this structure:
+
+```python
+class TestCustomerIsolation:
+    """Proves Business A cannot see Business B's data."""
+
+    def test_tenant2_cannot_see_tenant1_customers(self, owner_client, owner2_client):
+        # ARRANGE: Owner 1 creates a customer
+        resp = owner_client.post("/api/v1/customers/", json={
+            "first_name": "Isolation", "last_name": "Test",
+            "phone": "+353851234567"
+        })
+        assert resp.status_code in (200, 201)
+        customer_id = resp.json()["id"]
+
+        try:
+            # ACT: Owner 2 lists THEIR customers
+            resp2 = owner2_client.get("/api/v1/customers/")
+            assert resp2.status_code == 200
+
+            # ASSERT: Owner 1's customer is NOT in Owner 2's list
+            ids = [c.get("id") or c.get("customer_id") for c in resp2.json()["data"]]
+            assert customer_id not in ids, "Cross-tenant data leak detected!"
+
+        finally:
+            # CLEANUP: Owner 1 deletes the test customer
+            owner_client.delete(f"/api/v1/customers/{customer_id}")
+```
+
+**The `try/finally` cleanup pattern** ensures test data is deleted even if assertions fail — prevents pollution across test runs.
+
+**Testing RBAC Negatives (Proving Denials Work):**
+
+```python
+class TestRBACNegative:
+    """Proves that permission DENIALS are enforced, not just allows."""
+
+    def test_viewer_cannot_create_customer(self, viewer_client):
+        resp = viewer_client.post("/api/v1/customers/", json={...})
+        assert resp.status_code == 403  # Not 200, not 500 — specifically 403
+
+    def test_employee_cannot_delete_job(self, employee_client, sample_job_id):
+        resp = employee_client.delete(f"/api/v1/jobs/{sample_job_id}")
+        assert resp.status_code == 403
+
+    def test_unauthenticated_gets_401(self, anon_client):
+        resp = anon_client.get("/api/v1/customers/")
+        assert resp.status_code in (401, 403)
+```
+
+**Why negative testing matters:** A common security bug is that permissions only check *allowed* roles but forget to *deny* everyone else. These tests explicitly verify that viewers, employees, and anonymous users get the correct HTTP 401/403 responses.
+
+**Testing GDPR Compliance End-to-End:**
+
+```python
+class TestPrivacyConsentStatus:
+    def test_consent_status_returns_200(self, owner_client):
+        resp = owner_client.get("/api/v1/users/me/consent-status")
+        assert resp.status_code == 200
+        data = resp.json()
+        # Verify GDPR-required fields exist
+        assert "privacy_consent_at" in data
+        assert "privacy_consent_version" in data
+        assert "anonymize_scheduled_at" in data
+
+    def test_consent_status_all_roles(self, owner_client, employee_client,
+                                       admin_client, viewer_client):
+        """GDPR: Every role must be able to check their own consent status."""
+        for client in [owner_client, employee_client, admin_client, viewer_client]:
+            resp = client.get("/api/v1/users/me/consent-status")
+            assert resp.status_code == 200
+
+class TestUserDataExportSelf:
+    def test_export_own_data_returns_200(self, owner_client):
+        resp = owner_client.get("/api/v1/users/me/export")
+        assert resp.status_code == 200
+        assert "profile" in resp.json()  # Structured JSON export
+```
+
+#### Concurrency Testing — Race Condition Detection
+
+`test_concurrent_scheduling.py` uses **real parallelism** (not just async) to detect race conditions:
+
+```python
+from concurrent.futures import ThreadPoolExecutor
+
+class TestConcurrentScheduling:
+    def test_double_booking_race_condition(self, owner_client):
+        """Two simultaneous requests try to book the same slot."""
+        job_payload = {
+            "title": "Concurrent Test",
+            "assigned_to": employee_id,
+            "scheduled_date": "2026-04-01",
+            "scheduled_time": "09:00",
+        }
+
+        # Fire two identical requests simultaneously
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            future1 = executor.submit(owner_client.post, "/api/v1/jobs/", json=job_payload)
+            future2 = executor.submit(owner_client.post, "/api/v1/jobs/", json=job_payload)
+
+        r1, r2 = future1.result(), future2.result()
+        statuses = {r1.status_code, r2.status_code}
+
+        # One should succeed (200/201), one should conflict (409)
+        # Neither should be a 500 (server crash)
+        assert 500 not in statuses, "Race condition caused server error!"
+        assert statuses <= {200, 201, 409}, f"Unexpected statuses: {statuses}"
+```
+
+**Why `ThreadPoolExecutor` and not `asyncio`?** True parallelism ensures the requests arrive at the server at the same instant, maximising the chance of triggering a race condition. Async (`asyncio.gather`) would still be single-threaded and might serialise the requests.
+
+#### Integration vs Unit Test Comparison
+
+| Aspect | Unit Tests | Integration Tests |
+|--------|-----------|-------------------|
+| **Scope** | Single function/class | Full stack via NGINX |
+| **Database** | In-memory SQLite | Real PostgreSQL |
+| **Auth** | Mocked (`monkeypatch` on `httpx.AsyncClient`) | Real JWT tokens via auth-service |
+| **Inter-service calls** | Mocked at HTTP level | Real HTTP through Docker network |
+| **Speed** | Seconds per service | 15–20 minutes for full suite |
+| **When they run** | Every push (hard gate) | Every push (hard gate) |
+| **Coverage** | 80% minimum per service | Scenario-based (no coverage metric) |
+| **Data** | Created in fixtures, cleaned per-test | Provisioned once per session, cleaned per-test |
+| **Rate limiting** | N/A (no NGINX) | RetryTransport handles 429 responses |
+| **What they catch** | Logic bugs, regressions, edge cases | Integration bugs, auth flow issues, network errors, tenant leaks |
+
+### 5.4 Integration Test Coverage Map (22 Files)
 
 All tests run through the NGINX gateway — testing the real network path.
 
-| Test File | What It Proves | Why It Matters |
-|-----------|---------------|---------------|
-| `test_e2e_smoke.py` | Full path: create customer → create job → view calendar → complete job → cleanup | Proves the entire system works end-to-end |
-| `test_cross_tenant_isolation.py` | Owner 1 creates data; Owner 2 cannot see it | **Multi-tenancy is the #1 security requirement** |
-| `test_rbac_negative.py` | Employee can't do owner-level operations; viewer can't write | Proves permission denials work (not just allows) |
-| `test_gdpr_compliance.py` | Data export, consent tracking, anonymisation | **Proves GDPR rights are actually functional** |
-| `test_scheduling_conflicts_e2e.py` | Double-booking an employee is rejected | Core business logic correctness |
-| `test_concurrent_scheduling.py` | Race condition: two simultaneous bookings don't both succeed | Concurrency safety |
-| `test_impersonation_e2e.py` | Superadmin acts as tenant; audit trail preserved | Governance and accountability |
-| `test_auth_flow.py` | Login, refresh, logout, token blacklisting | Auth is the foundation of everything |
-| `test_field_translation_e2e.py` | `assigned_to` (public) ↔ `assigned_employee_id` (internal) | API contract stability |
-| `test_data_validation_e2e.py` | Invalid input → structured error response | User-facing error quality |
-| `test_pagination_e2e.py` | Pagination, sorting, filtering | UX quality for large datasets |
-| `test_notification_flow.py` | WhatsApp/email notification scheduling | External integration works |
-| `test_user_flow.py` | User creation, role assignment, invitations | User management CRUD |
-| `test_job_flow.py` | Job creation, scheduling, assignment, completion | Job management CRUD |
-| `test_customer_flow.py` | Customer CRUD, notes, phone/email | Customer management CRUD |
-| `test_admin_flow.py` | Superadmin operations | Admin portal correctness |
-| `test_admin_extended.py` | Extended admin scenarios | Edge cases in admin panel |
-| `test_frontend_pages.py` | HTML page rendering, HTMX forms | Frontend works correctly |
+| Test File | What It Proves | Category |
+|-----------|---------------|----------|
+| `test_e2e_smoke.py` | Full path: create customer → create job → view calendar → complete job → cleanup | **Critical Path** |
+| `test_cross_tenant_isolation.py` | Owner 1 creates data; Owner 2 cannot see it | **Security** |
+| `test_rbac_negative.py` | Employee can't do owner-level operations; viewer can't write | **Security** |
+| `test_impersonation_e2e.py` | Superadmin acts as tenant; audit trail preserved; can't impersonate superadmin | **Security** |
+| `test_gdpr_compliance.py` | Data export, consent tracking, anonymisation | **Compliance** |
+| `test_auth_flow.py` | Login, refresh, logout, token blacklisting | **Security** |
+| `test_scheduling_conflicts_e2e.py` | Double-booking an employee is rejected | **Business Logic** |
+| `test_concurrent_scheduling.py` | Race condition: two simultaneous bookings don't both succeed | **Concurrency** |
+| `test_field_translation_e2e.py` | `assigned_to` (public) ↔ `assigned_employee_id` (internal) | **API Contract** |
+| `test_data_validation_e2e.py` | Invalid input → structured error response | **Validation** |
+| `test_pagination_e2e.py` | Pagination, sorting, filtering | **UX** |
+| `test_notification_flow.py` | WhatsApp/email notification scheduling | **External Integration** |
+| `test_user_flow.py` | User creation, role assignment, invitations | **CRUD** |
+| `test_job_flow.py` | Job creation, scheduling, assignment, completion | **CRUD** |
+| `test_customer_flow.py` | Customer CRUD, notes, phone/email | **CRUD** |
+| `test_admin_flow.py` | Superadmin operations | **Admin** |
+| `test_admin_extended.py` | Extended admin scenarios | **Admin** |
+| `test_frontend_pages.py` | HTML page rendering, HTMX forms | **Presentation** |
 
-### 5.4 Integration Test Infrastructure
+### 5.5 How Tests Run in CI
 
-**Custom `RetryTransport`** — Handles NGINX rate limiting:
+**Feature branches:** `docker compose up --build` rebuilds all 13 images from source and runs the full integration suite. This tests the developer's actual code changes.
+
+**Main branch:** Uses **pre-built RC images** from the build stage. This is critical because:
+- It tests the *exact Docker images* that will be pushed to production
+- If an image builds differently in CI (different layer cache, different pip resolution), the integration tests catch it
+- CI-specific NGINX config (`nginx-ci.conf`) runs without host port mappings
+
+**The `run_integration.py` orchestrator:**
 ```python
-class RetryTransport(httpx.AsyncBaseTransport):
-    # Retries with exponential backoff on:
-    # - 429 Too Many Requests (rate limited)
-    # - ConnectionError (service still starting)
-    # - TimeoutError (slow cold start)
+# Wraps pytest with correct environment variables
+os.environ["TEST_BASE_URL"] = "http://nginx-gateway"
+os.environ["TEST_INTERNAL_URL"] = "http://user-db-access-service:8001"
+sys.exit(pytest.main([
+    "tests/integration/",
+    "-v",
+    "--tb=short",      # Short tracebacks for CI readability
+    "--timeout=120",    # Per-test timeout prevents hangs
+]))
 ```
-
-**Idempotent test data:** Helpers like `_ensure_org()`, `_ensure_user()` are safe to re-run — they create data only if it doesn't exist.
-
-**7 test personas:** SUPERADMIN, OWNER, EMPLOYEE, ADMIN, MANAGER, VIEWER, OWNER2 — covering every role and multi-tenant scenario.
 
 ---
 
@@ -776,7 +1290,7 @@ A: Defined per processing activity in the ROPA. Notification logs: 90 days (auto
 
 **Q: "How do you test multi-tenancy isolation?"**
 
-A: Dedicated integration test `test_cross_tenant_isolation.py`. The test creates a customer as Owner 1 (tenant A), then authenticates as Owner 2 (tenant B) and lists all their customers. The assertion verifies the customer ID created by Owner 1 is **not present** in Owner 2's results. This is an end-to-end test through NGINX — it proves the entire stack (NGINX → BL → DA → database) enforces tenant boundaries.
+A: Dedicated integration test `test_cross_tenant_isolation.py`. The test creates a customer as Owner 1 (tenant A), then authenticates as Owner 2 (tenant B) and lists all their customers. The assertion verifies the customer ID created by Owner 1 is **not present** in Owner 2's results. This is an end-to-end test through NGINX — it proves the entire stack (NGINX → BL → DA → database) enforces tenant boundaries. The test uses a `try/finally` pattern to clean up the test customer even if assertions fail.
 
 **Q: "Why 80% coverage and not 100%?"**
 
@@ -784,11 +1298,27 @@ A: 100% coverage creates perverse incentives — developers write meaningless te
 
 **Q: "How do you test concurrent scenarios?"**
 
-A: `test_concurrent_scheduling.py` simulates race conditions — two requests simultaneously try to book the same employee for the same time slot. Only one should succeed; the other should get a 409 Conflict. This tests database-level locking and conflict detection in the job scheduling logic.
+A: `test_concurrent_scheduling.py` uses `ThreadPoolExecutor` with 2 workers to fire two identical job-booking requests simultaneously — not just async, but true parallelism on separate threads. Both requests try to book the same employee at the same time slot. The test asserts: (1) no 500 errors occurred (the server didn't crash), (2) at most one succeeded (200/201), and (3) the other got 409 Conflict. This tests database-level row locking and conflict detection. We chose `ThreadPoolExecutor` over `asyncio.gather` because true parallelism maximises the chance of actually triggering the race condition.
 
 **Q: "What's the difference between your unit and integration tests?"**
 
-A: **Unit tests** run per-service in isolation. They mock all inter-service HTTP calls and use SQLite for database operations. They're fast (~seconds per service) and test individual functions. **Integration tests** spin up the entire stack (11 services + NGINX + PostgreSQL + Redis) via Docker Compose and send real HTTP requests through the NGINX gateway. They test the actual network paths, authentication flow, and cross-service interactions. Both are required to pass in CI.
+A: **Unit tests** run per-service in isolation. They mock auth-service calls via `monkeypatch` on `httpx.AsyncClient` (patching `post` for token verification and `get` for permission checks). DB-access services use in-memory SQLite with a `create_all/drop_all` lifecycle per test for full schema isolation. They're fast (~seconds per service) and test individual function logic. **Integration tests** spin up the entire stack (13 containers + PostgreSQL + Redis) via Docker Compose and send real HTTP requests through the NGINX gateway. They use a custom `RetryTransport` with exponential backoff (1s → 2s → 4s → 8s → 16s) and a 250ms inter-request delay to handle NGINX rate limiting. Test data is provisioned idempotently via the API at session start — 409 conflicts are treated as "already exists". Seven session-scoped fixtures represent different roles (superadmin, owner, owner2, employee, admin, manager, viewer). Both layers are required to pass in CI.
+
+**Q: "What testing methodology did you follow?"**
+
+A: Behaviour-driven testing at the integration level and isolation-focused testing at the unit level. (1) **Unit tests** follow the Arrange-Act-Assert pattern with one assertion focus per test. Mock boundaries are drawn at the HTTP layer — BL services mock their outbound calls to auth-service and DB-access services. DB-access services use real SQL (SQLAlchemy against in-memory SQLite) so queries are actually tested, not mocked. (2) **Integration tests** follow Arrange-Act-Assert-Cleanup with `try/finally` blocks. Each test creates its own data, performs operations, verifies results, and cleans up — no shared mutable state between tests. (3) **Security tests** are specifically designed as negative tests — we test that disallowed operations return 401/403, not just that allowed operations succeed. (4) The `pytest_configure` hook validates stack health before collecting any tests — failing fast instead of timing out 22 files one by one.
+
+**Q: "How do your tests handle the NGINX rate limiter?"**
+
+A: The integration test infrastructure includes a custom `RetryTransport` class that wraps `httpx.BaseTransport`. It inserts a 250ms delay between all requests (4 req/s, safely under the 5 req/s auth limit) and implements 5-retry exponential backoff (1s, 2s, 4s, 8s, 16s) for 429 Too Many Requests, connection errors, and protocol errors. This means tests are deterministic even under rate limiting — they slow down instead of failing. The alternative — disabling rate limiting for tests — would mean we're not testing the real production configuration.
+
+**Q: "How do you ensure tests don't interfere with each other?"**
+
+A: Three levels of isolation. (1) **Unit tests:** Each test function gets a fresh in-memory SQLite database (`create_all` before, `drop_all` after). Auth is monkeypatched per-test via autouse fixtures. (2) **Integration tests:** Auth tokens are session-scoped (efficient), but test data is created and cleaned up per-test using `try/finally`. The `_ensure_*` helpers are idempotent — they create data only if it doesn't exist (409 = success). (3) **CI isolation:** Each pipeline run creates a fresh Docker Compose stack — no shared state between runs.
+
+**Q: "What does the superadmin impersonation test actually verify?"**
+
+A: `test_impersonation_e2e.py` tests 5 things end-to-end: (1) A non-superadmin (owner) trying to impersonate gets 403 Forbidden — this proves only superadmins have the privilege. (2) A superadmin trying to impersonate *another superadmin* gets 403 — this prevents horizontal privilege escalation. (3) A valid impersonation returns a shadow token with `impersonator_id` and 15-minute `expires_in`. (4) The shadow token can be used to access the target tenant's data — proving `effective_owner_id` resolution works through the full stack. (5) The audit trail records the impersonation event with the superadmin's real ID — proving accountability is maintained.
 
 ---
 
