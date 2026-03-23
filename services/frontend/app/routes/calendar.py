@@ -789,7 +789,6 @@ async def calendar_page(
     display_month: int = month if month is not None else now.month
 
     context = _month_context(display_year, display_month)
-    context["request"] = request
     context["title"] = "Calendar"
     today = date.today()
     context["day"] = (
@@ -810,7 +809,7 @@ async def calendar_page(
     cust_ids = _parse_ids(customer_ids)
     await _inject_events(request, context, emp_ids, cust_ids)
 
-    response = templates.TemplateResponse("pages/calendar.html", context)
+    response = templates.TemplateResponse(request, "pages/calendar.html", context)
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     response.headers["Pragma"] = "no-cache"
     return response
@@ -897,7 +896,6 @@ async def calendar_container(
     display_month: int = month if month is not None else now.month
 
     context = _month_context(display_year, display_month)
-    context["request"] = request
     today = date.today()
     context["day"] = (
         today.day
@@ -917,7 +915,7 @@ async def calendar_container(
     cust_ids = _parse_ids(customer_ids)
     await _inject_events(request, context, emp_ids, cust_ids)
 
-    return templates.TemplateResponse("partials/calendar_container.html", context)
+    return templates.TemplateResponse(request, "partials/calendar_container.html", context)
 
 
 @router.get("/calendar/grid", response_class=HTMLResponse)
@@ -946,13 +944,12 @@ async def calendar_grid(
     display_month: int = month if month is not None else now.month
 
     context = _month_context(display_year, display_month)
-    context["request"] = request
 
     emp_ids = _parse_ids(employee_ids)
     cust_ids = _parse_ids(customer_ids)
     await _inject_events(request, context, emp_ids, cust_ids)
 
-    return templates.TemplateResponse("partials/calendar_grid.html", context)
+    return templates.TemplateResponse(request, "partials/calendar_grid.html", context)
 
 
 @router.get("/calendar/week", response_class=HTMLResponse)
@@ -1094,7 +1091,6 @@ async def calendar_week(
     next_week = week[0] + timedelta(days=7)
 
     context: dict[str, Any] = {
-        "request": request,
         "week_data": week_data,
         "allday_spans": allday_spans,
         "allday_max_lanes": allday_max_lanes,
@@ -1123,7 +1119,7 @@ async def calendar_week(
         "nav_today_url": "/calendar/week",
     }
 
-    return templates.TemplateResponse("partials/calendar_week.html", context)
+    return templates.TemplateResponse(request, "partials/calendar_week.html", context)
 
 
 @router.get("/calendar/day-view/{date_str}", response_class=HTMLResponse)
@@ -1193,7 +1189,6 @@ async def day_timeline_view(
     next_day = target + timedelta(days=1)
 
     context: dict[str, Any] = {
-        "request": request,
         "target_date": target,
         "date_str": date_str,
         "day_name": target.strftime("%A"),
@@ -1214,7 +1209,7 @@ async def day_timeline_view(
         "nav_today_url": f"/calendar/day-view/{today.isoformat()}",
     }
 
-    return templates.TemplateResponse("partials/calendar_day_timeline.html", context)
+    return templates.TemplateResponse(request, "partials/calendar_day_timeline.html", context)
 
 
 @router.get("/calendar/day/{date_str}", response_class=HTMLResponse)
@@ -1247,9 +1242,9 @@ async def day_view(
         ev["end_time"] = _format_display_time(ev.get("end_time"))
 
     return templates.TemplateResponse(
+        request,
         "partials/day_view.html",
         {
-            "request": request,
             "date": day_date,
             "date_str": date_str,
             "events": events,
@@ -1277,9 +1272,9 @@ async def job_queue_panel(request: Request) -> HTMLResponse:
     jobs = await service_client.fetch_unscheduled_jobs(request)
 
     return templates.TemplateResponse(
+        request,
         "partials/job_queue.html",
         {
-            "request": request,
             "jobs": jobs,
         },
     )
@@ -1383,9 +1378,9 @@ async def job_modal(
         end_time_str = end_time_str or "17:00"
 
     return templates.TemplateResponse(
+        request,
         "partials/job_modal.html",
         {
-            "request": request,
             "job": job,
             "start_date": start_date_str,
             "start_time": start_time_str or "09:00",
@@ -1448,9 +1443,9 @@ async def quick_schedule_modal(
             end_time_str = parsed_end
 
     return templates.TemplateResponse(
+        request,
         "partials/quick_schedule_modal.html",
         {
-            "request": request,
             "job": job,
             "date": date,
             "employees": employees,
@@ -1490,7 +1485,6 @@ async def calendar_by_month(
         Rendered ``pages/calendar.html`` template.
     """
     context = _month_context(year, month)
-    context["request"] = request
     context["title"] = "Calendar"
     today = date.today()
     context["day"] = today.day if (year == today.year and month == today.month) else 1
@@ -1507,4 +1501,4 @@ async def calendar_by_month(
     cust_ids = [customer_id] if customer_id else None
     await _inject_events(request, context, emp_ids, cust_ids)
 
-    return templates.TemplateResponse("pages/calendar.html", context)
+    return templates.TemplateResponse(request, "pages/calendar.html", context)

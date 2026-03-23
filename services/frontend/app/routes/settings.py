@@ -35,6 +35,7 @@ async def settings_page(request: Request) -> HTMLResponse:
         HTMLResponse: The rendered settings page.
     """
     return templates.TemplateResponse(
+        request,
         "pages/settings.html",
-        {"request": request, "title": "Settings"},
+        {"title": "Settings"},
     )

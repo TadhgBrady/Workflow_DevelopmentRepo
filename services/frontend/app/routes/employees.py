@@ -24,9 +24,9 @@ async def employees_page(request: Request) -> HTMLResponse:
     to the /api/employees proxy endpoints.
     """
     return templates.TemplateResponse(
+        request,
         "pages/employees.html",
         {
-            "request": request,
             "title": "Employees",
         },
     )

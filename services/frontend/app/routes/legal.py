@@ -24,10 +24,10 @@ router = APIRouter(tags=["legal"])
 @router.get("/privacy", response_class=HTMLResponse)
 async def privacy_policy(request: Request) -> HTMLResponse:
     """Render the Privacy Policy page."""
-    return templates.TemplateResponse("pages/privacy.html", {"request": request})
+    return templates.TemplateResponse(request, "pages/privacy.html")
 
 
 @router.get("/terms", response_class=HTMLResponse)
 async def terms_of_service(request: Request) -> HTMLResponse:
     """Render the Terms of Service page."""
-    return templates.TemplateResponse("pages/terms.html", {"request": request})
+    return templates.TemplateResponse(request, "pages/terms.html")

@@ -32,9 +32,9 @@ async def customers_page(request: Request) -> HTMLResponse:
     component, which calls ``/api/customers`` (proxied to customer-bl-service).
     """
     return templates.TemplateResponse(
+        request,
         "pages/customers.html",
         {
-            "request": request,
             "title": "Customers",
         },
     )
@@ -53,9 +53,9 @@ async def customer_create_modal(request: Request) -> HTMLResponse:
     Returned HTML is injected into ``#modal-container`` via hx-target.
     """
     return templates.TemplateResponse(
+        request,
         "partials/customer_modal.html",
         {
-            "request": request,
             "customer": None,
             "is_edit": False,
         },
@@ -79,9 +79,9 @@ async def customer_edit_modal(
         customer_id: Primary key of the customer to edit.
     """
     return templates.TemplateResponse(
+        request,
         "partials/customer_modal.html",
         {
-            "request": request,
             "customer": None,  # Data loaded client-side via Alpine
             "customer_id": customer_id,
             "is_edit": True,
@@ -105,9 +105,9 @@ async def customer_detail_panel(
         customer_id: Primary key of the customer.
     """
     return templates.TemplateResponse(
+        request,
         "partials/customer_detail.html",
         {
-            "request": request,
             "customer_id": customer_id,
         },
     )
@@ -126,9 +126,9 @@ async def customer_delete_confirm(
         customer_id: Primary key of the customer to delete.
     """
     return templates.TemplateResponse(
+        request,
         "partials/customer_delete_confirm.html",
         {
-            "request": request,
             "customer_id": customer_id,
         },
     )

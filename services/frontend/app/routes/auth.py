@@ -48,8 +48,9 @@ async def login_page(
         Rendered ``pages/login.html`` (standalone -- no base layout).
     """
     return templates.TemplateResponse(
+        request,
         "pages/login.html",
-        {"request": request, "title": "Sign In", "next": next},
+        {"title": "Sign In", "next": next},
     )
 
 

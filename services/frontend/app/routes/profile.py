@@ -22,4 +22,4 @@ async def profile_page(request: Request) -> HTMLResponse:
 
     Displays user information and allows password changes.
     """
-    return templates.TemplateResponse("pages/profile.html", {"request": request})
+    return templates.TemplateResponse(request, "pages/profile.html")

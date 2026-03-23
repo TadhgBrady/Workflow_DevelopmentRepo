@@ -46,9 +46,9 @@ async def admin_page(request: Request) -> Response:
         return RedirectResponse(url="/calendar", status_code=302)
 
     response = templates.TemplateResponse(
+        request,
         "pages/admin.html",
         {
-            "request": request,
             "title": "Admin Portal",
             "user_role": "superadmin",
         },

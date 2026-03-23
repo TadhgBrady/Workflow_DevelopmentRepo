@@ -40,6 +40,6 @@ async def map_page(request: Request) -> HTMLResponse:
         Rendered map.html template.
     """
     return templates.TemplateResponse(
+        request,
         "pages/map.html",
-        {"request": request},
     )
