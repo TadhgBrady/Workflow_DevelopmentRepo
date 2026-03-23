@@ -922,7 +922,7 @@ integration-tests:
       echo "Pulling cached images from registry..."
       SERVICES="nginx auth-service user-db-access-service customer-db-access-service \
         job-db-access-service user-bl-service job-bl-service customer-bl-service \
-        admin-bl-service maps-access-service frontend"
+        admin-bl-service maps-access-service notification-service frontend"
 
       for SERVICE in $SERVICES; do
         docker pull "$IMAGE_TAG:$SERVICE-latest" 2>/dev/null || echo "  ⚠️  No cached image for $SERVICE (first build)"
@@ -1046,7 +1046,7 @@ integration-tests-main:
       echo "========================================="
       SERVICES="nginx auth-service user-db-access-service customer-db-access-service \
         job-db-access-service user-bl-service job-bl-service customer-bl-service \
-        admin-bl-service maps-access-service frontend"
+        admin-bl-service maps-access-service notification-service frontend"
 
       for SERVICE in $SERVICES; do
         echo "Pulling: $IMAGE_TAG:$SERVICE-rc"
@@ -1281,7 +1281,7 @@ build-scan:
     - |
       SERVICES="nginx auth-service user-db-access-service customer-db-access-service \
         job-db-access-service user-bl-service job-bl-service customer-bl-service \
-        admin-bl-service maps-access-service frontend"
+        admin-bl-service maps-access-service notification-service migration-runner frontend"
 
       # ── Phase 0: PULL cached images for faster builds ──
       echo "========================================="
@@ -1523,7 +1523,7 @@ push-images:
     - |
       SERVICES="nginx auth-service user-db-access-service customer-db-access-service \
         job-db-access-service user-bl-service job-bl-service customer-bl-service \
-        admin-bl-service maps-access-service frontend"
+        admin-bl-service maps-access-service notification-service migration-runner frontend"
 
       # ── Authenticate to registry ──
       echo "========================================="
