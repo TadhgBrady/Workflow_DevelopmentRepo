@@ -915,7 +915,9 @@ async def calendar_container(
     cust_ids = _parse_ids(customer_ids)
     await _inject_events(request, context, emp_ids, cust_ids)
 
-    return templates.TemplateResponse(request, "partials/calendar_container.html", context)
+    return templates.TemplateResponse(
+        request, "partials/calendar_container.html", context
+    )
 
 
 @router.get("/calendar/grid", response_class=HTMLResponse)
@@ -1209,7 +1211,9 @@ async def day_timeline_view(
         "nav_today_url": f"/calendar/day-view/{today.isoformat()}",
     }
 
-    return templates.TemplateResponse(request, "partials/calendar_day_timeline.html", context)
+    return templates.TemplateResponse(
+        request, "partials/calendar_day_timeline.html", context
+    )
 
 
 @router.get("/calendar/day/{date_str}", response_class=HTMLResponse)
