@@ -27,22 +27,12 @@ from typing import Any
 import httpx
 from fastapi import Request
 
+from common.config import settings
+
 logger = logging.getLogger(__name__)
 
 # Shared async HTTP client — connection-pooled, 10-second timeout.
 _http_client = httpx.AsyncClient(timeout=10.0)
-
-# Base URL of job-bl-service (Docker internal DNS).
-_JOB_BL_URL = "http://job-bl-service:8006"
-
-# Base URL of user-bl-service (Docker internal DNS).
-_USER_BL_URL = "http://user-bl-service:8004"
-
-# Base URL of customer-bl-service (Docker internal DNS).
-_CUSTOMER_BL_URL = "http://customer-bl-service:8007"
-
-# Base URL of auth-service (Docker internal DNS).
-_AUTH_SERVICE_URL = "http://auth-service:8005"
 
 # Cookie names — must match ``api_proxy.py``.
 _ACCESS_COOKIE = "wp_access_token"
@@ -112,7 +102,7 @@ async def _ensure_auth(request: Request) -> dict[str, str]:
 
     try:
         resp = await _http_client.post(
-            f"{_AUTH_SERVICE_URL}/api/v1/auth/refresh",
+            f"{settings.auth_service_url}/api/v1/auth/refresh",
             json={"refresh_token": refresh_token},
             headers={"Content-Type": "application/json"},
         )
@@ -208,7 +198,7 @@ async def get_current_user(request: Request) -> dict[str, Any] | None:
 
     try:
         resp = await _http_client.get(
-            f"{_AUTH_SERVICE_URL}/api/v1/auth/me",
+            f"{settings.auth_service_url}/api/v1/auth/me",
             headers=headers,
         )
         if resp.status_code == 200:
@@ -246,7 +236,7 @@ async def fetch_calendar_events(
     """
     try:
         response = await _http_client.get(
-            f"{_JOB_BL_URL}/api/v1/jobs/calendar",
+            f"{settings.job_bl_service_url}/api/v1/jobs/calendar",
             params={
                 "start_date": start_date.isoformat(),
                 "end_date": end_date.isoformat(),
@@ -316,7 +306,7 @@ async def fetch_unscheduled_jobs(
     """
     try:
         response = await _http_client.get(
-            f"{_JOB_BL_URL}/api/v1/jobs/queue",
+            f"{settings.job_bl_service_url}/api/v1/jobs/queue",
             headers=await _ensure_auth(request),
         )
         if response.status_code == 200:
@@ -351,7 +341,7 @@ async def fetch_job_detail(
     """
     try:
         response = await _http_client.get(
-            f"{_JOB_BL_URL}/api/v1/jobs/{job_id}",
+            f"{settings.job_bl_service_url}/api/v1/jobs/{job_id}",
             headers=await _ensure_auth(request),
         )
         if response.status_code == 200:
@@ -387,7 +377,7 @@ async def fetch_employees(
     """
     try:
         response = await _http_client.get(
-            f"{_USER_BL_URL}/api/v1/employees",
+            f"{settings.user_bl_service_url}/api/v1/employees",
             headers=await _ensure_auth(request),
         )
         if response.status_code == 200:
@@ -419,7 +409,7 @@ async def fetch_company(
     """
     try:
         response = await _http_client.get(
-            f"{_USER_BL_URL}/api/v1/company",
+            f"{settings.user_bl_service_url}/api/v1/company",
             headers=await _ensure_auth(request),
         )
         if response.status_code == 200:
@@ -454,7 +444,7 @@ async def fetch_customers(
     """
     try:
         response = await _http_client.get(
-            f"{_CUSTOMER_BL_URL}/api/v1/customers",
+            f"{settings.customer_bl_service_url}/api/v1/customers",
             headers=await _ensure_auth(request),
         )
         if response.status_code == 200:
