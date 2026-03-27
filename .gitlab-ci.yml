@@ -1868,8 +1868,8 @@ trigger-deploy:
     branch: main
     strategy: depend
   variables:
-    IMAGE_TAG: $IMAGE_TAG
-    IMAGE_VERSION: $IMAGE_VERSION
+    IMAGE_TAG: $CI_REGISTRY_IMAGE
+    IMAGE_VERSION: $CI_COMMIT_SHORT_SHA
     SOURCE_COMMIT: $CI_COMMIT_SHA
     SOURCE_BRANCH: $CI_COMMIT_BRANCH
   rules:
