@@ -10,6 +10,44 @@ from unittest.mock import AsyncMock, patch
 from fastapi.testclient import TestClient
 
 
+class TestRootRoute:
+    """Test suite for the bare root route."""
+
+    def test_root_redirects_unauthenticated_to_login(
+        self, client: TestClient
+    ) -> None:
+        """Test that unauthenticated users are sent to /login."""
+        response = client.get("/", follow_redirects=False)
+        assert response.status_code == 302
+        assert "/login" in response.headers.get("location", "")
+
+    @patch(
+        "app.service_client.get_current_user",
+        new_callable=AsyncMock,
+        return_value={"role": "owner", "owner_id": 1},
+    )
+    def test_root_redirects_authenticated_user_to_calendar(
+        self, _mock: AsyncMock, client: TestClient
+    ) -> None:
+        """Test that authenticated non-superadmins are sent to /calendar."""
+        response = client.get("/", follow_redirects=False)
+        assert response.status_code == 302
+        assert "/calendar" in response.headers.get("location", "")
+
+    @patch(
+        "app.service_client.get_current_user",
+        new_callable=AsyncMock,
+        return_value={"role": "superadmin"},
+    )
+    def test_root_redirects_superadmin_to_admin(
+        self, _mock: AsyncMock, client: TestClient
+    ) -> None:
+        """Test that superadmins are sent to /admin."""
+        response = client.get("/", follow_redirects=False)
+        assert response.status_code == 302
+        assert "/admin" in response.headers.get("location", "")
+
+
 class TestLoginPage:
     """Test suite for the /login page."""
 

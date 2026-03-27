@@ -1242,6 +1242,14 @@ build-scan:
     BUILDKIT_PROGRESS: "plain"
   before_script: []  # Override default — Docker job, not Python
   script:
+    - |
+      if [ -f scripts/seed-demo-data.sql ]; then
+        cp scripts/seed-demo-data.sql services/migration-runner/
+        echo "✅ Copied seed-demo-data.sql into migration-runner build context"
+      else
+        echo "⚠️  scripts/seed-demo-data.sql not found; migration-runner image will be built without demo seed data"
+      fi
+
     # Auto-detect Docker endpoint (host socket vs DinD service)
     - |
       if docker info >/dev/null 2>&1; then

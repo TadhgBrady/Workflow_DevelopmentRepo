@@ -137,11 +137,14 @@ _health_checker = HealthChecker("frontend", "1.0.0")
 async def index(request: Request) -> RedirectResponse:
     """Redirect the bare root URL based on user role.
 
-    Superadmins are sent to ``/admin``; all others to ``/calendar``.
+    Unauthenticated users are sent to ``/login``. Superadmins are sent to
+    ``/admin``; other authenticated users go to ``/calendar``.
     """
     from app.service_client import get_current_user
 
     user = await get_current_user(request)
+    if not user:
+        return RedirectResponse(url="/login", status_code=302)
     if user and user.get("role") == "superadmin":
         return RedirectResponse(url="/admin", status_code=302)
     return RedirectResponse(url="/calendar", status_code=302)

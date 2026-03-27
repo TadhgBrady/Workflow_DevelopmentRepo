@@ -235,10 +235,10 @@ class TestCustomersNavigation:
         assert "Workflow Platform" in response.text
 
     def test_redirect_root_does_not_go_to_customers(self, client: TestClient) -> None:
-        """Root / should redirect to /calendar, not /customers."""
+        """Root / should redirect to /login, not /customers."""
         response = client.get("/", follow_redirects=False)
         assert response.status_code == 302
-        assert "/calendar" in response.headers["location"]
+        assert "/login" in response.headers["location"]
 
 
 # ==============================================================================

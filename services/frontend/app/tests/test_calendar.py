@@ -147,44 +147,44 @@ class TestCalendarPage:
 
     def test_calendar_page_returns_200(self, client: TestClient) -> None:
         """Calendar page loads successfully."""
-        response = client.get("/")
+        response = client.get("/calendar")
         assert response.status_code == 200
 
     def test_page_contains_calendar_container(self, client: TestClient) -> None:
         """Page contains the HTMX swap target ``#calendar-container``."""
-        response = client.get("/")
+        response = client.get("/calendar")
         assert response.status_code == 200
         assert "calendar-container" in response.text
 
     def test_calendar_page_contains_calendar_grid(self, client: TestClient) -> None:
         """Page contains the calendar grid inside the container."""
-        response = client.get("/")
+        response = client.get("/calendar")
         assert response.status_code == 200
         assert "calendar-grid" in response.text
 
     def test_calendar_page_contains_job_queue(self, client: TestClient) -> None:
         """Page contains the job queue sidebar."""
-        response = client.get("/")
+        response = client.get("/calendar")
         assert response.status_code == 200
         assert "job-queue" in response.text
 
     def test_calendar_page_contains_htmx_attributes(self, client: TestClient) -> None:
         """Page has HTMX integration on navigation buttons."""
-        response = client.get("/")
+        response = client.get("/calendar")
         assert response.status_code == 200
         assert "hx-get" in response.text
         assert "hx-target" in response.text
 
     def test_calendar_page_contains_alpine_component(self, client: TestClient) -> None:
         """Page has Alpine.js ``calendarApp`` component."""
-        response = client.get("/")
+        response = client.get("/calendar")
         assert response.status_code == 200
         assert "x-data" in response.text
         assert "calendarApp" in response.text
 
     def test_calendar_page_contains_status_legend(self, client: TestClient) -> None:
         """Page renders the status colour legend."""
-        response = client.get("/")
+        response = client.get("/calendar")
         assert response.status_code == 200
         assert "Pending" in response.text
         assert "Scheduled" in response.text
@@ -199,7 +199,7 @@ class TestCalendarPage:
 
     def test_calendar_page_contains_view_switcher(self, client: TestClient) -> None:
         """Page renders Month / Week / Day view switcher buttons."""
-        response = client.get("/")
+        response = client.get("/calendar")
         assert response.status_code == 200
         assert "Month" in response.text
         assert "Week" in response.text
@@ -207,7 +207,7 @@ class TestCalendarPage:
 
     def test_calendar_page_contains_new_job_button(self, client: TestClient) -> None:
         """Page renders a 'New Job' button wired to the modal."""
-        response = client.get("/")
+        response = client.get("/calendar")
         assert response.status_code == 200
         assert "New Job" in response.text
         assert "/calendar/job-modal" in response.text
@@ -1256,19 +1256,19 @@ class TestHxBoostTransitions:
 
     def test_body_has_hx_boost(self, client: TestClient) -> None:
         """``<body>`` tag includes ``hx-boost="true"``."""
-        response = client.get("/")
+        response = client.get("/calendar")
         assert response.status_code == 200
         assert 'hx-boost="true"' in response.text
 
     def test_view_transition_meta_tag(self, client: TestClient) -> None:
         """``<head>`` contains the View Transitions API meta tag."""
-        response = client.get("/")
+        response = client.get("/calendar")
         assert response.status_code == 200
         assert 'name="view-transition"' in response.text
 
     def test_logout_disables_hx_boost(self, client: TestClient) -> None:
         """Logout link opts out of hx-boost to force a full redirect."""
-        response = client.get("/")
+        response = client.get("/calendar")
         assert response.status_code == 200
         # The logout link should contain hx-boost="false"
         text = response.text

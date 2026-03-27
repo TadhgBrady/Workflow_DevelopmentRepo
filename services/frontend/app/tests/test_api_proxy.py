@@ -75,9 +75,10 @@ class TestHealthCheck:
         assert data["status"] == "healthy"
 
     def test_root_redirects_to_calendar(self, client: TestClient):
-        """Test that root path shows calendar."""
-        response = client.get("/")
-        assert response.status_code == 200
+        """Test that unauthenticated root requests redirect to login."""
+        response = client.get("/", follow_redirects=False)
+        assert response.status_code == 302
+        assert "/login" in response.headers.get("location", "")
 
 
 class TestAuthProxy:
