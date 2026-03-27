@@ -1714,9 +1714,15 @@ update-manifests:
       echo "========================================="
       echo ""
 
-      # Construct deployment repo URL using CI_JOB_TOKEN (automatically provided by GitLab)
-      # GitLab CI/CD variables don't expand other variables, so we do it here
-      DEPLOY_REPO_URL="https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.comp.dkit.ie/finalproject/Prototypes/yr4-projectdeploymentrepo.git"
+      # Construct deployment repo URL — prefer GITLAB_API_TOKEN, fall back to CI_JOB_TOKEN
+      # CI_JOB_TOKEN requires: deployment repo > Settings > CI/CD > Job token permissions
+      #   → add this project (yr4-projectdevelopmentrepo) with write access
+      # GITLAB_API_TOKEN: project/group token with write_repository scope (set in CI/CD vars)
+      if [ -n "$GITLAB_API_TOKEN" ]; then
+        DEPLOY_REPO_URL="https://oauth2:${GITLAB_API_TOKEN}@gitlab.comp.dkit.ie/finalproject/Prototypes/yr4-projectdeploymentrepo.git"
+      else
+        DEPLOY_REPO_URL="https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.comp.dkit.ie/finalproject/Prototypes/yr4-projectdeploymentrepo.git"
+      fi
       DEPLOY_REPO_BRANCH="${DEPLOY_REPO_BRANCH:-main}"
 
       echo "Image tag: $IMAGE_TAG:*-$IMAGE_VERSION"
@@ -1800,7 +1806,17 @@ update-manifests:
         git commit -m "$COMMIT_MSG"
 
         # Push to the deployment repo
-        git push origin "${DEPLOY_REPO_BRANCH:-main}"
+        git push origin "${DEPLOY_REPO_BRANCH:-main}" || {
+          echo ""
+          echo "❌ Failed to push to deployment repo (403 / permission denied)"
+          echo ""
+          echo "FIX: Go to yr4-projectdeploymentrepo > Settings > CI/CD > Job token permissions"
+          echo "     → Add 'finalproject/Prototypes/yr4-projectdevelopmentrepo' with write access"
+          echo ""
+          echo "OR: Create a project access token with write_repository scope and set"
+          echo "    GITLAB_API_TOKEN as a CI/CD variable in yr4-projectdevelopmentrepo"
+          exit 1
+        }
 
         echo "✅ Changes pushed to deployment repository"
         echo ""
