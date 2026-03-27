@@ -13,9 +13,7 @@ from fastapi.testclient import TestClient
 class TestRootRoute:
     """Test suite for the bare root route."""
 
-    def test_root_redirects_unauthenticated_to_login(
-        self, client: TestClient
-    ) -> None:
+    def test_root_redirects_unauthenticated_to_login(self, client: TestClient) -> None:
         """Test that unauthenticated users are sent to /login."""
         response = client.get("/", follow_redirects=False)
         assert response.status_code == 302
