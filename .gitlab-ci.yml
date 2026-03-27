@@ -1744,21 +1744,17 @@ update-manifests:
       if [ -f "$DEV_KUSTOMIZE" ]; then
         echo "Found: $DEV_KUSTOMIZE"
 
-        # Extract current tag from kustomization.yaml
-        CURRENT_TAG=$(grep -A 1 "name: bencev04/4th-year-proj-tadgh-bence" "$DEV_KUSTOMIZE" | grep "newTag:" | awk '{print $2}' || echo "unknown")
-        echo "Current tag: $CURRENT_TAG"
-        echo "New tag: $IMAGE_VERSION"
+        # Extract current version from kustomization.yaml
+        CURRENT_TAG=$(grep "app.kubernetes.io/version:" "$DEV_KUSTOMIZE" | head -1 | awk -F'"' '{print $2}' || echo "unknown")
+        echo "Current version: $CURRENT_TAG"
+        echo "New version: $IMAGE_VERSION"
 
-        # Update the newTag field for the dev image
-        if grep -q "newTag:" "$DEV_KUSTOMIZE"; then
-          # Update existing newTag
-          sed -i "/name: bencev04\/4th-year-proj-tadgh-bence/,/newTag:/{
-            /newTag:/ s/.*/    newTag: $IMAGE_VERSION/
-          }" "$DEV_KUSTOMIZE"
-        else
-          # Add newTag if it doesn't exist
-          sed -i "/name: bencev04\/4th-year-proj-tadgh-bence/a\\    newTag: $IMAGE_VERSION" "$DEV_KUSTOMIZE"
-        fi
+        # Update the version label for GitOps tracking
+        # NOTE: Kustomize 'images:' with newTag cannot handle per-service tags
+        # (all services share the same image name with different tag prefixes).
+        # Actual image pinning to specific versions happens at deploy time via
+        # sed in the deploy-staging / deploy-production jobs.
+        sed -i "s|app.kubernetes.io/version: .*|app.kubernetes.io/version: \"$IMAGE_VERSION\"|" "$DEV_KUSTOMIZE"
 
         echo "✅ Updated dev environment"
       else
