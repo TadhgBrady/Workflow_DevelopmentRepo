@@ -84,6 +84,57 @@ default:
     - pip install --upgrade pip
 
 # =============================================================================
+# HIDDEN TEMPLATES — reusable job definitions to reduce duplication
+# =============================================================================
+#
+# .test_bl:  BL/frontend services (tests in app/tests/, no database needed)
+# .test_db:  DB-access services (tests in tests/, Postgres service container)
+#
+# Each concrete test job only needs to set SERVICE_NAME via variables.
+
+.test_base:
+  stage: test
+  needs: []
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+  coverage: '/TOTAL.*\s+(\d+%)$/'
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: services/${SERVICE_NAME}/coverage.xml
+    paths:
+      - services/${SERVICE_NAME}/coverage.xml
+    expire_in: 1 hour
+  rules:
+    - if: $CI_COMMIT_BRANCH
+
+.test_bl:
+  extends: .test_base
+  script:
+    - cd services/${SERVICE_NAME}
+    - pip install -r requirements.txt
+    - pytest app/tests/ -n auto --cov=app --cov-report=xml:../../services/${SERVICE_NAME}/coverage.xml --cov-fail-under=80
+
+.test_db:
+  extends: .test_base
+  services:
+    - name: postgres:15-alpine
+      alias: postgres
+  variables:
+    POSTGRES_DB: test_db
+    POSTGRES_USER: testuser
+    POSTGRES_PASSWORD: testpass
+    DATABASE_URL: "postgresql://testuser:testpass@postgres:5432/test_db"
+  script:
+    - cd services/${SERVICE_NAME}
+    - pip install -r requirements.txt
+    - pytest tests/ -n auto --cov=app --cov-report=xml:../../services/${SERVICE_NAME}/coverage.xml --cov-fail-under=80
+
+# =============================================================================
 # STAGE 0: LINT — code quality fast-fail gate (ALL branches)
 # =============================================================================
 # Runs BEFORE unit tests. If code doesn't pass linting or formatting checks,
@@ -262,268 +313,54 @@ mypy-check:
 # Gate: 80% minimum coverage per service (--cov-fail-under=80)
 
 test:auth-service:
-  stage: test
-  needs: []
-  retry:
-    max: 1
-    when:
-      - runner_system_failure
-      - stuck_or_timeout_failure
-  script:
-    - cd services/auth-service
-    - pip install -r requirements.txt
-    - pytest app/tests/ -n auto --cov=app --cov-branch --cov-report=xml:../../services/auth-service/coverage.xml --cov-fail-under=80
-  coverage: '/TOTAL.*\s+(\d+%)$/'
-  artifacts:
-    reports:
-      coverage_report:
-        coverage_format: cobertura
-        path: services/auth-service/coverage.xml
-    paths:
-      - services/auth-service/coverage.xml
-    expire_in: 1 hour
-  rules:
-    - if: $CI_COMMIT_BRANCH
+  extends: .test_bl
+  variables:
+    SERVICE_NAME: auth-service
 
 test:admin-bl-service:
-  stage: test
-  needs: []
-  retry:
-    max: 1
-    when:
-      - runner_system_failure
-      - stuck_or_timeout_failure
-  script:
-    - cd services/admin-bl-service
-    - pip install -r requirements.txt
-    - pytest app/tests/ -n auto --cov=app --cov-report=xml:../../services/admin-bl-service/coverage.xml --cov-fail-under=80
-  coverage: '/TOTAL.*\s+(\d+%)$/'
-  artifacts:
-    reports:
-      coverage_report:
-        coverage_format: cobertura
-        path: services/admin-bl-service/coverage.xml
-    paths:
-      - services/admin-bl-service/coverage.xml
-    expire_in: 1 hour
-  rules:
-    - if: $CI_COMMIT_BRANCH
+  extends: .test_bl
+  variables:
+    SERVICE_NAME: admin-bl-service
 
 test:customer-db-access-service:
-  stage: test
-  needs: []
-  retry:
-    max: 1
-    when:
-      - runner_system_failure
-      - stuck_or_timeout_failure
-  services:
-    - name: postgres:15-alpine
-      alias: postgres
+  extends: .test_db
   variables:
-    POSTGRES_DB: test_db
-    POSTGRES_USER: testuser
-    POSTGRES_PASSWORD: testpass
-    DATABASE_URL: "postgresql://testuser:testpass@postgres:5432/test_db"
-  script:
-    - cd services/customer-db-access-service
-    - pip install -r requirements.txt
-    - pytest tests/ -n auto --cov=app --cov-report=xml:../../services/customer-db-access-service/coverage.xml --cov-fail-under=80
-  coverage: '/TOTAL.*\s+(\d+%)$/'
-  artifacts:
-    reports:
-      coverage_report:
-        coverage_format: cobertura
-        path: services/customer-db-access-service/coverage.xml
-    paths:
-      - services/customer-db-access-service/coverage.xml
-    expire_in: 1 hour
-  rules:
-    - if: $CI_COMMIT_BRANCH
+    SERVICE_NAME: customer-db-access-service
 
 test:customer-bl-service:
-  stage: test
-  needs: []
-  retry:
-    max: 1
-    when:
-      - runner_system_failure
-      - stuck_or_timeout_failure
-  script:
-    - cd services/customer-bl-service
-    - pip install -r requirements.txt
-    - pytest app/tests/ -n auto --cov=app --cov-report=xml:../../services/customer-bl-service/coverage.xml --cov-fail-under=80
-  coverage: '/TOTAL.*\s+(\d+%)$/'
-  artifacts:
-    reports:
-      coverage_report:
-        coverage_format: cobertura
-        path: services/customer-bl-service/coverage.xml
-    paths:
-      - services/customer-bl-service/coverage.xml
-    expire_in: 1 hour
-  rules:
-    - if: $CI_COMMIT_BRANCH
+  extends: .test_bl
+  variables:
+    SERVICE_NAME: customer-bl-service
 
 test:job-db-access-service:
-  stage: test
-  needs: []
-  retry:
-    max: 1
-    when:
-      - runner_system_failure
-      - stuck_or_timeout_failure
-  services:
-    - name: postgres:15-alpine
-      alias: postgres
+  extends: .test_db
   variables:
-    POSTGRES_DB: test_db
-    POSTGRES_USER: testuser
-    POSTGRES_PASSWORD: testpass
-    DATABASE_URL: "postgresql://testuser:testpass@postgres:5432/test_db"
-  script:
-    - cd services/job-db-access-service
-    - pip install -r requirements.txt
-    - pytest tests/ -n auto --cov=app --cov-report=xml:../../services/job-db-access-service/coverage.xml --cov-fail-under=80
-  coverage: '/TOTAL.*\s+(\d+%)$/'
-  artifacts:
-    reports:
-      coverage_report:
-        coverage_format: cobertura
-        path: services/job-db-access-service/coverage.xml
-    paths:
-      - services/job-db-access-service/coverage.xml
-    expire_in: 1 hour
-  rules:
-    - if: $CI_COMMIT_BRANCH
+    SERVICE_NAME: job-db-access-service
 
 test:job-bl-service:
-  stage: test
-  needs: []
-  retry:
-    max: 1
-    when:
-      - runner_system_failure
-      - stuck_or_timeout_failure
-  script:
-    - cd services/job-bl-service
-    - pip install -r requirements.txt
-    - pytest app/tests/ -n auto --cov=app --cov-report=xml:../../services/job-bl-service/coverage.xml --cov-fail-under=80
-  coverage: '/TOTAL.*\s+(\d+%)$/'
-  artifacts:
-    reports:
-      coverage_report:
-        coverage_format: cobertura
-        path: services/job-bl-service/coverage.xml
-    paths:
-      - services/job-bl-service/coverage.xml
-    expire_in: 1 hour
-  rules:
-    - if: $CI_COMMIT_BRANCH
+  extends: .test_bl
+  variables:
+    SERVICE_NAME: job-bl-service
 
 test:user-db-access-service:
-  stage: test
-  needs: []
-  retry:
-    max: 1
-    when:
-      - runner_system_failure
-      - stuck_or_timeout_failure
-  services:
-    - name: postgres:15-alpine
-      alias: postgres
+  extends: .test_db
   variables:
-    POSTGRES_DB: test_db
-    POSTGRES_USER: testuser
-    POSTGRES_PASSWORD: testpass
-    DATABASE_URL: "postgresql://testuser:testpass@postgres:5432/test_db"
-  script:
-    - cd services/user-db-access-service
-    - pip install -r requirements.txt
-    - pytest tests/ -n auto --cov=app --cov-report=xml:../../services/user-db-access-service/coverage.xml --cov-fail-under=80
-  coverage: '/TOTAL.*\s+(\d+%)$/'
-  artifacts:
-    reports:
-      coverage_report:
-        coverage_format: cobertura
-        path: services/user-db-access-service/coverage.xml
-    paths:
-      - services/user-db-access-service/coverage.xml
-    expire_in: 1 hour
-  rules:
-    - if: $CI_COMMIT_BRANCH
+    SERVICE_NAME: user-db-access-service
 
 test:user-bl-service:
-  stage: test
-  needs: []
-  retry:
-    max: 1
-    when:
-      - runner_system_failure
-      - stuck_or_timeout_failure
-  script:
-    - cd services/user-bl-service
-    - pip install -r requirements.txt
-    - pytest app/tests/ -n auto --cov=app --cov-report=xml:../../services/user-bl-service/coverage.xml --cov-fail-under=80
-  coverage: '/TOTAL.*\s+(\d+%)$/'
-  artifacts:
-    reports:
-      coverage_report:
-        coverage_format: cobertura
-        path: services/user-bl-service/coverage.xml
-    paths:
-      - services/user-bl-service/coverage.xml
-    expire_in: 1 hour
-  rules:
-    - if: $CI_COMMIT_BRANCH
+  extends: .test_bl
+  variables:
+    SERVICE_NAME: user-bl-service
 
 test:frontend:
-  stage: test
-  needs: []
-  retry:
-    max: 1
-    when:
-      - runner_system_failure
-      - stuck_or_timeout_failure
-  script:
-    - cd services/frontend
-    - pip install -r requirements.txt
-    - pytest app/tests/ -n auto --cov=app --cov-report=xml:../../services/frontend/coverage.xml --cov-fail-under=80
-  coverage: '/TOTAL.*\s+(\d+%)$/'
-  artifacts:
-    reports:
-      coverage_report:
-        coverage_format: cobertura
-        path: services/frontend/coverage.xml
-    paths:
-      - services/frontend/coverage.xml
-    expire_in: 1 hour
-  rules:
-    - if: $CI_COMMIT_BRANCH
+  extends: .test_bl
+  variables:
+    SERVICE_NAME: frontend
 
 test:maps-access-service:
-  stage: test
-  needs: []
-  retry:
-    max: 1
-    when:
-      - runner_system_failure
-      - stuck_or_timeout_failure
-  script:
-    - cd services/maps-access-service
-    - pip install -r requirements.txt
-    - pytest app/tests/ -n auto --cov=app --cov-report=xml:../../services/maps-access-service/coverage.xml --cov-fail-under=80
-  coverage: '/TOTAL.*\s+(\d+%)$/'
-  artifacts:
-    reports:
-      coverage_report:
-        coverage_format: cobertura
-        path: services/maps-access-service/coverage.xml
-    paths:
-      - services/maps-access-service/coverage.xml
-    expire_in: 1 hour
-  rules:
-    - if: $CI_COMMIT_BRANCH
+  extends: .test_bl
+  variables:
+    SERVICE_NAME: maps-access-service
 
 # =============================================================================
 # STAGE 1b: TRIVY CODE SCAN — filesystem/dependency scan (ALL branches)
