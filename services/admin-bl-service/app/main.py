@@ -16,7 +16,6 @@ reads/writes audit logs through its own service client.
 Port: 8008 (internal only, routed via NGINX).
 """
 
-import logging
 import os
 import sys
 from collections.abc import AsyncGenerator
@@ -24,15 +23,27 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).parent.parent.parent / "shared"))
+
+# Configure structured logging BEFORE importing FastAPI/Uvicorn
+from common.logging_config import configure_logging, get_logger
+
+configure_logging(
+    service_name="admin-bl-service",
+    level=os.environ.get("LOG_LEVEL", "INFO"),
+    environment=os.environ.get("ENVIRONMENT", "development"),
+    version="1.0.0",
+)
+
+logger = get_logger(__name__)
+
+# Now import FastAPI and other dependencies
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "shared"))
 from common.schemas import HealthResponse
 
 from .api.routes import router
-
-logger = logging.getLogger(__name__)
 
 
 # ==============================================================================

@@ -6,13 +6,25 @@ Authenticates via auth-service and delegates persistence to
 customer-db-access-service.
 """
 
-import logging
 import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "shared"))
 
+# Configure structured logging BEFORE importing FastAPI/Uvicorn
+from common.logging_config import configure_logging, get_logger
+
+configure_logging(
+    service_name="customer-bl-service",
+    level=os.environ.get("LOG_LEVEL", "INFO"),
+    environment=os.environ.get("ENVIRONMENT", "development"),
+    version="1.0.0",
+)
+
+_logger = get_logger(__name__)
+
+# Now import FastAPI and other dependencies
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -21,8 +33,6 @@ from common.exceptions import BaseServiceException
 from common.redis import close_redis
 
 from .api.routes import router
-
-_logger = logging.getLogger(__name__)
 
 _debug = os.environ.get("DEBUG", "false").lower() in ("true", "1", "yes")
 

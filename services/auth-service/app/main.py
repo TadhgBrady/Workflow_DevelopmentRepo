@@ -6,7 +6,6 @@ login, JWT issuance, token refresh / revocation, and multi-tenant
 access-control primitives.
 """
 
-import logging
 import os
 import sys
 from pathlib import Path
@@ -14,6 +13,19 @@ from pathlib import Path
 # Add shared module to path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "shared"))
 
+# Configure structured logging BEFORE importing FastAPI/Uvicorn
+from common.logging_config import configure_logging, get_logger
+
+configure_logging(
+    service_name="auth-service",
+    level=os.environ.get("LOG_LEVEL", "INFO"),
+    environment=os.environ.get("ENVIRONMENT", "development"),
+    version="1.0.0",
+)
+
+_logger = get_logger(__name__)
+
+# Now import FastAPI and other dependencies
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -25,8 +37,6 @@ from common.exceptions import BaseServiceException
 from common.redis import close_redis
 
 from .api.routes import close_http_client, init_http_client, limiter, router
-
-_logger = logging.getLogger(__name__)
 
 # Disable OpenAPI docs outside of development
 _debug = os.environ.get("DEBUG", "false").lower() in ("true", "1", "yes")

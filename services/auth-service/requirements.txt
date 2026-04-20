@@ -28,6 +28,8 @@ python-multipart>=0.0.22
 httpx>=0.26.0
 slowapi>=0.1.9
 
+# Structured logging for Kibana
+python-json-logger>=2.0.0
 # Testing
 pytest>=7.4.0,<9.0.0  # pytest 9.x has compatibility issues with pytest-asyncio 0.21.x
 pytest-asyncio==0.21.2  # Use 0.21.x for stable asyncio_mode=auto support

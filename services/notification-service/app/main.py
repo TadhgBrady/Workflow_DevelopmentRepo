@@ -1,13 +1,23 @@
 import asyncio
-import logging
 import os
 import sys
 from pathlib import Path
 
-logging.basicConfig(level=logging.INFO, format="%(levelname)s:%(name)s: %(message)s")
-
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "shared"))
 
+# Configure structured logging BEFORE importing FastAPI/Uvicorn
+from common.logging_config import configure_logging, get_logger
+
+configure_logging(
+    service_name="notification-service",
+    level=os.environ.get("LOG_LEVEL", "INFO"),
+    environment=os.environ.get("ENVIRONMENT", "development"),
+    version="1.0.0",
+)
+
+logger = get_logger(__name__)
+
+# Now import FastAPI and other dependencies
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -19,8 +29,6 @@ from .api.routes import router
 from .api.webhooks import router as webhook_router
 from .logic.scheduler import scheduler_loop
 from .service_client import close_http_client, init_http_client
-
-logger = logging.getLogger(__name__)
 
 _debug = os.environ.get("DEBUG", "false").lower() in ("true", "1", "yes")
 

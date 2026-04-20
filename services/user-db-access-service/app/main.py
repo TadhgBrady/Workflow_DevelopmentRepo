@@ -11,6 +11,17 @@ from pathlib import Path
 # Add shared module to path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
 
+# Configure structured logging BEFORE importing FastAPI/Uvicorn
+from common.logging_config import configure_logging
+
+configure_logging(
+    service_name="user-db-access-service",
+    level=os.environ.get("LOG_LEVEL", "INFO"),
+    environment=os.environ.get("ENVIRONMENT", "development"),
+    version="1.0.0",
+)
+
+# Now import FastAPI and other dependencies
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse

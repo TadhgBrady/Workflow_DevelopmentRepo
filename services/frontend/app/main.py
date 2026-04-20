@@ -20,9 +20,24 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
+
+# -- Shared package path and logging setup --
+sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
+
+# Configure structured logging BEFORE importing FastAPI/Uvicorn
+from common.logging_config import configure_logging
+
+configure_logging(
+    service_name="frontend",
+    level=os.environ.get("LOG_LEVEL", "INFO"),
+    environment=os.environ.get("ENVIRONMENT", "development"),
+    version="1.0.0",
+)
+
+# Now import FastAPI and other dependencies
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -30,9 +45,6 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response
-
-# -- Shared package path ------------------------------------------------------
-sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
 
 from common.health import HealthChecker
 from common.schemas import HealthResponse
