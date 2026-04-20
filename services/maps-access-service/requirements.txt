@@ -21,3 +21,6 @@ pytest-cov>=4.1.0
 pytest-xdist>=3.5.0  # Parallel test execution
 # Structured logging for Kibana
 python-json-logger>=2.0.0
+
+# Prometheus metrics
+prometheus-client>=0.19.0

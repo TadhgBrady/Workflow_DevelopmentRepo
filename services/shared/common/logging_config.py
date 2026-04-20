@@ -44,8 +44,8 @@ class StructuredFormatter(jsonlogger.JsonFormatter):
             "SERVICE_NAME", "unknown-service"
         )
         
-        # Rename 'levelname' to 'logging_level' for clarity
-        log_record["logging_level"] = log_record.pop("levelname", "UNKNOWN")
+        # Set logging level from the record (not from log_record which may be missing it)
+        log_record["logging_level"] = record.levelname
         
         # Add environment
         log_record["environment"] = os.environ.get("ENVIRONMENT", "development")
@@ -77,6 +77,7 @@ class StructuredFormatter(jsonlogger.JsonFormatter):
         log_record.pop("filename", None)
         log_record.pop("funcName", None)
         log_record.pop("lineno", None)
+        log_record.pop("levelname", None)  # We've renamed it to logging_level
 
 
 class ContextFilter(logging.Filter):

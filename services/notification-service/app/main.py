@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent / "shared"))
 
 # Configure structured logging BEFORE importing FastAPI/Uvicorn
 from common.logging_config import configure_logging, get_logger
+from common.metrics_config import PrometheusMiddleware, get_metrics
 
 configure_logging(
     service_name="notification-service",
@@ -47,6 +48,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept", "X-Request-ID"],
 )
+app.add_middleware(PrometheusMiddleware, service_name="notification-service")
 
 _scheduler_task: asyncio.Task | None = None
 
@@ -97,6 +99,13 @@ app.include_router(webhook_router)
 @app.get("/")
 async def root():
     return {"service": "notification-service", "version": "1.0.0", "status": "running"}
+
+
+# Metrics endpoint for Prometheus
+@app.get("/metrics")
+async def metrics():
+    """Return Prometheus metrics."""
+    return get_metrics()
 
 
 @app.get("/api/v1/health")

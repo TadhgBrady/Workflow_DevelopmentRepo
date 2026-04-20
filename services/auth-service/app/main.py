@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent / "shared"))
 
 # Configure structured logging BEFORE importing FastAPI/Uvicorn
 from common.logging_config import configure_logging, get_logger
+from common.metrics_config import PrometheusMiddleware, get_metrics
 
 configure_logging(
     service_name="auth-service",
@@ -66,6 +67,7 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type", "Accept", "X-Request-ID"],
 )
 app.add_middleware(SlowAPIMiddleware)
+app.add_middleware(PrometheusMiddleware, service_name="auth-service")
 
 
 # ==============================================================================
@@ -117,7 +119,7 @@ async def startup_event() -> None:
     Schema is managed by Alembic via the migration-runner container.
     """
     await init_http_client()
-    print("Auth Service started successfully")
+    _logger.info("Auth Service started successfully")
 
 
 @app.on_event("shutdown")
@@ -125,7 +127,7 @@ async def shutdown_event() -> None:
     """Application shutdown handler — close Redis and HTTP connections."""
     await close_http_client()
     await close_redis()
-    print("Auth Service shutting down")
+    _logger.info("Auth Service shutting down")
 
 
 # Include routers
@@ -141,3 +143,10 @@ async def root() -> dict:
         "version": "1.0.0",
         "status": "running",
     }
+
+
+# Metrics endpoint for Prometheus
+@app.get("/metrics")
+async def metrics():
+    """Return Prometheus metrics."""
+    return get_metrics()

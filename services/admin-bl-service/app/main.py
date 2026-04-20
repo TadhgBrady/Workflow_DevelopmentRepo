@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent / "shared"))
 
 # Configure structured logging BEFORE importing FastAPI/Uvicorn
 from common.logging_config import configure_logging, get_logger
+from common.metrics_config import PrometheusMiddleware, get_metrics
 
 configure_logging(
     service_name="admin-bl-service",
@@ -92,6 +93,9 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type", "Accept", "X-Request-ID"],
 )
 
+# Prometheus metrics middleware
+app.add_middleware(PrometheusMiddleware, service_name="admin-bl-service")
+
 # Include the admin router
 app.include_router(router)
 
@@ -130,3 +134,10 @@ async def root_health() -> HealthResponse:
         version="1.0.0",
         timestamp=datetime.utcnow(),
     )
+
+
+# Metrics endpoint for Prometheus
+@app.get("/metrics")
+async def metrics():
+    """Return Prometheus metrics."""
+    return get_metrics()
