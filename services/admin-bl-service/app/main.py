@@ -42,13 +42,10 @@ logger = get_logger(__name__)
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from common.metrics_config import PrometheusMiddleware, get_metrics
 from common.schemas import HealthResponse
 
 from .api.routes import router
-
-
-# ==============================================================================
-# Application Lifespan
 # ==============================================================================
 
 

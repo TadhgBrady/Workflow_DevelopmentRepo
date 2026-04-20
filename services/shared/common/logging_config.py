@@ -5,14 +5,13 @@ Provides centralized, JSON-formatted logging across all services.
 Logs include: timestamp, service name, level, message, trace_id, user_id, and more.
 """
 
-import json
 import logging
 import logging.config
 import os
 import sys
 import traceback
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any
 
 from pythonjsonlogger import jsonlogger
 
@@ -22,9 +21,9 @@ class StructuredFormatter(jsonlogger.JsonFormatter):
 
     def add_fields(
         self,
-        log_record: Dict[str, Any],
+        log_record: dict[str, Any],
         record: logging.LogRecord,
-        message_dict: Dict[str, Any],
+        message_dict: dict[str, Any],
     ) -> None:
         """
         Add custom fields to log records for better Kibana integration.
@@ -87,14 +86,7 @@ class ContextFilter(logging.Filter):
     Use set_context() to add context for the current thread/request.
     """
 
-    _context: Dict[str, Any] = {}
-
-    @classmethod
-    def set_context(cls, **kwargs: Any) -> None:
-        """Set context variables for the current request."""
-        cls._context.update(kwargs)
-
-    @classmethod
+    _context: dict[str, Any] = {}
     def clear_context(cls) -> None:
         """Clear context variables."""
         cls._context.clear()
@@ -110,9 +102,9 @@ def configure_logging(
     service_name: str,
     level: str = "INFO",
     environment: str = "development",
-    version: Optional[str] = None,
+    version: str | None = None,
     log_to_stdout: bool = True,
-    log_to_file: Optional[str] = None,
+    log_to_file: str | None = None,
 ) -> logging.Logger:
     """
     Configure structured JSON logging for a service.
@@ -201,8 +193,8 @@ def get_logger(name: str) -> logging.Logger:
 
 def set_correlation_context(
     trace_id: str,
-    user_id: Optional[str] = None,
-    tenant_id: Optional[str] = None,
+    user_id: str | None = None,
+    tenant_id: str | None = None,
 ) -> None:
     """
     Set correlation context for request tracing across services.

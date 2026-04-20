@@ -10,16 +10,9 @@ Provides centralized metrics collection for:
 """
 
 import time
-from typing import Callable
+from collections.abc import Callable
 
-from prometheus_client import (
-    Counter,
-    Gauge,
-    Histogram,
-    CollectorRegistry,
-    generate_latest,
-    REGISTRY,
-)
+from prometheus_client import Counter, Gauge, Histogram, generate_latest
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response

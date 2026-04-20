@@ -26,7 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "shared"))
 
 # Configure structured logging BEFORE importing FastAPI/Uvicorn
-from common.logging_config import configure_logging, get_logger
+from common.logging_config import configure_logging
 from common.metrics_config import PrometheusMiddleware, get_metrics
 
 configure_logging(
