@@ -716,7 +716,14 @@ integration-tests:
     COMPOSE_DOCKER_CLI_BUILD: "1"
     COMPOSE_PARALLEL_LIMIT: "10"
     BUILDKIT_PROGRESS: "plain"
-  before_script: []
+  before_script:
+    # Clean up any leftover containers/volumes from previous runs
+    - |
+      echo "🧹 Cleaning up stale containers/volumes..."
+      docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml down -v --remove-orphans 2>/dev/null || true
+      docker system prune -f --volumes 2>/dev/null || true
+      # Give the system a moment to release ports
+      sleep 2
   script:
     # Auto-detect Docker endpoint (host socket vs DinD service)
     - |
@@ -779,8 +786,9 @@ integration-tests:
       wait integration-runner
 
   after_script:
-    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml cp integration-runner:/tests/results/integration-junit.xml ./integration-junit.xml || true
-    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml logs integration-runner 2>&1 | tail -80 || true
+    # Extract test results even if containers fail
+    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml cp integration-runner:/tests/results/integration-junit.xml ./integration-junit.xml || echo "⚠️  Could not copy test results"
+    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml logs integration-runner 2>&1 | tail -80 | head -80 || true
     - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml logs --tail=100 > integration-logs.txt 2>&1 || true
     - |
       echo ""
@@ -808,7 +816,11 @@ integration-tests:
         echo "  Check integration-logs.txt artifact for details"
         echo "═══════════════════════════════════════════════════════════════"
       fi
-    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml down -v || true
+    - |
+      # Force cleanup of all containers/volumes to prevent port conflicts in subsequent runs
+      docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml down -v --remove-orphans 2>/dev/null || true
+      docker system prune -f --volumes 2>/dev/null || true
+      echo "✅ Cleanup complete"
   artifacts:
     paths:
       - integration-logs.txt
@@ -838,7 +850,14 @@ integration-tests-main:
   variables:
     DOCKER_TLS_CERTDIR: ""
     BUILDKIT_PROGRESS: "plain"
-  before_script: []
+  before_script:
+    # Clean up any leftover containers/volumes from previous runs
+    - |
+      echo "🧹 Cleaning up stale containers/volumes..."
+      docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml down -v --remove-orphans 2>/dev/null || true
+      docker system prune -f --volumes 2>/dev/null || true
+      # Give the system a moment to release ports
+      sleep 2
   script:
     # Auto-detect Docker endpoint (host socket vs DinD service)
     - |
@@ -927,8 +946,8 @@ integration-tests-main:
       wait integration-runner
 
   after_script:
-    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml -f ci/docker-compose.prebuilt.yml cp integration-runner:/tests/results/integration-junit.xml ./integration-junit.xml || true
-    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml -f ci/docker-compose.prebuilt.yml logs integration-runner 2>&1 | tail -80 || true
+    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml -f ci/docker-compose.prebuilt.yml cp integration-runner:/tests/results/integration-junit.xml ./integration-junit.xml || echo "⚠️  Could not copy test results"
+    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml -f ci/docker-compose.prebuilt.yml logs integration-runner 2>&1 | tail -80 | head -80 || true
     - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml -f ci/docker-compose.prebuilt.yml logs --tail=100 > integration-logs.txt 2>&1 || true
     - |
       echo ""
@@ -956,7 +975,11 @@ integration-tests-main:
         echo "  Check integration-logs.txt artifact for details"
         echo "═══════════════════════════════════════════════════════════════"
       fi
-    - docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml -f ci/docker-compose.prebuilt.yml down -v || true
+    - |
+      # Force cleanup of all containers/volumes to prevent port conflicts in subsequent runs
+      docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml -f ci/docker-compose.prebuilt.yml down -v --remove-orphans 2>/dev/null || true
+      docker system prune -f --volumes 2>/dev/null || true
+      echo "✅ Cleanup complete"
   artifacts:
     paths:
       - integration-logs.txt
