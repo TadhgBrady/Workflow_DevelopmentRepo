@@ -151,7 +151,7 @@ business_operation_duration_seconds = Histogram(
 class PrometheusMiddleware(BaseHTTPMiddleware):
     """
     Middleware to collect HTTP metrics for Prometheus.
-    
+
     Tracks:
     - Request count and latency
     - Request/response sizes
@@ -170,7 +170,7 @@ class PrometheusMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         start_time = time.time()
-        
+
         # Try to get request size
         request_size = 0
         try:
@@ -245,12 +245,14 @@ class PrometheusMiddleware(BaseHTTPMiddleware):
         return response
 
 
-def init_metrics(service_name: str, version: str = "1.0.0", environment: str = "development") -> None:
+def init_metrics(
+    service_name: str, version: str = "1.0.0", environment: str = "development"
+) -> None:
     """
     Initialize Prometheus metrics for a service.
-    
+
     Call this early in your application startup.
-    
+
     Args:
         service_name: Name of the service
         version: Service version
@@ -262,7 +264,7 @@ def init_metrics(service_name: str, version: str = "1.0.0", environment: str = "
         version=version,
         environment=environment,
     ).set(1)
-    
+
     # Set initial health status
     service_health_status.labels(service=service_name).set(1)
 
@@ -270,7 +272,7 @@ def init_metrics(service_name: str, version: str = "1.0.0", environment: str = "
 def get_metrics() -> bytes:
     """
     Get Prometheus metrics in text format.
-    
+
     Returns:
         Prometheus metrics as bytes
     """
@@ -279,10 +281,12 @@ def get_metrics() -> bytes:
     return generate_latest(REGISTRY)
 
 
-def record_db_query(query_type: str, table: str, duration: float, service_name: str) -> None:
+def record_db_query(
+    query_type: str, table: str, duration: float, service_name: str
+) -> None:
     """
     Record a database query metric.
-    
+
     Args:
         query_type: Type of query (SELECT, INSERT, UPDATE, DELETE)
         table: Table name
@@ -316,7 +320,7 @@ def record_business_operation(
 ) -> None:
     """
     Record a business operation metric.
-    
+
     Args:
         operation: Operation name (e.g., 'create_customer', 'schedule_job')
         status: Operation status (success, failure, error)
@@ -328,7 +332,7 @@ def record_business_operation(
         status=status,
         service=service_name,
     ).inc()
-    
+
     business_operation_duration_seconds.labels(
         operation=operation,
         service=service_name,
@@ -338,7 +342,7 @@ def record_business_operation(
 def update_service_health(healthy: bool, service_name: str) -> None:
     """
     Update service health status.
-    
+
     Args:
         healthy: True if service is healthy, False otherwise
         service_name: Service name
@@ -346,12 +350,10 @@ def update_service_health(healthy: bool, service_name: str) -> None:
     service_health_status.labels(service=service_name).set(1 if healthy else 0)
 
 
-def update_db_pool_status(
-    pool_size: int, available: int, service_name: str
-) -> None:
+def update_db_pool_status(pool_size: int, available: int, service_name: str) -> None:
     """
     Update database pool metrics.
-    
+
     Args:
         pool_size: Total pool size
         available: Available connections
