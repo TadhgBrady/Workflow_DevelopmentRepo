@@ -23,9 +23,11 @@ htmlcov/
 coverage.xml
 *.cover
 .pytest_cache/
+test-results/
 
 # IDE / editor files
 .vscode/launch.json
+.playwright-mcp/
 .idea/
 *.swp
 *.swo
@@ -44,6 +46,9 @@ desktop.ini
 # Docker overrides (local dev only)
 docker-compose.override.yml
 
+# Local Docker build helper configs (may contain registry credentials)
+build-config*.local.json
+
 # SonarQube scanner working directory
 .scannerwork/
 
@@ -52,6 +57,9 @@ docker-compose.override.yml
 
 # Ruff linter cache
 .ruff_cache/
+
+# mypy cache
+.mypy_cache/
 
 # Bandit / Gitleaks report artifacts (generated locally or in CI)
 bandit-report.json

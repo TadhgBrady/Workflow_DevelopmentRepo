@@ -1,5 +1,5 @@
 """
-Prometheus metrics configuration for microservices.
+Prometheus metrics and request observability configuration for microservices.
 
 Provides centralized metrics collection for:
 - HTTP request latency, count, and error rates
@@ -7,14 +7,29 @@ Provides centralized metrics collection for:
 - Database operations
 - Cache hits/misses
 - Service health indicators
+Structured request logs share the same request ID as response headers.
 """
 
+import os
 import time
+import uuid
 
-from prometheus_client import Counter, Gauge, Histogram, generate_latest
+from prometheus_client import (
+    CONTENT_TYPE_LATEST,
+    Counter,
+    Gauge,
+    Histogram,
+    generate_latest,
+)
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
+
+from .logging_config import (
+    clear_correlation_context,
+    get_logger,
+    set_correlation_context,
+)
 
 # ============================================================================
 # Shared Metrics (used by all services)
@@ -150,18 +165,25 @@ business_operation_duration_seconds = Histogram(
 
 class PrometheusMiddleware(BaseHTTPMiddleware):
     """
-    Middleware to collect HTTP metrics for Prometheus.
+    Middleware to collect HTTP metrics and structured request logs.
 
     Tracks:
     - Request count and latency
     - Request/response sizes
     - Error rates
     - HTTP status codes
+    - Request correlation IDs for log searches and AWS CloudWatch traces
     """
 
     def __init__(self, app, service_name: str):
         super().__init__(app)
         self.service_name = service_name
+        self.logger = get_logger("common.observability")
+        init_metrics(
+            service_name=service_name,
+            version=os.environ.get("SERVICE_VERSION", "1.0.0"),
+            environment=os.environ.get("ENVIRONMENT", "development"),
+        )
 
     async def dispatch(self, request: Request, call_next) -> Response:
         """Process request and collect metrics."""
@@ -169,7 +191,13 @@ class PrometheusMiddleware(BaseHTTPMiddleware):
         if request.url.path == "/metrics":
             return await call_next(request)
 
-        start_time = time.time()
+        start_time = time.perf_counter()
+        request_id = (
+            request.headers.get("x-request-id")
+            or request.headers.get("x-correlation-id")
+            or str(uuid.uuid4())
+        )
+        context_token = set_correlation_context(trace_id=request_id)
 
         # Try to get request size
         request_size = 0
@@ -179,70 +207,91 @@ class PrometheusMiddleware(BaseHTTPMiddleware):
         except (ValueError, TypeError):
             pass
 
-        # Get endpoint (without query params)
-        endpoint = request.url.path
+        # Prefer route templates over concrete paths to avoid high-cardinality metrics.
+        endpoint = _get_endpoint_template(request)
         method = request.method
+        status_code = "500"
+        response_size = 0
+        response: Response | None = None
 
         try:
             response = await call_next(request)
+            status_code = str(response.status_code)
+            response.headers["X-Request-ID"] = request_id
+            if response.headers.get("content-length"):
+                try:
+                    response_size = int(response.headers.get("content-length", 0))
+                except (ValueError, TypeError):
+                    pass
+            return response
         except Exception as exc:
-            # Record exception
             exceptions_total.labels(
                 exception_type=type(exc).__name__,
                 service=self.service_name,
             ).inc()
             raise
+        finally:
+            latency = time.perf_counter() - start_time
+            status_int = int(status_code)
 
-        # Calculate latency
-        latency = time.time() - start_time
-
-        # Get response size
-        response_size = 0
-        if response.headers.get("content-length"):
-            try:
-                response_size = int(response.headers.get("content-length", 0))
-            except (ValueError, TypeError):
-                pass
-
-        status_code = response.status_code
-
-        # Record metrics
-        http_requests_total.labels(
-            method=method,
-            endpoint=endpoint,
-            status=status_code,
-            service=self.service_name,
-        ).inc()
-
-        http_request_duration_seconds.labels(
-            method=method,
-            endpoint=endpoint,
-            status=status_code,
-            service=self.service_name,
-        ).observe(latency)
-
-        http_request_size_bytes.labels(
-            method=method,
-            endpoint=endpoint,
-            service=self.service_name,
-        ).observe(request_size)
-
-        http_response_size_bytes.labels(
-            method=method,
-            endpoint=endpoint,
-            status=status_code,
-            service=self.service_name,
-        ).observe(response_size)
-
-        # Track errors
-        if status_code >= 400:
-            errors_by_endpoint.labels(
+            http_requests_total.labels(
+                method=method,
                 endpoint=endpoint,
                 status=status_code,
                 service=self.service_name,
             ).inc()
 
-        return response
+            http_request_duration_seconds.labels(
+                method=method,
+                endpoint=endpoint,
+                status=status_code,
+                service=self.service_name,
+            ).observe(latency)
+
+            http_request_size_bytes.labels(
+                method=method,
+                endpoint=endpoint,
+                service=self.service_name,
+            ).observe(request_size)
+
+            http_response_size_bytes.labels(
+                method=method,
+                endpoint=endpoint,
+                status=status_code,
+                service=self.service_name,
+            ).observe(response_size)
+
+            if status_int >= 400:
+                errors_total.labels(
+                    type=f"http_{status_code}",
+                    service=self.service_name,
+                ).inc()
+                errors_by_endpoint.labels(
+                    endpoint=endpoint,
+                    status=status_code,
+                    service=self.service_name,
+                ).inc()
+
+            self.logger.info(
+                "HTTP request completed",
+                extra={
+                    "http_method": method,
+                    "http_path": request.url.path,
+                    "http_route": endpoint,
+                    "status_code": status_code,
+                    "duration_ms": round(latency * 1000, 2),
+                    "request_size_bytes": request_size,
+                    "response_size_bytes": response_size,
+                },
+            )
+            clear_correlation_context(context_token)
+
+
+def _get_endpoint_template(request: Request) -> str:
+    """Return the matched route template for stable metric cardinality."""
+    route = request.scope.get("route")
+    route_path = getattr(route, "path", None)
+    return route_path or request.url.path
 
 
 def init_metrics(
@@ -269,16 +318,16 @@ def init_metrics(
     service_health_status.labels(service=service_name).set(1)
 
 
-def get_metrics() -> bytes:
+def get_metrics() -> Response:
     """
     Get Prometheus metrics in text format.
 
     Returns:
-        Prometheus metrics as bytes
+        Starlette response with the Prometheus content type
     """
     from prometheus_client import REGISTRY
 
-    return generate_latest(REGISTRY)
+    return Response(generate_latest(REGISTRY), media_type=CONTENT_TYPE_LATEST)
 
 
 def record_db_query(

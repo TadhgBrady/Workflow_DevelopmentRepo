@@ -21,7 +21,7 @@ configure_logging(
     service_name="auth-service",
     level=os.environ.get("LOG_LEVEL", "INFO"),
     environment=os.environ.get("ENVIRONMENT", "development"),
-    version="1.0.0",
+    version=os.environ.get("SERVICE_VERSION", "1.0.0"),
 )
 
 _logger = get_logger(__name__)
@@ -50,7 +50,7 @@ app = FastAPI(
         "platform.  Issues JWT access tokens, manages refresh tokens, "
         "and enforces multi-tenant isolation."
     ),
-    version="1.0.0",
+    version=os.environ.get("SERVICE_VERSION", "1.0.0"),
     docs_url="/docs" if _debug else None,
     redoc_url="/redoc" if _debug else None,
 )

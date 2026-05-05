@@ -1616,6 +1616,8 @@ yr4-projectdevelopmentrepo/
 ├── pyproject.toml                  # Unified config: Ruff, Bandit, mypy, pytest
 ├── requirements-dev.txt            # Local dev tools (ruff, bandit, mypy)
 ├── .env.example                    # Environment variable template
+├── AGENTS.md                       # AI coding agent guidelines
+├── CLAUDE.md                       # Claude-specific context
 ├── README.md                       # This file
 │
 ├── ci/                             # CI/CD configuration files
@@ -1625,13 +1627,6 @@ yr4-projectdevelopmentrepo/
 │   ├── scan-images.ps1             # Trivy image vulnerability scanner script
 │   └── sonar-project.properties    # SonarCloud scanner settings
 │
-├── docs/                           # Project documentation
-│   ├── AGENTS.md                   # AI coding agent guidelines
-│   ├── BUILD_OPTIMIZATION.md       # Docker build optimization guide
-│   ├── CI_README.md                # CI/CD setup & usage guide
-│   ├── CLAUDE.md                   # Claude-specific context
-│   └── PLATFORM_DESIGN.md          # Architecture design document
-│
 ├── assets/                         # Project images and logos
 │   ├── Logo no background.png
 │   ├── logo no text.png
@@ -1640,7 +1635,8 @@ yr4-projectdevelopmentrepo/
 ├── scripts/
 │   ├── seed-demo-data.sql          # Demo data for local development
 │   ├── test-all.sh                 # Run all unit tests (Linux/macOS)
-│   └── run-all-tests.ps1           # Run all unit tests (Windows)
+│   ├── run-all-tests.ps1           # Run all unit tests (Windows)
+│   └── run-integration-tests.py    # Run integration tests locally
 │
 ├── tests/
 │   └── integration/                # Integration test suite (full-stack, no mocks)

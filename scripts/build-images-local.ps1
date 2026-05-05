@@ -2,11 +2,11 @@
 # 
 # Usage:
 #   .\scripts\build-images-local.ps1
-#   .\scripts\build-images-local.ps1 -ConfigFile "build-config.json"
+#   .\scripts\build-images-local.ps1 -ConfigFile "build-config.local.json"
 #   .\scripts\build-images-local.ps1 -Registry "mydockerhub" -Push
 #   .\scripts\build-images-local.ps1 -Username "user" -Password "pass" -Push
 #
-# Configuration File Format (build-config.json):
+# Optional local configuration file format (build-config.local.json, ignored by git):
 # {
 #   "registry": "mydockerhub/myproject",
 #   "username": "your-username",

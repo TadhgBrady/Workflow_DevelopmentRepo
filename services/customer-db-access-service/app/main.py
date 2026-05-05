@@ -19,7 +19,7 @@ configure_logging(
     service_name="customer-db-access-service",
     level=os.environ.get("LOG_LEVEL", "INFO"),
     environment=os.environ.get("ENVIRONMENT", "development"),
-    version="1.0.0",
+    version=os.environ.get("SERVICE_VERSION", "1.0.0"),
 )
 
 # Now import FastAPI and other dependencies
@@ -37,7 +37,7 @@ _debug = os.environ.get("DEBUG", "false").lower() in ("true", "1", "yes")
 app = FastAPI(
     title="Customer Service",
     description="Database access layer for customers and notes",
-    version="1.0.0",
+    version=os.environ.get("SERVICE_VERSION", "1.0.0"),
     docs_url="/docs" if _debug else None,
     redoc_url="/redoc" if _debug else None,
 )

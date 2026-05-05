@@ -11,6 +11,11 @@
 #   - Adds an integration-runner container that runs tests inside the network
 #   - Enables BuildKit cache_from for faster rebuilds using registry images
 
+x-ci-observability-env: &ci-observability-env
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  ENVIRONMENT: ci
+  SERVICE_VERSION: ${CI_COMMIT_SHORT_SHA:-ci-local}
+
 services:
   # ---------------------------------------------------------------------------
   # Override: NGINX — remove host port, use expose only, enable cache
@@ -60,6 +65,7 @@ services:
   migration-runner:
     restart: "no"
     environment:
+      <<: *ci-observability-env
       DATABASE_URL: postgresql+asyncpg://crm_user:crm_password@db:5432/crm_calendar
 
   # ---------------------------------------------------------------------------
@@ -71,6 +77,7 @@ services:
       cache_from:
         - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:user-db-access-service-latest
     environment:
+      <<: *ci-observability-env
       DATABASE_URL: postgresql+asyncpg://crm_user:crm_password@db:5432/crm_calendar
       SECRET_KEY: ci-test-secret-key-not-for-production
       DEBUG: "false"
@@ -84,6 +91,7 @@ services:
       cache_from:
         - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:customer-db-access-service-latest
     environment:
+      <<: *ci-observability-env
       DATABASE_URL: postgresql+asyncpg://crm_user:crm_password@db:5432/crm_calendar
       SECRET_KEY: ci-test-secret-key-not-for-production
       DEBUG: "false"
@@ -97,6 +105,7 @@ services:
       cache_from:
         - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:job-db-access-service-latest
     environment:
+      <<: *ci-observability-env
       DATABASE_URL: postgresql+asyncpg://crm_user:crm_password@db:5432/crm_calendar
       SECRET_KEY: ci-test-secret-key-not-for-production
       DEBUG: "false"
@@ -110,10 +119,11 @@ services:
       cache_from:
         - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:auth-service-latest
     environment:
+      <<: *ci-observability-env
       DATABASE_URL: postgresql+asyncpg://crm_user:crm_password@db:5432/crm_calendar
       SECRET_KEY: ci-test-secret-key-not-for-production
       USER_SERVICE_URL: http://user-db-access-service:8001
-      REDIS_URL: redis://redis:6379/0
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis-dev-password}@redis:6379/0
       DEBUG: "false"
     healthcheck:
       interval: 3s
@@ -125,10 +135,11 @@ services:
       cache_from:
         - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:user-bl-service-latest
     environment:
+      <<: *ci-observability-env
       USER_SERVICE_URL: http://user-db-access-service:8001
       AUTH_SERVICE_URL: http://auth-service:8005
       SECRET_KEY: ci-test-secret-key-not-for-production
-      REDIS_URL: redis://redis:6379/1
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis-dev-password}@redis:6379/1
       DEBUG: "false"
     healthcheck:
       interval: 3s
@@ -140,12 +151,13 @@ services:
       cache_from:
         - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:job-bl-service-latest
     environment:
+      <<: *ci-observability-env
       JOB_SERVICE_URL: http://job-db-access-service:8003
       CUSTOMER_SERVICE_URL: http://customer-db-access-service:8002
       USER_SERVICE_URL: http://user-db-access-service:8001
       AUTH_SERVICE_URL: http://auth-service:8005
       SECRET_KEY: ci-test-secret-key-not-for-production
-      REDIS_URL: redis://redis:6379/2
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis-dev-password}@redis:6379/2
       DEBUG: "false"
     healthcheck:
       interval: 3s
@@ -157,11 +169,12 @@ services:
       cache_from:
         - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:customer-bl-service-latest
     environment:
+      <<: *ci-observability-env
       CUSTOMER_SERVICE_URL: http://customer-db-access-service:8002
       JOB_SERVICE_URL: http://job-db-access-service:8003
       AUTH_SERVICE_URL: http://auth-service:8005
       SECRET_KEY: ci-test-secret-key-not-for-production
-      REDIS_URL: redis://redis:6379/3
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis-dev-password}@redis:6379/3
       DEBUG: "false"
     healthcheck:
       interval: 3s
@@ -173,10 +186,11 @@ services:
       cache_from:
         - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:admin-bl-service-latest
     environment:
+      <<: *ci-observability-env
       USER_SERVICE_URL: http://user-db-access-service:8001
       AUTH_SERVICE_URL: http://auth-service:8005
       SECRET_KEY: ci-test-secret-key-not-for-production
-      REDIS_URL: redis://redis:6379/4
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis-dev-password}@redis:6379/4
       DEBUG: "false"
     healthcheck:
       interval: 3s
@@ -188,8 +202,9 @@ services:
       cache_from:
         - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:maps-access-service-latest
     environment:
+      <<: *ci-observability-env
       GOOGLE_MAPS_SERVER_KEY: ""
-      REDIS_URL: redis://redis:6379/5
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis-dev-password}@redis:6379/5
       DEBUG: "false"
     healthcheck:
       interval: 3s
@@ -201,8 +216,9 @@ services:
       cache_from:
         - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:notification-service-latest
     environment:
+      <<: *ci-observability-env
       DATABASE_URL: postgresql+asyncpg://crm_user:crm_password@db:5432/crm_calendar
-      REDIS_URL: redis://redis:6379/6
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis-dev-password}@redis:6379/6
       AUTH_SERVICE_URL: http://auth-service:8005
       USER_SERVICE_URL: http://user-db-access-service:8001
       JOB_BL_SERVICE_URL: http://job-bl-service:8006
@@ -226,6 +242,7 @@ services:
       cache_from:
         - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:frontend-latest
     environment:
+      <<: *ci-observability-env
       USER_SERVICE_URL: http://user-bl-service:8004
       CUSTOMER_SERVICE_URL: http://customer-bl-service:8007
       JOB_SERVICE_URL: http://job-bl-service:8006

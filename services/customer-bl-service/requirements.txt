@@ -23,7 +23,7 @@ redis>=5.0.0
 # Multipart form support
 python-multipart>=0.0.22
 
-# Structured logging for Kibana
+# Structured logging and metrics
 python-json-logger>=2.0.0
 
 # Prometheus metrics

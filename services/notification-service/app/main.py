@@ -13,7 +13,7 @@ configure_logging(
     service_name="notification-service",
     level=os.environ.get("LOG_LEVEL", "INFO"),
     environment=os.environ.get("ENVIRONMENT", "development"),
-    version="1.0.0",
+    version=os.environ.get("SERVICE_VERSION", "1.0.0"),
 )
 
 logger = get_logger(__name__)
@@ -36,7 +36,7 @@ _debug = os.environ.get("DEBUG", "false").lower() in ("true", "1", "yes")
 app = FastAPI(
     title="Notification Service",
     description="Manages WhatsApp and email notifications for the CRM Calendar platform.",
-    version="1.0.0",
+    version=os.environ.get("SERVICE_VERSION", "1.0.0"),
     docs_url="/docs" if _debug else None,
     redoc_url="/redoc" if _debug else None,
 )

@@ -254,7 +254,7 @@ Demo credentials: `owner@demo.com` / `password123`, `employee@demo.com` / `passw
 | Auth token CRUD                  | `services/auth-service/app/crud/auth.py`           |
 | Job BL field translation         | `services/job-bl-service/app/service_client.py`    |
 | Docker orchestration             | `docker-compose.yml`                               |
-| Full architecture docs           | `docs/AGENTS.md`, `docs/CLAUDE.md`, `README.md`   |
+| Full architecture docs           | `AGENTS.md`, `CLAUDE.md`, `README.md`             |
 
 ---
 

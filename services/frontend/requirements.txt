@@ -22,7 +22,7 @@ pytest-xdist>=3.5.0  # Parallel test execution
 
 # Development
 python-multipart>=0.0.22
-# Structured logging for Kibana
+# Structured logging and metrics
 python-json-logger>=2.0.0
 
 # Prometheus metrics

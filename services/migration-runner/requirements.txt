@@ -9,7 +9,7 @@ asyncpg>=0.29
 pydantic-settings>=2.0
 pydantic>=2.0
 python-dotenv>=1.0
-# Structured logging for Kibana
+# Structured logging and metrics
 python-json-logger>=2.0.0
 
 # Prometheus metrics

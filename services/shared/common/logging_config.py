@@ -1,8 +1,8 @@
 """
-Structured logging configuration for Kibana integration.
+Structured logging configuration for container and AWS log ingestion.
 
 Provides centralized, JSON-formatted logging across all services.
-Logs include: timestamp, service name, level, message, trace_id, user_id, and more.
+Logs include timestamp, service name, level, message, trace_id, user_id, and more.
 """
 
 import logging
@@ -10,14 +10,19 @@ import logging.config
 import os
 import sys
 import traceback
-from datetime import datetime
+from contextvars import ContextVar, Token
+from datetime import UTC, datetime
 from typing import Any
 
 from pythonjsonlogger import jsonlogger
 
+_log_context: ContextVar[dict[str, Any] | None] = ContextVar(
+    "log_context", default=None
+)
+
 
 class StructuredFormatter(jsonlogger.JsonFormatter):
-    """Custom JSON formatter for structured logging with Kibana."""
+    """Custom JSON formatter for structured logging."""
 
     def add_fields(
         self,
@@ -26,7 +31,7 @@ class StructuredFormatter(jsonlogger.JsonFormatter):
         message_dict: dict[str, Any],
     ) -> None:
         """
-        Add custom fields to log records for better Kibana integration.
+        Add custom fields to log records for downstream log ingestion.
 
         Args:
             log_record: The log record dictionary to be formatted
@@ -36,7 +41,9 @@ class StructuredFormatter(jsonlogger.JsonFormatter):
         super().add_fields(log_record, record, message_dict)
 
         # Add timestamp in ISO 8601 format
-        log_record["timestamp"] = datetime.utcnow().isoformat() + "Z"
+        log_record["timestamp"] = (
+            datetime.now(UTC).isoformat().replace("+00:00", "Z")
+        )
 
         # Add service name from environment
         log_record["service_name"] = os.environ.get("SERVICE_NAME", "unknown-service")
@@ -55,9 +62,15 @@ class StructuredFormatter(jsonlogger.JsonFormatter):
         if trace_id := getattr(record, "trace_id", None):
             log_record["trace_id"] = trace_id
 
+        if request_id := getattr(record, "request_id", None):
+            log_record["request_id"] = request_id
+
         # Add user ID if available (e.g., from request context)
         if user_id := getattr(record, "user_id", None):
             log_record["user_id"] = user_id
+
+        if tenant_id := getattr(record, "tenant_id", None):
+            log_record["tenant_id"] = tenant_id
 
         # Add execution time for performance tracking
         if duration_ms := getattr(record, "duration_ms", None):
@@ -77,22 +90,46 @@ class StructuredFormatter(jsonlogger.JsonFormatter):
         log_record.pop("levelname", None)  # We've renamed it to logging_level
 
 
+class ResilientStdoutHandler(logging.StreamHandler):
+    """Stream logs to the current stdout, recovering if test capture closes it."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.stream = sys.stdout if not sys.stdout.closed else sys.__stdout__
+        try:
+            super().emit(record)
+        except ValueError:
+            self.stream = sys.__stdout__
+            super().emit(record)
+
+
 class ContextFilter(logging.Filter):
     """
     Adds context information (trace_id, user_id, tenant_id) to log records.
 
-    Use set_context() to add context for the current thread/request.
+    Uses contextvars so concurrent async requests do not leak context into each
+    other's logs.
     """
 
-    _context: dict[str, Any] = {}
+    @staticmethod
+    def set_context(**context: Any) -> Token[dict[str, Any]]:
+        """Set context variables for the current request/task."""
+        current_context = (_log_context.get() or {}).copy()
+        current_context.update(
+            {key: value for key, value in context.items() if value is not None}
+        )
+        return _log_context.set(current_context)
 
-    def clear_context(cls) -> None:
-        """Clear context variables."""
-        cls._context.clear()
+    @staticmethod
+    def clear_context(token: Token[dict[str, Any]] | None = None) -> None:
+        """Clear context variables for the current request/task."""
+        if token is None:
+            _log_context.set({})
+            return
+        _log_context.reset(token)
 
     def filter(self, record: logging.LogRecord) -> bool:
         """Add context to log record."""
-        for key, value in self._context.items():
+        for key, value in (_log_context.get() or {}).items():
             setattr(record, key, value)
         return True
 
@@ -154,7 +191,7 @@ def configure_logging(
 
     # stdout handler
     if log_to_stdout:
-        stdout_handler = logging.StreamHandler(sys.stdout)
+        stdout_handler = ResilientStdoutHandler(sys.stdout)
         stdout_handler.setLevel(level)
         stdout_handler.setFormatter(formatter)
         stdout_handler.addFilter(context_filter)
@@ -192,7 +229,7 @@ def set_correlation_context(
     trace_id: str,
     user_id: str | None = None,
     tenant_id: str | None = None,
-) -> None:
+) -> Token[dict[str, Any]]:
     """
     Set correlation context for request tracing across services.
 
@@ -206,9 +243,10 @@ def set_correlation_context(
         context_data["user_id"] = user_id
     if tenant_id:
         context_data["tenant_id"] = tenant_id
-    ContextFilter.set_context(**context_data)
+    context_data["request_id"] = trace_id
+    return ContextFilter.set_context(**context_data)
 
 
-def clear_correlation_context() -> None:
+def clear_correlation_context(token: Token[dict[str, Any]] | None = None) -> None:
     """Clear correlation context after request completes."""
-    ContextFilter.clear_context()
+    ContextFilter.clear_context(token)

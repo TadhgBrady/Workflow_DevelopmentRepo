@@ -33,7 +33,7 @@ configure_logging(
     service_name="admin-bl-service",
     level=os.environ.get("LOG_LEVEL", "INFO"),
     environment=os.environ.get("ENVIRONMENT", "development"),
-    version="1.0.0",
+    version=os.environ.get("SERVICE_VERSION", "1.0.0"),
 )
 
 logger = get_logger(__name__)
@@ -75,7 +75,7 @@ _debug = os.environ.get("DEBUG", "false").lower() in ("true", "1", "yes")
 app = FastAPI(
     title="Admin BL Service",
     description="Platform administration service for superadmins",
-    version="1.0.0",
+    version=os.environ.get("SERVICE_VERSION", "1.0.0"),
     lifespan=lifespan,
     docs_url="/docs" if _debug else None,
     redoc_url="/redoc" if _debug else None,
@@ -128,7 +128,7 @@ async def root_health() -> HealthResponse:
     return HealthResponse(
         status="healthy",
         service="admin-bl-service",
-        version="1.0.0",
+        version=os.environ.get("SERVICE_VERSION", "1.0.0"),
         timestamp=datetime.utcnow(),
     )
 

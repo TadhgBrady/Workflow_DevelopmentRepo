@@ -33,7 +33,7 @@ configure_logging(
     service_name="frontend",
     level=os.environ.get("LOG_LEVEL", "INFO"),
     environment=os.environ.get("ENVIRONMENT", "development"),
-    version="1.0.0",
+    version=os.environ.get("SERVICE_VERSION", "1.0.0"),
 )
 
 # Now import FastAPI and other dependencies
@@ -86,7 +86,7 @@ _debug = os.environ.get("DEBUG", "false").lower() in ("true", "1", "yes")
 app = FastAPI(
     title="Workflow Platform Frontend",
     description="Web frontend for Workflow Platform application",
-    version="1.0.0",
+    version=os.environ.get("SERVICE_VERSION", "1.0.0"),
     docs_url="/api/docs" if _debug else None,
     redoc_url=None,
     lifespan=lifespan,

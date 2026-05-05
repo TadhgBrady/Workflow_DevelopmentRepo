@@ -31,6 +31,15 @@
 # Every job prints a formatted summary at the bottom of its output using
 # the project convention: ═══ separators, ✅/❌/✓/✗ symbols, ACTION REQUIRED.
 
+workflow:
+  rules:
+    # Prefer merge-request pipelines over duplicate push pipelines for branches
+    # that already have an open MR.
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_PIPELINE_SOURCE == "push"
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH
+
 stages:
   - lint             # Code quality + formatting (all branches, fast-fail)
   - test             # Unit tests + security scans per service (all branches)
@@ -61,6 +70,10 @@ variables:
   # For Docker Hub: Set CI_REGISTRY_IMAGE = username/repository
   IMAGE_TAG: "$CI_REGISTRY_IMAGE"
   IMAGE_VERSION: "$CI_COMMIT_SHORT_SHA"
+  SERVICE_VERSION: "$CI_COMMIT_SHORT_SHA"
+  ENVIRONMENT: "ci"
+  LOG_LEVEL: "INFO"
+  COMPOSE_PROJECT_NAME: "crm-${CI_PIPELINE_ID}-${CI_JOB_ID}"
   # Deployment repository settings
   # The job automatically uses CI_JOB_TOKEN (GitLab's built-in authentication)
   # No additional CI/CD variables required to clone the deployment repo.
@@ -74,6 +87,7 @@ variables:
 
 default:
   image: ${IMG_PFX}python:3.11-slim
+  interruptible: true
   cache:
     key:
       files:
@@ -274,9 +288,12 @@ mypy-check:
       echo "========================================="
       echo ""
 
-      # Run mypy and capture exit code
-      MYPY_OUTPUT=$(mypy services/ --ignore-missing-imports --no-error-summary 2>&1) || true
+      # Run mypy and capture exit code. allow_failure keeps this informational,
+      # but a non-zero exit still marks the job accurately in GitLab.
+      set +e
+      MYPY_OUTPUT=$(mypy services/ --ignore-missing-imports --no-error-summary 2>&1)
       MYPY_EXIT=$?
+      set -e
       ERROR_COUNT=$(echo "$MYPY_OUTPUT" | grep -c ": error:" || true)
 
       # Print the full output for context
@@ -289,16 +306,22 @@ mypy-check:
       echo "MYPY TYPE CHECK SUMMARY"
       echo "========================================="
 
-      if [ "$ERROR_COUNT" -eq 0 ]; then
+      if [ "$MYPY_EXIT" -eq 0 ]; then
         echo "✅ No type errors found"
-      else
+      elif [ "$ERROR_COUNT" -gt 0 ]; then
         echo "⚠️  $ERROR_COUNT type error(s) found (informational — does not block pipeline)"
         echo ""
         echo "ACTION REQUIRED (optional):"
         echo "  1. Review type errors above"
         echo "  2. Add type annotations to function signatures"
         echo "  3. Run: mypy services/ --ignore-missing-imports"
+      else
+        echo "❌ mypy failed before producing type-error output"
+        echo ""
+        echo "ACTION REQUIRED: review the command output above"
       fi
+
+      exit "$MYPY_EXIT"
   allow_failure: true  # Soft gate — promote to hard once codebase is type-clean
   rules:
     - if: $CI_COMMIT_BRANCH
@@ -657,7 +680,7 @@ gitleaks-scan:
     - if: $CI_COMMIT_BRANCH
 
 # =============================================================================
-# STAGE 2: INTEGRATION TESTS — local Docker Compose build (ALL branches)
+# STAGE 3: INTEGRATION TESTS — Docker Compose full-stack tests (ALL branches)
 # =============================================================================
 # Spins up the entire application stack (all 11 services + Postgres + Redis)
 # by building images locally from Dockerfiles. Tests hit real endpoints
@@ -678,7 +701,7 @@ gitleaks-scan:
 #   2. E2E Smoke — full business path through ALL layers
 
 # =============================================================================
-# STAGE 3b: INTEGRATION TESTS — full-stack Docker Compose tests (ALL branches)
+# Branch behavior
 # =============================================================================
 # Spins up the entire application stack (all 11 services + Postgres + Redis)
 # and runs integration tests through NGINX.
@@ -721,7 +744,7 @@ integration-tests:
     - |
       echo "🧹 Cleaning up stale containers/volumes..."
       docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml down -v --remove-orphans 2>/dev/null || true
-      docker system prune -f --volumes 2>/dev/null || true
+      docker image prune -f 2>/dev/null || true
       # Give the system a moment to release ports
       sleep 2
   script:
@@ -819,7 +842,7 @@ integration-tests:
     - |
       # Force cleanup of all containers/volumes to prevent port conflicts in subsequent runs
       docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml down -v --remove-orphans 2>/dev/null || true
-      docker system prune -f --volumes 2>/dev/null || true
+      docker image prune -f 2>/dev/null || true
       echo "✅ Cleanup complete"
   artifacts:
     paths:
@@ -855,7 +878,7 @@ integration-tests-main:
     - |
       echo "🧹 Cleaning up stale containers/volumes..."
       docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml down -v --remove-orphans 2>/dev/null || true
-      docker system prune -f --volumes 2>/dev/null || true
+      docker image prune -f 2>/dev/null || true
       # Give the system a moment to release ports
       sleep 2
   script:
@@ -978,7 +1001,7 @@ integration-tests-main:
     - |
       # Force cleanup of all containers/volumes to prevent port conflicts in subsequent runs
       docker compose -f docker-compose.yml -f ci/docker-compose.ci.yml -f ci/docker-compose.prebuilt.yml down -v --remove-orphans 2>/dev/null || true
-      docker system prune -f --volumes 2>/dev/null || true
+      docker image prune -f 2>/dev/null || true
       echo "✅ Cleanup complete"
   artifacts:
     paths:
@@ -1075,7 +1098,7 @@ sonarcloud-analysis:
     - if: $CI_COMMIT_BRANCH == "main"
 
 # =============================================================================
-# STAGE 3: BUILD — build + scan images, push RC tags (main only)
+# STAGE 2: BUILD — build + scan images, push RC tags (main only)
 # =============================================================================
 # Builds all 11 service images, scans each with Trivy for OS-level and
 # application-layer vulnerabilities, and pushes "release candidate" (RC)
@@ -1532,7 +1555,7 @@ aikido-release-gate:
     - if: $CI_COMMIT_BRANCH == "main"
 
 # =============================================================================
-# STAGE 6: DEPLOY — trigger deployment repo (main only)
+# STAGE 7: DEPLOY — trigger deployment repo (main only)
 # =============================================================================
 # After all tests and scans pass, trigger the deployment repository pipeline.
 # Automatic — fires as soon as images are built and integration tests pass.
@@ -1548,7 +1571,7 @@ aikido-release-gate:
 # should never prevent deployment of verified, scanned code.
 
 # =============================================================================
-# STAGE 6a: UPDATE MANIFESTS — auto-update Kustomize image tags (main only)
+# STAGE 7a: UPDATE MANIFESTS — auto-update Kustomize image tags (main only)
 # =============================================================================
 # After Docker images are successfully built and pushed, automatically update
 # the Kustomize overlay files with the new image tag for dev environment only.
@@ -1714,7 +1737,7 @@ update-manifests:
     url: "${DEPLOY_REPO_URL}"
 
 # =============================================================================
-# STAGE 6b: TRIGGER DEPLOY — fire deployment repo pipeline (main only)
+# STAGE 7b: TRIGGER DEPLOY — fire deployment repo pipeline (main only)
 # =============================================================================
 # Uses GitLab native cross-project trigger to start the CD pipeline.
 # Passes image details so the deploy repo knows what version to deploy.

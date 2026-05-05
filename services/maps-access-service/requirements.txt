@@ -19,7 +19,7 @@ pytest>=8.0.0
 pytest-asyncio>=0.23.0
 pytest-cov>=4.1.0
 pytest-xdist>=3.5.0  # Parallel test execution
-# Structured logging for Kibana
+# Structured logging and metrics
 python-json-logger>=2.0.0
 
 # Prometheus metrics

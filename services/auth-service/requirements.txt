@@ -28,7 +28,7 @@ python-multipart>=0.0.22
 httpx>=0.26.0
 slowapi>=0.1.9
 
-# Structured logging for Kibana
+# Structured logging and metrics
 python-json-logger>=2.0.0
 
 # Prometheus metrics

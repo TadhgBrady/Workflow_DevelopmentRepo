@@ -24,7 +24,7 @@ configure_logging(
     service_name="maps-access-service",
     level=os.environ.get("LOG_LEVEL", "INFO"),
     environment=os.environ.get("ENVIRONMENT", "development"),
-    version="1.0.0",
+    version=os.environ.get("SERVICE_VERSION", "1.0.0"),
 )
 
 # Now import FastAPI and other dependencies
@@ -46,7 +46,7 @@ app = FastAPI(
         "Geocoding API.  Called by BL services (job-bl, customer-bl) "
         "to resolve addresses ↔ coordinates.  Not exposed externally."
     ),
-    version="1.0.0",
+    version=os.environ.get("SERVICE_VERSION", "1.0.0"),
     docs_url="/docs" if _debug else None,
     redoc_url="/redoc" if _debug else None,
 )

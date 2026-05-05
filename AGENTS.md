@@ -1128,7 +1128,7 @@ For testing and development:
 | Admin frontend portal | `services/frontend/app/routes/admin.py` |
 | Admin portal template | `services/frontend/app/templates/pages/admin.html` |
 | Docker orchestration | `docker-compose.yml` |
-| Architecture docs | `docs/CLAUDE.md`, `README.md` |
+| Architecture docs | `CLAUDE.md`, `README.md` |
 
 ---
 
