@@ -6,7 +6,7 @@ this is an access-layer service blocked from external access by
 the absence of an NGINX upstream (same pattern as DB-access services).
 """
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, status
 
 from app.schemas.maps import (
     EircodeGeocodeRequest,
@@ -42,6 +42,22 @@ async def health_check() -> dict:
         "service": "maps-access-service",
         "version": "1.0.0",
         "maps_configured": is_configured(),
+    }
+
+
+@router.get("/ready")
+async def readiness_check() -> dict:
+    """Readiness check for Kubernetes traffic routing."""
+    maps_configured = is_configured()
+    if not maps_configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Google Maps server key is not configured",
+        )
+    return {
+        "status": "ready",
+        "service": "maps-access-service",
+        "maps_configured": maps_configured,
     }
 
 

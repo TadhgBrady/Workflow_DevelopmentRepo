@@ -36,6 +36,7 @@ from common.audit import log_action
 from common.config import settings
 from common.database import get_async_db
 from common.health import HealthChecker
+from common.metrics_config import record_auth_attempt, record_auth_token_validation
 from common.schemas import HealthResponse
 
 from ..crud.auth import (
@@ -69,6 +70,7 @@ from ..schemas.auth import (
 from .dependencies import get_client_ip, get_current_user, require_role
 
 logger = logging.getLogger(__name__)
+SERVICE_NAME = "auth-service"
 
 
 def _rate_limit_key(request: Request) -> str:
@@ -162,7 +164,7 @@ async def readiness_check(
         db=db,
         check_redis=True,
         check_services={
-            "user-db-access": settings.user_db_access_url,
+            "user-db-access": settings.user_service_url,
         },
     )
 
@@ -199,6 +201,7 @@ async def login(
             json={"email": body.email, "password": body.password},
         )
     except httpx.RequestError:
+        record_auth_attempt("service_unavailable", SERVICE_NAME)
         logger.error("User service unreachable at %s", user_svc_url)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -206,6 +209,7 @@ async def login(
         )
 
     if auth_resp.status_code != 200:
+        record_auth_attempt("service_error", SERVICE_NAME)
         logger.warning("User service returned %d during login", auth_resp.status_code)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -217,6 +221,7 @@ async def login(
     # The /internal/authenticate endpoint ALWAYS returns 200.
     # A failed login is indicated by authenticated=False.
     if not user_data.get("authenticated"):
+        record_auth_attempt("failure", SERVICE_NAME)
         logger.info("Failed login attempt for %s", body.email)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -261,6 +266,8 @@ async def login(
         ip_address=client_ip,
     )
 
+    record_auth_attempt("success", SERVICE_NAME)
+
     return LoginResponse(
         access_token=access_token,
         refresh_token=raw_refresh,
@@ -299,6 +306,7 @@ async def refresh_token(
     db_token = await verify_refresh_token(db, body.refresh_token)
 
     if db_token is None:
+        record_auth_attempt("refresh_failure", SERVICE_NAME)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired refresh token",
@@ -359,6 +367,8 @@ async def refresh_token(
         ip_address=get_client_ip(request),
     )
 
+    record_auth_attempt("refresh_success", SERVICE_NAME)
+
     return TokenRefreshResponse(
         access_token=access_token,
         refresh_token=new_raw_refresh,
@@ -391,16 +401,20 @@ async def verify_token(
     payload: TokenPayload | None = decode_access_token(body.access_token)
 
     if payload is None:
+        record_auth_token_validation("failure", SERVICE_NAME)
         return TokenVerifyResponse(
             valid=False,
             message="Invalid or expired token",
         )
 
     if await is_token_blacklisted(payload.jti, db):
+        record_auth_token_validation("revoked", SERVICE_NAME)
         return TokenVerifyResponse(
             valid=False,
             message="Token has been revoked",
         )
+
+    record_auth_token_validation("success", SERVICE_NAME)
 
     return TokenVerifyResponse(
         valid=True,
@@ -435,6 +449,7 @@ async def logout(
     revoked: bool = await revoke_refresh_token(db, body.refresh_token)
 
     if not revoked:
+        record_auth_attempt("logout_failure", SERVICE_NAME)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Refresh token not found or already revoked",
@@ -451,6 +466,8 @@ async def logout(
                 user_id=int(payload.sub),
                 expires_at=datetime.fromtimestamp(payload.exp, tz=UTC),
             )
+
+    record_auth_attempt("logout_success", SERVICE_NAME)
 
 
 # ==============================================================================

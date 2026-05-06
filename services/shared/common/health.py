@@ -44,7 +44,7 @@ async def check_database(db: AsyncSession) -> dict[str, Any]:
         return {"healthy": False, "message": f"Database error: {str(exc)}"}
 
 
-async def check_redis() -> dict[str, Any]:
+async def _check_redis_health() -> dict[str, Any]:
     """
     Check if Redis is accessible.
 
@@ -72,6 +72,9 @@ async def check_redis() -> dict[str, Any]:
             "healthy": False,
             "message": f"Redis unavailable (optional): {str(exc)}",
         }
+
+
+check_redis = _check_redis_health
 
 
 async def check_service_http(
@@ -173,7 +176,7 @@ class HealthChecker:
 
         # Check Redis if requested
         if check_redis_enabled:
-            checks["redis"] = await check_redis()
+            checks["redis"] = await _check_redis_health()
 
         # Check dependent services if provided
         if check_services:

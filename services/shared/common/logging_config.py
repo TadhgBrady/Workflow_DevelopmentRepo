@@ -250,3 +250,8 @@ def set_correlation_context(
 def clear_correlation_context(token: Token[dict[str, Any]] | None = None) -> None:
     """Clear correlation context after request completes."""
     ContextFilter.clear_context(token)
+
+
+def get_correlation_context() -> dict[str, Any]:
+    """Return a copy of the current request correlation context."""
+    return (_log_context.get() or {}).copy()

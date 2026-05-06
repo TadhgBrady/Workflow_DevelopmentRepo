@@ -19,12 +19,13 @@ configure_logging(
 logger = get_logger(__name__)
 
 # Now import FastAPI and other dependencies
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from common.config import settings
 from common.exceptions import BaseServiceException
-from common.redis import close_redis
+from common.redis import close_redis, get_redis
 
 from .api.routes import router
 from .api.webhooks import router as webhook_router
@@ -111,3 +112,22 @@ async def metrics():
 @app.get("/api/v1/health")
 async def health():
     return {"status": "healthy", "service": "notification-service"}
+
+
+@app.get("/api/v1/ready")
+async def ready():
+    try:
+        redis_client = await get_redis()
+        await redis_client.ping()
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Redis is unavailable",
+        ) from exc
+
+    return {
+        "status": "ready",
+        "service": "notification-service",
+        "redis": "ok",
+        "smtp_configured": bool(settings.smtp_host),
+    }

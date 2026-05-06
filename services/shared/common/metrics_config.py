@@ -129,6 +129,19 @@ cache_misses_total = Counter(
     ["cache_type", "service"],
 )
 
+cache_errors_total = Counter(
+    "cache_errors_total",
+    "Total cache operation errors",
+    ["operation", "cache_type", "service"],
+)
+
+cache_operation_duration_seconds = Histogram(
+    "cache_operation_duration_seconds",
+    "Cache operation duration in seconds",
+    ["operation", "cache_type", "service"],
+    buckets=(0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1.0),
+)
+
 cache_size_bytes = Gauge(
     "cache_size_bytes",
     "Cache size in bytes",
@@ -359,9 +372,34 @@ def record_cache_miss(cache_type: str, service_name: str) -> None:
     cache_misses_total.labels(cache_type=cache_type, service=service_name).inc()
 
 
+def record_cache_error(operation: str, cache_type: str, service_name: str) -> None:
+    """Record a cache operation error."""
+    cache_errors_total.labels(
+        operation=operation,
+        cache_type=cache_type,
+        service=service_name,
+    ).inc()
+
+
+def record_cache_operation(
+    operation: str, cache_type: str, duration: float, service_name: str
+) -> None:
+    """Record cache operation latency."""
+    cache_operation_duration_seconds.labels(
+        operation=operation,
+        cache_type=cache_type,
+        service=service_name,
+    ).observe(duration)
+
+
 def record_auth_attempt(status: str, service_name: str) -> None:
     """Record an authentication attempt."""
     auth_attempts_total.labels(status=status, service=service_name).inc()
+
+
+def record_auth_token_validation(status: str, service_name: str) -> None:
+    """Record an authentication token validation attempt."""
+    auth_token_validations_total.labels(status=status, service=service_name).inc()
 
 
 def record_business_operation(

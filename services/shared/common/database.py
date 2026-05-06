@@ -12,9 +12,12 @@ Usage:
       do not need this module.
 """
 
+import os
+import re
+import time
 from collections.abc import AsyncGenerator, Generator
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -23,6 +26,18 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
 from .config import settings
+
+try:
+    from .metrics_config import record_db_query, update_db_pool_status
+except ModuleNotFoundError as exc:
+    if exc.name != "starlette":
+        raise
+
+    def record_db_query(*args, **kwargs):
+        return None
+
+    def update_db_pool_status(*args, **kwargs):
+        return None
 
 # ── Declarative base (shared by both sync & async models) ────────────────────
 Base = declarative_base()
@@ -41,6 +56,71 @@ def _sync_url(url: str) -> str:
 
 _engine = None
 _SessionLocal = None
+_instrumented_engine_ids: set[int] = set()
+
+_QUERY_TABLE_PATTERN = re.compile(
+    r"\b(?:from|join|into|update)\s+([\w.\"`\[\]]+)",
+    re.IGNORECASE,
+)
+_QUERY_TYPES = {"SELECT", "INSERT", "UPDATE", "DELETE"}
+
+
+def _service_name() -> str:
+    return os.environ.get("SERVICE_NAME", "unknown-service")
+
+
+def _query_metadata(statement: str) -> tuple[str, str]:
+    stripped = statement.lstrip()
+    query_type = stripped.split(None, 1)[0].upper() if stripped else "UNKNOWN"
+    if query_type not in _QUERY_TYPES:
+        query_type = "OTHER"
+
+    table_match = _QUERY_TABLE_PATTERN.search(statement)
+    if table_match is None:
+        return query_type, "unknown"
+
+    table_name = table_match.group(1).strip('"`[]')
+    table_name = table_name.rsplit(".", 1)[-1].strip('"`[]')
+    if not table_name or len(table_name) > 64:
+        return query_type, "unknown"
+    return query_type, table_name.lower()
+
+
+def _update_pool_metrics(sqlalchemy_engine) -> None:
+    pool = sqlalchemy_engine.pool
+    size = getattr(pool, "size", None)
+    checked_in = getattr(pool, "checkedin", None)
+    if not callable(size) or not callable(checked_in):
+        return
+    try:
+        update_db_pool_status(size(), checked_in(), _service_name())
+    except Exception:
+        return
+
+
+def _instrument_engine(sqlalchemy_engine) -> None:
+    engine_id = id(sqlalchemy_engine)
+    if engine_id in _instrumented_engine_ids:
+        return
+    _instrumented_engine_ids.add(engine_id)
+
+    @event.listens_for(sqlalchemy_engine, "before_cursor_execute")
+    def _before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+        context._query_start_time = time.perf_counter()
+
+    @event.listens_for(sqlalchemy_engine, "after_cursor_execute")
+    def _after_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+        started_at = getattr(context, "_query_start_time", None)
+        if started_at is None:
+            return
+        query_type, table_name = _query_metadata(statement)
+        record_db_query(
+            query_type=query_type,
+            table=table_name,
+            duration=time.perf_counter() - started_at,
+            service_name=_service_name(),
+        )
+        _update_pool_metrics(sqlalchemy_engine)
 
 
 def _get_sync_engine():
@@ -54,6 +134,7 @@ def _get_sync_engine():
             max_overflow=10,
             echo=settings.debug,
         )
+        _instrument_engine(_engine)
     return _engine
 
 
@@ -117,6 +198,7 @@ async_engine = create_async_engine(
     max_overflow=20,
     echo=settings.debug,
 )
+_instrument_engine(async_engine.sync_engine)
 
 AsyncSessionLocal = async_sessionmaker(
     async_engine,
