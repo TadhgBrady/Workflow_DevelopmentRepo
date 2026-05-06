@@ -108,7 +108,9 @@ Uses **Ruff** (replaces black + isort + flake8). Run from the **project root**:
 ruff check services/             # Lint all service code
 ruff check --fix services/       # Auto-fix fixable violations
 ruff format services/            # Format all service code
-mypy services/ --ignore-missing-imports  # Type checking (informational)
+for target in services/*/app services/shared/common; do
+    [ -d "$target" ] && mypy "$target" --ignore-missing-imports
+done
 ```
 
 Configuration is in `pyproject.toml`. Dev tools are in `requirements-dev.txt` (not per-service).

@@ -39,6 +39,7 @@ except ModuleNotFoundError as exc:
     def update_db_pool_status(*args, **kwargs):
         return None
 
+
 # ── Declarative base (shared by both sync & async models) ────────────────────
 Base = declarative_base()
 
@@ -105,11 +106,15 @@ def _instrument_engine(sqlalchemy_engine) -> None:
     _instrumented_engine_ids.add(engine_id)
 
     @event.listens_for(sqlalchemy_engine, "before_cursor_execute")
-    def _before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+    def _before_cursor_execute(
+        conn, cursor, statement, parameters, context, executemany
+    ):
         context._query_start_time = time.perf_counter()
 
     @event.listens_for(sqlalchemy_engine, "after_cursor_execute")
-    def _after_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+    def _after_cursor_execute(
+        conn, cursor, statement, parameters, context, executemany
+    ):
         started_at = getattr(context, "_query_start_time", None)
         if started_at is None:
             return

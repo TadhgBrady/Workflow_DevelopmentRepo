@@ -41,9 +41,7 @@ class StructuredFormatter(jsonlogger.JsonFormatter):
         super().add_fields(log_record, record, message_dict)
 
         # Add timestamp in ISO 8601 format
-        log_record["timestamp"] = (
-            datetime.now(UTC).isoformat().replace("+00:00", "Z")
-        )
+        log_record["timestamp"] = datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
         # Add service name from environment
         log_record["service_name"] = os.environ.get("SERVICE_NAME", "unknown-service")

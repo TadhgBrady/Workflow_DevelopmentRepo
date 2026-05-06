@@ -288,13 +288,27 @@ mypy-check:
       echo "========================================="
       echo ""
 
-      # Run mypy and capture exit code. allow_failure keeps this informational,
-      # but a non-zero exit still marks the job accurately in GitLab.
+      # Run mypy per service. Each microservice owns a top-level package named
+      # "app", so checking services/ in one invocation maps them as duplicates.
+      # Type findings stay informational; infrastructure/config failures still fail.
       set +e
-      MYPY_OUTPUT=$(mypy services/ --ignore-missing-imports --no-error-summary 2>&1)
+      MYPY_OUTPUT=$(
+        MYPY_EXIT=0
+        for TARGET in services/*/app services/shared/common; do
+          [ -d "$TARGET" ] || continue
+          echo "── $TARGET ──"
+          mypy "$TARGET" --ignore-missing-imports --no-error-summary 2>&1
+          TARGET_EXIT=$?
+          if [ "$TARGET_EXIT" -gt "$MYPY_EXIT" ]; then
+            MYPY_EXIT=$TARGET_EXIT
+          fi
+        done
+        exit "$MYPY_EXIT"
+      )
       MYPY_EXIT=$?
       set -e
       ERROR_COUNT=$(echo "$MYPY_OUTPUT" | grep -c ": error:" || true)
+      DUPLICATE_MODULE_COUNT=$(echo "$MYPY_OUTPUT" | grep -c "Duplicate module named" || true)
 
       # Print the full output for context
       echo "$MYPY_OUTPUT"
@@ -308,20 +322,31 @@ mypy-check:
 
       if [ "$MYPY_EXIT" -eq 0 ]; then
         echo "✅ No type errors found"
+      elif [ "$DUPLICATE_MODULE_COUNT" -gt 0 ]; then
+        echo "❌ mypy module discovery failed"
+        echo ""
+        echo "ACTION REQUIRED: review per-service mypy target discovery above"
+        exit "$MYPY_EXIT"
+      elif [ "$MYPY_EXIT" -gt 1 ]; then
+        echo "❌ mypy failed before completing normal type checks"
+        echo ""
+        echo "ACTION REQUIRED: review the command output above"
+        exit "$MYPY_EXIT"
       elif [ "$ERROR_COUNT" -gt 0 ]; then
         echo "⚠️  $ERROR_COUNT type error(s) found (informational — does not block pipeline)"
         echo ""
         echo "ACTION REQUIRED (optional):"
         echo "  1. Review type errors above"
         echo "  2. Add type annotations to function signatures"
-        echo "  3. Run: mypy services/ --ignore-missing-imports"
+        echo "  3. Run: for target in services/*/app services/shared/common; do [ -d \"\$target\" ] && mypy \"\$target\" --ignore-missing-imports; done"
       else
         echo "❌ mypy failed before producing type-error output"
         echo ""
         echo "ACTION REQUIRED: review the command output above"
+        exit "$MYPY_EXIT"
       fi
 
-      exit "$MYPY_EXIT"
+      exit 0
   allow_failure: true  # Soft gate — promote to hard once codebase is type-clean
   rules:
     - if: $CI_COMMIT_BRANCH

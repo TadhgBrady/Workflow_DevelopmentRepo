@@ -13,6 +13,9 @@
 #   ruff check --fix services/       # Auto-fix fixable violations
 #   ruff format services/            # Format all service code
 #   ruff format --check services/    # Check formatting without changing files
+#   for target in services/*/app services/shared/common; do
+#     [ -d "$target" ] && mypy "$target" --ignore-missing-imports
+#   done
 #   bandit -r services/ -c pyproject.toml  # Run security linting
 
 # =============================================================================
