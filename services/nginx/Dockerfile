@@ -5,9 +5,10 @@
 # Copies in our custom configuration at build time.
 # ==============================================================================
 
-FROM nginx:1.27-alpine
+FROM nginx:1.29-alpine
 
-# Update ALL Alpine packages to fix CRITICAL vulnerabilities
+# Update Alpine packages so CI gets patched OS packages even before the next
+# official nginx image rebuild lands.
 RUN apk update && apk upgrade --no-cache && rm -rf /var/cache/apk/*
 
 # Remove default NGINX config

@@ -1222,6 +1222,7 @@ build-scan:
         (
           echo "Building: $SERVICE"
           docker build \
+            --pull \
             --cache-from "$IMAGE_TAG:$SERVICE-latest" \
             --build-arg BUILDKIT_INLINE_CACHE=1 \
             -f services/$SERVICE/Dockerfile \
