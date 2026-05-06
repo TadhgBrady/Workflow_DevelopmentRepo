@@ -6,6 +6,7 @@
 # Purpose:
 #   Overrides the main docker-compose.yml for CI environments:
 #   - Removes host port mappings (not needed in CI)
+#   - Scopes container names to each GitLab job to avoid shared runner collisions
 #   - Sets restart: "no" (fail fast rather than retry)
 #   - Pins deterministic environment variables (no .env file in CI)
 #   - Adds an integration-runner container that runs tests inside the network
@@ -22,6 +23,7 @@ services:
   # ---------------------------------------------------------------------------
   nginx-gateway:
     restart: "no"
+    container_name: ${COMPOSE_PROJECT_NAME:-crm-ci}-nginx-gateway
     # The CI config is baked into the image at build time via the NGINX_CONF
     # build arg below.  Do NOT use a volume bind mount here — it breaks in
     # Docker-socket CI runners where /builds/... doesn't exist on the host.
@@ -41,6 +43,7 @@ services:
   # ---------------------------------------------------------------------------
   db:
     restart: "no"
+    container_name: ${COMPOSE_PROJECT_NAME:-crm-ci}-db
     environment:
       POSTGRES_USER: crm_user
       POSTGRES_PASSWORD: crm_password
@@ -56,6 +59,7 @@ services:
   # ---------------------------------------------------------------------------
   redis:
     restart: "no"
+    container_name: ${COMPOSE_PROJECT_NAME:-crm-ci}-redis
     healthcheck:
       interval: 2s
       start_period: 3s
@@ -64,6 +68,7 @@ services:
   # Override: Migration runner — fail fast, deterministic env
   migration-runner:
     restart: "no"
+    container_name: ${COMPOSE_PROJECT_NAME:-crm-ci}-migration-runner
     environment:
       <<: *ci-observability-env
       DATABASE_URL: postgresql+asyncpg://crm_user:crm_password@db:5432/crm_calendar
@@ -73,6 +78,7 @@ services:
   # ---------------------------------------------------------------------------
   user-db-access-service:
     restart: "no"
+    container_name: ${COMPOSE_PROJECT_NAME:-crm-ci}-user-db-access-service
     build:
       cache_from:
         - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:user-db-access-service-latest
@@ -87,6 +93,7 @@ services:
 
   customer-db-access-service:
     restart: "no"
+    container_name: ${COMPOSE_PROJECT_NAME:-crm-ci}-customer-db-access-service
     build:
       cache_from:
         - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:customer-db-access-service-latest
@@ -101,6 +108,7 @@ services:
 
   job-db-access-service:
     restart: "no"
+    container_name: ${COMPOSE_PROJECT_NAME:-crm-ci}-job-db-access-service
     build:
       cache_from:
         - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:job-db-access-service-latest
@@ -115,6 +123,7 @@ services:
 
   auth-service:
     restart: "no"
+    container_name: ${COMPOSE_PROJECT_NAME:-crm-ci}-auth-service
     build:
       cache_from:
         - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:auth-service-latest
@@ -131,6 +140,7 @@ services:
 
   user-bl-service:
     restart: "no"
+    container_name: ${COMPOSE_PROJECT_NAME:-crm-ci}-user-bl-service
     build:
       cache_from:
         - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:user-bl-service-latest
@@ -147,6 +157,7 @@ services:
 
   job-bl-service:
     restart: "no"
+    container_name: ${COMPOSE_PROJECT_NAME:-crm-ci}-job-bl-service
     build:
       cache_from:
         - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:job-bl-service-latest
@@ -165,6 +176,7 @@ services:
 
   customer-bl-service:
     restart: "no"
+    container_name: ${COMPOSE_PROJECT_NAME:-crm-ci}-customer-bl-service
     build:
       cache_from:
         - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:customer-bl-service-latest
@@ -182,6 +194,7 @@ services:
 
   admin-bl-service:
     restart: "no"
+    container_name: ${COMPOSE_PROJECT_NAME:-crm-ci}-admin-bl-service
     build:
       cache_from:
         - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:admin-bl-service-latest
@@ -198,6 +211,7 @@ services:
 
   maps-access-service:
     restart: "no"
+    container_name: ${COMPOSE_PROJECT_NAME:-crm-ci}-maps-access-service
     build:
       cache_from:
         - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:maps-access-service-latest
@@ -212,6 +226,7 @@ services:
 
   notification-service:
     restart: "no"
+    container_name: ${COMPOSE_PROJECT_NAME:-crm-ci}-notification-service
     build:
       cache_from:
         - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:notification-service-latest
@@ -238,6 +253,7 @@ services:
 
   frontend:
     restart: "no"
+    container_name: ${COMPOSE_PROJECT_NAME:-crm-ci}-frontend
     build:
       cache_from:
         - ${IMAGE_TAG:-bencev04/4th-year-proj-tadgh-bence}:frontend-latest
@@ -260,7 +276,7 @@ services:
     build:
       context: ./tests/integration
       dockerfile: Dockerfile
-    container_name: crm_integration_runner
+    container_name: ${COMPOSE_PROJECT_NAME:-crm-ci}-integration-runner
     working_dir: /tests
     environment:
       INTEGRATION_BASE_URL: http://nginx-gateway

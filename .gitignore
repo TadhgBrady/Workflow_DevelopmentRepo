@@ -43,8 +43,9 @@ desktop.ini
 .env.local
 .env.production
 
-# Docker overrides (local dev only)
-docker-compose.override.yml
+# Docker overrides (machine-specific local changes)
+docker-compose*.local.yml
+compose*.local.yml
 
 # Local Docker build helper configs (may contain registry credentials)
 build-config*.local.json
