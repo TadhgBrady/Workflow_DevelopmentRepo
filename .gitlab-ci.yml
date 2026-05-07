@@ -148,6 +148,13 @@ default:
     - pip install -r requirements.txt
     - pytest tests/ -n auto --cov=app --cov-report=xml:../../services/${SERVICE_NAME}/coverage.xml --cov-fail-under=80
 
+.test_scripts:
+  extends: .test_base
+  script:
+    - cd services/${SERVICE_NAME}
+    - pip install -r requirements.txt pytest pytest-cov pytest-xdist
+    - pytest tests/ -n auto --cov=run_migrations --cov-report=xml:../../services/${SERVICE_NAME}/coverage.xml --cov-fail-under=80
+
 # =============================================================================
 # STAGE 0: LINT — code quality fast-fail gate (ALL branches)
 # =============================================================================
@@ -409,6 +416,11 @@ test:maps-access-service:
   extends: .test_bl
   variables:
     SERVICE_NAME: maps-access-service
+
+test:migration-runner:
+  extends: .test_scripts
+  variables:
+    SERVICE_NAME: migration-runner
 
 # =============================================================================
 # STAGE 1b: TRIVY CODE SCAN — filesystem/dependency scan (ALL branches)
@@ -1073,6 +1085,7 @@ sonarcloud-analysis:
     - test:user-bl-service
     - test:frontend
     - test:maps-access-service
+    - test:migration-runner
   image:
     name: ${IMG_PFX}sonarsource/sonar-scanner-cli:11
     entrypoint: [""]
