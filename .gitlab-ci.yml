@@ -156,7 +156,7 @@ default:
   script:
     - cd services/${SERVICE_NAME}
     - pip install -r requirements.txt pytest pytest-cov pytest-xdist
-    - pytest tests/ -n auto --cov=run_migrations --cov-report=xml:../../services/${SERVICE_NAME}/coverage.xml --cov-fail-under=80
+    - python -m pytest tests/ -n auto --cov=run_migrations --cov-report=xml:../../services/${SERVICE_NAME}/coverage.xml --cov-fail-under=80
 
 # =============================================================================
 # STAGE 0: LINT — code quality fast-fail gate (ALL branches)
