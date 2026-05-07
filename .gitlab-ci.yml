@@ -71,6 +71,9 @@ variables:
   IMAGE_TAG: "$CI_REGISTRY_IMAGE"
   IMAGE_VERSION: "$CI_COMMIT_SHORT_SHA"
   SERVICE_VERSION: "$CI_COMMIT_SHORT_SHA"
+  # Deployment repo mode: auto | validate-only | staging-only | staging-teardown-test | full-release
+  # Override when manually/push-option triggering dev CI to control how far CD runs.
+  PIPELINE_MODE: "auto"
   ENVIRONMENT: "ci"
   LOG_LEVEL: "INFO"
   COMPOSE_PROJECT_NAME: "crm-${CI_PIPELINE_ID}-${CI_JOB_ID}"
@@ -1802,6 +1805,7 @@ trigger-deploy:
     IMAGE_VERSION: $CI_COMMIT_SHORT_SHA
     SOURCE_COMMIT: $CI_COMMIT_SHA
     SOURCE_BRANCH: $CI_COMMIT_BRANCH
+    PIPELINE_MODE: $PIPELINE_MODE
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
       when: on_success
