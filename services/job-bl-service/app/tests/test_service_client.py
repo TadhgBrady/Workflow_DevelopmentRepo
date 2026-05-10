@@ -324,6 +324,9 @@ class TestJobsByAssigneeAndDate:
             assigned_to=5, target_date=dt_date(2026, 3, 15), owner_id=1
         )
         assert isinstance(result, list)
+        params = mock_get.call_args.kwargs["params"]
+        assert params["start_date"] == "2026-03-15T00:00:00"
+        assert params["end_date"] == "2026-03-16T00:00:00"
 
     @pytest.mark.asyncio
     @patch(_CACHE_GET, new_callable=AsyncMock, return_value=[{"id": 1}])

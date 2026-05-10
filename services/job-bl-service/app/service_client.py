@@ -12,7 +12,7 @@ Mutations automatically invalidate the relevant cache entries.
 
 import logging
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -427,8 +427,8 @@ async def get_jobs_by_assignee_and_date(
     next_day = target_date + timedelta(days=1)
     params = {
         "employee_id": assigned_to,
-        "start_date": target_date.isoformat(),
-        "end_date": next_day.isoformat(),
+        "start_date": datetime.combine(target_date, time.min).isoformat(),
+        "end_date": datetime.combine(next_day, time.min).isoformat(),
     }
     if owner_id is not None:
         params["owner_id"] = owner_id

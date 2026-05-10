@@ -5,10 +5,18 @@ Contains scheduling conflict detection, job enrichment,
 and other orchestration logic that doesn't belong in routes.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 from .. import service_client
 from ..schemas import ScheduleConflict
+
+
+def _as_utc_datetime(value: datetime | str) -> datetime:
+    if isinstance(value, str):
+        value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
 
 
 async def check_schedule_conflicts(
@@ -36,9 +44,12 @@ async def check_schedule_conflicts(
     Returns:
         List of ``ScheduleConflict`` objects (empty if no conflicts).
     """
+    candidate_start = _as_utc_datetime(start_time)
+    candidate_end = _as_utc_datetime(end_time)
+
     existing_jobs = await service_client.get_jobs_by_assignee_and_date(
         assigned_to=assigned_to,
-        target_date=start_time.date(),
+        target_date=candidate_start.date(),
         owner_id=owner_id,
     )
 
@@ -54,14 +65,11 @@ async def check_schedule_conflicts(
         if not job_start or not job_end:
             continue
 
-        # Parse ISO strings if needed
-        if isinstance(job_start, str):
-            job_start = datetime.fromisoformat(job_start)
-        if isinstance(job_end, str):
-            job_end = datetime.fromisoformat(job_end)
+        job_start = _as_utc_datetime(job_start)
+        job_end = _as_utc_datetime(job_end)
 
         # Overlap detection: two ranges overlap when start1 < end2 AND start2 < end1
-        if start_time < job_end and job_start < end_time:
+        if candidate_start < job_end and job_start < candidate_end:
             conflicts.append(
                 ScheduleConflict(
                     conflicting_job_id=job["id"],

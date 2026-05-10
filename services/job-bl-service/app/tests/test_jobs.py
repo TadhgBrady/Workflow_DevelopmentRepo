@@ -6,7 +6,7 @@ Fixtures (owner_client, employee_client, sample_job, sample_customer)
 are provided by conftest.py.
 """
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
@@ -642,6 +642,45 @@ class TestSchedulingConflictDetection:
         assert response.status_code == 200
         data = response.json()
         assert data["has_conflicts"] is False
+
+    @patch("app.service_client.get_job", new_callable=AsyncMock)
+    @patch("app.service_client.get_jobs_by_assignee_and_date", new_callable=AsyncMock)
+    def test_conflict_detection_handles_aware_stored_datetimes(
+        self,
+        mock_assignee: AsyncMock,
+        mock_get: AsyncMock,
+        owner_client: TestClient,
+    ) -> None:
+        now = datetime.now(UTC).replace(microsecond=0)
+        mock_get.return_value = {
+            "id": 1,
+            "title": "Current Job",
+            "owner_id": 1,
+            "assigned_to": 5,
+        }
+        mock_assignee.return_value = [
+            {
+                "id": 2,
+                "title": "Other Job",
+                "start_time": now.isoformat(),
+                "end_time": (now + timedelta(hours=2)).isoformat(),
+            }
+        ]
+
+        naive_start = (now + timedelta(hours=1)).replace(tzinfo=None)
+        naive_end = (now + timedelta(hours=3)).replace(tzinfo=None)
+        response = owner_client.post(
+            "/api/v1/jobs/1/check-conflicts",
+            json={
+                "assigned_to": 5,
+                "start_time": naive_start.isoformat(),
+                "end_time": naive_end.isoformat(),
+            },
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["has_conflicts"] is True
 
 
 # ==============================================================================
