@@ -71,9 +71,6 @@ variables:
   IMAGE_TAG: "$CI_REGISTRY_IMAGE"
   IMAGE_VERSION: "$CI_COMMIT_SHORT_SHA"
   SERVICE_VERSION: "$CI_COMMIT_SHORT_SHA"
-  # Deployment repo mode: auto | validate-only | staging-only | staging-teardown-test | full-release
-  # Override DEPLOY_PIPELINE_MODE when manually/push-option triggering dev CI to control how far CD runs.
-  DEPLOY_PIPELINE_MODE: "auto"
   ENVIRONMENT: "ci"
   LOG_LEVEL: "INFO"
   COMPOSE_PROJECT_NAME: "crm-${CI_PIPELINE_ID}-${CI_JOB_ID}"
@@ -1606,23 +1603,31 @@ validate-deploy-trigger-vars:
   script:
     - |
       set -eu
-      DEPLOY_MODE="${DEPLOY_PIPELINE_MODE:-auto}"
+      DEPLOY_MODE="auto"
       echo "========================================="
       echo "Validating deployment trigger variables"
       echo "========================================="
       echo "IMAGE_TAG=$IMAGE_TAG"
+      echo "CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE"
       echo "IMAGE_VERSION=$IMAGE_VERSION"
       echo "SOURCE_COMMIT=$CI_COMMIT_SHA"
       echo "SOURCE_BRANCH=$CI_COMMIT_BRANCH"
-      echo "DEPLOY_PIPELINE_MODE=$DEPLOY_MODE"
+      echo "PIPELINE_MODE=$DEPLOY_MODE"
 
       MISSING=""
       if [ -z "${IMAGE_TAG:-}" ]; then MISSING="$MISSING IMAGE_TAG"; fi
+      if [ -z "${CI_REGISTRY_IMAGE:-}" ]; then MISSING="$MISSING CI_REGISTRY_IMAGE"; fi
       if [ -z "${IMAGE_VERSION:-}" ]; then MISSING="$MISSING IMAGE_VERSION"; fi
       if [ -z "${CI_COMMIT_SHA:-}" ]; then MISSING="$MISSING CI_COMMIT_SHA"; fi
       if [ -z "${CI_COMMIT_BRANCH:-}" ]; then MISSING="$MISSING CI_COMMIT_BRANCH"; fi
       if [ -n "$MISSING" ]; then
         echo "ERROR: missing deployment trigger variables:$MISSING"
+        exit 1
+      fi
+
+      if [ "$IMAGE_TAG" != "$CI_REGISTRY_IMAGE" ]; then
+        echo "ERROR: IMAGE_TAG must match CI_REGISTRY_IMAGE because trigger-deploy passes CI_REGISTRY_IMAGE downstream."
+        echo "IMAGE_TAG=$IMAGE_TAG CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE"
         exit 1
       fi
 
@@ -1632,10 +1637,16 @@ validate-deploy-trigger-vars:
         exit 1
       fi
 
+      if grep -Eq '^[[:space:]]+(IMAGE_TAG: \$IMAGE_TAG|IMAGE_VERSION: \$IMAGE_VERSION|PIPELINE_MODE: \$DEPLOY_PIPELINE_MODE)' .gitlab-ci.yml; then
+        echo "ERROR: trigger-deploy is using custom-variable indirection that GitLab bridge jobs can forward literally."
+        echo "Use predefined values such as CI_REGISTRY_IMAGE and CI_COMMIT_SHORT_SHA, or a literal PIPELINE_MODE."
+        exit 1
+      fi
+
       case "$DEPLOY_MODE" in
         auto|validate-only|staging-only|staging-teardown-test|full-release) ;;
         *)
-          echo "ERROR: unsupported DEPLOY_PIPELINE_MODE=$DEPLOY_MODE"
+          echo "ERROR: unsupported PIPELINE_MODE=$DEPLOY_MODE"
           echo "Allowed: auto, validate-only, staging-only, staging-teardown-test, full-release"
           exit 1
           ;;
@@ -1848,14 +1859,14 @@ trigger-deploy:
     branch: main
     strategy: depend
   variables:
-    IMAGE_TAG: $IMAGE_TAG
-    IMAGE_VERSION: $IMAGE_VERSION
+    IMAGE_TAG: $CI_REGISTRY_IMAGE
+    IMAGE_VERSION: $CI_COMMIT_SHORT_SHA
     SOURCE_COMMIT: $CI_COMMIT_SHA
     SOURCE_BRANCH: $CI_COMMIT_BRANCH
     SOURCE_PROJECT_PATH: $CI_PROJECT_PATH
     SOURCE_PIPELINE_ID: $CI_PIPELINE_ID
     SOURCE_PIPELINE_URL: $CI_PIPELINE_URL
-    PIPELINE_MODE: $DEPLOY_PIPELINE_MODE
+    PIPELINE_MODE: "auto"
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
       when: on_success
