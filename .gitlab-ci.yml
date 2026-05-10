@@ -72,8 +72,8 @@ variables:
   IMAGE_VERSION: "$CI_COMMIT_SHORT_SHA"
   SERVICE_VERSION: "$CI_COMMIT_SHORT_SHA"
   # Deployment repo mode: auto | validate-only | staging-only | staging-teardown-test | full-release
-  # Override when manually/push-option triggering dev CI to control how far CD runs.
-  PIPELINE_MODE: "auto"
+  # Override DEPLOY_PIPELINE_MODE when manually/push-option triggering dev CI to control how far CD runs.
+  DEPLOY_PIPELINE_MODE: "auto"
   ENVIRONMENT: "ci"
   LOG_LEVEL: "INFO"
   COMPOSE_PROJECT_NAME: "crm-${CI_PIPELINE_ID}-${CI_JOB_ID}"
@@ -1596,17 +1596,67 @@ aikido-release-gate:
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
 
+validate-deploy-trigger-vars:
+  stage: release
+  image: ${IMG_PFX}alpine:latest
+  needs:
+    - push-images
+    - integration-tests-main
+  before_script: []
+  script:
+    - |
+      set -eu
+      DEPLOY_MODE="${DEPLOY_PIPELINE_MODE:-auto}"
+      echo "========================================="
+      echo "Validating deployment trigger variables"
+      echo "========================================="
+      echo "IMAGE_TAG=$IMAGE_TAG"
+      echo "IMAGE_VERSION=$IMAGE_VERSION"
+      echo "SOURCE_COMMIT=$CI_COMMIT_SHA"
+      echo "SOURCE_BRANCH=$CI_COMMIT_BRANCH"
+      echo "DEPLOY_PIPELINE_MODE=$DEPLOY_MODE"
+
+      MISSING=""
+      if [ -z "${IMAGE_TAG:-}" ]; then MISSING="$MISSING IMAGE_TAG"; fi
+      if [ -z "${IMAGE_VERSION:-}" ]; then MISSING="$MISSING IMAGE_VERSION"; fi
+      if [ -z "${CI_COMMIT_SHA:-}" ]; then MISSING="$MISSING CI_COMMIT_SHA"; fi
+      if [ -z "${CI_COMMIT_BRANCH:-}" ]; then MISSING="$MISSING CI_COMMIT_BRANCH"; fi
+      if [ -n "$MISSING" ]; then
+        echo "ERROR: missing deployment trigger variables:$MISSING"
+        exit 1
+      fi
+
+      if [ "$IMAGE_VERSION" != "$CI_COMMIT_SHORT_SHA" ]; then
+        echo "ERROR: IMAGE_VERSION must match CI_COMMIT_SHORT_SHA."
+        echo "IMAGE_VERSION=$IMAGE_VERSION CI_COMMIT_SHORT_SHA=$CI_COMMIT_SHORT_SHA"
+        exit 1
+      fi
+
+      case "$DEPLOY_MODE" in
+        auto|validate-only|staging-only|staging-teardown-test|full-release) ;;
+        *)
+          echo "ERROR: unsupported DEPLOY_PIPELINE_MODE=$DEPLOY_MODE"
+          echo "Allowed: auto, validate-only, staging-only, staging-teardown-test, full-release"
+          exit 1
+          ;;
+      esac
+
+      echo "Deployment trigger contract is valid."
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: on_success
+
 # =============================================================================
 # STAGE 7: DEPLOY — trigger deployment repo (main only)
 # =============================================================================
 # After all tests and scans pass, trigger the deployment repository pipeline.
 # Automatic — fires as soon as images are built and integration tests pass.
-# The deployment repo has its own manual gate before spinning up infrastructure.
+# The deployment repo deploys/tests staging, then waits at promote for production
+# promotion or optional staging teardown.
 #
-# Decision: Safe to auto-trigger because the deploy repo pipeline has a MANUAL
-# gate before bring-up of staging infrastructure (trigger-infra-staging).
-# Production requires a second manual gate (promote-to-production) after
-# staging tests pass. So this trigger only starts validation + tag updates.
+# Decision: Safe to auto-trigger because deployment still has hard staging gates
+# before promotion. Production remains manual via promote-to-production after
+# staging smoke, k6, and Playwright pass.
 #
 # Note: Deploy depends only on build-scan-push and integration-tests (hard gates).
 # It does NOT depend on Aikido (soft gate) — free-tier quota exhaustion
@@ -1776,7 +1826,7 @@ update-manifests:
       allow_failure: true  # Don't fail pipeline if manifest update fails
   environment:
     name: deployment-repo
-    url: "${DEPLOY_REPO_URL}"
+    url: "https://gitlab.comp.dkit.ie/finalproject/Prototypes/yr4-projectdeploymentrepo"
 
 # =============================================================================
 # STAGE 7b: TRIGGER DEPLOY — fire deployment repo pipeline (main only)
@@ -1784,28 +1834,28 @@ update-manifests:
 # Uses GitLab native cross-project trigger to start the CD pipeline.
 # Passes image details so the deploy repo knows what version to deploy.
 #
-# The deploy repo pipeline validates manifests, updates staging tags,
-# then WAITS for manual approval before spinning up infra and deploying.
-#
-# REQUIRED CI/CD VARIABLES (set in GitLab > Settings > CI/CD > Variables):
-#   DEPLOY_REPO_TRIGGER_TOKEN — Pipeline trigger token from the deploy repo
-#   DEPLOY_REPO_TRIGGER_URL   — Trigger API URL for the deploy repo
+# The deploy repo pipeline validates manifests, deploys/tests staging, then
+# exposes manual promotion and staging destroy options from the promote stage.
 
 trigger-deploy:
   stage: deploy
   needs:
     - push-images
     - integration-tests-main
+    - validate-deploy-trigger-vars
   trigger:
     project: finalproject/Prototypes/yr4-projectdeploymentrepo
     branch: main
     strategy: depend
   variables:
-    IMAGE_TAG: $CI_REGISTRY_IMAGE
-    IMAGE_VERSION: $CI_COMMIT_SHORT_SHA
+    IMAGE_TAG: $IMAGE_TAG
+    IMAGE_VERSION: $IMAGE_VERSION
     SOURCE_COMMIT: $CI_COMMIT_SHA
     SOURCE_BRANCH: $CI_COMMIT_BRANCH
-    PIPELINE_MODE: $PIPELINE_MODE
+    SOURCE_PROJECT_PATH: $CI_PROJECT_PATH
+    SOURCE_PIPELINE_ID: $CI_PIPELINE_ID
+    SOURCE_PIPELINE_URL: $CI_PIPELINE_URL
+    PIPELINE_MODE: $DEPLOY_PIPELINE_MODE
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
       when: on_success
