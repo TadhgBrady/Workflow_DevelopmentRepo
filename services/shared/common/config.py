@@ -36,6 +36,8 @@ class Settings(BaseSettings):
         algorithm:                   JWT signing algorithm.
         access_token_expire_minutes: Access-token lifetime in minutes.
         refresh_token_expire_days:   Refresh-token lifetime in days.
+        auth_verify_cache_ttl_seconds: Seconds to cache successful auth-service
+                           token verification responses in BL services.
         user_service_url:            User DB-access service base URL.
         customer_service_url:        Customer DB-access service base URL.
         job_service_url:             Job DB-access service base URL.
@@ -67,6 +69,7 @@ class Settings(BaseSettings):
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
     refresh_token_expire_days: int = 7
+    auth_verify_cache_ttl_seconds: int = 30
 
     # Service URLs (for inter-service communication)
     # DB Access Layer

@@ -7,11 +7,12 @@ every BL service (user-bl, job-bl, customer-bl, admin-bl).
 
 Architecture
 ------------
-BL services **never** decode JWTs locally.  Instead, each request's
-Bearer token is forwarded to the auth-service via ``POST /api/v1/auth/verify``.
-The auth-service validates the signature, checks the blacklist, and returns
-a ``TokenVerifyResponse`` payload.  This module converts that payload into
-a ``CurrentUser`` context object consumed by route handlers.
+BL services validate Bearer tokens through auth-service via
+``POST /api/v1/auth/verify``. Successful verification responses are cached for
+a short, bounded TTL per service process so hot paths do not synchronously
+round-trip to auth-service on every request. Auth-service remains the source of
+truth for signature, expiry, and blacklist checks; the cache only reuses a
+recent positive decision and never stores raw tokens.
 
 Security notes
 --------------
@@ -29,11 +30,18 @@ Security notes
   ``impersonator_id`` for full audit traceability.
 """
 
+import base64
+import hashlib
+import json
+import time
 from collections.abc import Callable
+from typing import Any
 
 import httpx
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+from .config import settings
 
 # ==============================================================================
 # Role Hierarchy
@@ -49,6 +57,28 @@ ROLE_HIERARCHY: dict[str, int] = {
     "employee": 20,
     "viewer": 10,
 }
+
+_AUTH_VERIFY_CACHE_MAX_ENTRIES = 4096
+
+
+def _token_cache_key(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _jwt_expiry_epoch(token: str) -> int | None:
+    parts = token.split(".")
+    if len(parts) < 2:
+        return None
+
+    payload = parts[1]
+    padding = "=" * (-len(payload) % 4)
+    try:
+        raw = base64.urlsafe_b64decode(f"{payload}{padding}".encode("ascii"))
+        claims = json.loads(raw)
+        exp = claims.get("exp")
+        return int(exp) if exp is not None else None
+    except (ValueError, TypeError, json.JSONDecodeError):
+        return None
 
 
 # ==============================================================================
@@ -249,6 +279,65 @@ def create_auth_dependencies(
     # Security: 5-second timeout prevents BL services from hanging
     # when the auth-service is slow or unreachable.
     _auth_client: httpx.AsyncClient = httpx.AsyncClient(timeout=5.0)
+    _verify_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+    _verify_cache_ttl = max(
+        0, int(getattr(settings, "auth_verify_cache_ttl_seconds", 30))
+    )
+
+    def _current_user_from_verify_response(data: dict[str, Any]) -> CurrentUser:
+        return CurrentUser(
+            user_id=data["user_id"],
+            email=data.get("email", ""),
+            role=data.get("role", ""),
+            owner_id=data.get("owner_id"),
+            company_id=data.get("company_id"),
+            organization_id=data.get("organization_id"),
+            acting_as_owner_id=data.get("acting_as"),
+            impersonator_id=data.get("impersonator_id"),
+        )
+
+    def _get_cached_user(token: str) -> CurrentUser | None:
+        if _verify_cache_ttl <= 0:
+            return None
+
+        cache_key = _token_cache_key(token)
+        cached = _verify_cache.get(cache_key)
+        if cached is None:
+            return None
+
+        expires_at, data = cached
+        if expires_at <= time.time():
+            _verify_cache.pop(cache_key, None)
+            return None
+
+        return _current_user_from_verify_response(data)
+
+    def _cache_verified_token(token: str, data: dict[str, Any]) -> None:
+        if _verify_cache_ttl <= 0 or not data.get("valid"):
+            return
+
+        now = time.time()
+        expires_at = now + _verify_cache_ttl
+        token_exp = _jwt_expiry_epoch(token)
+        if token_exp is not None:
+            expires_at = min(expires_at, float(token_exp))
+        if expires_at <= now:
+            return
+
+        if len(_verify_cache) >= _AUTH_VERIFY_CACHE_MAX_ENTRIES:
+            expired_keys = [
+                cache_key
+                for cache_key, (cached_expiry, _) in _verify_cache.items()
+                if cached_expiry <= now
+            ]
+            for cache_key in expired_keys:
+                _verify_cache.pop(cache_key, None)
+
+        if len(_verify_cache) >= _AUTH_VERIFY_CACHE_MAX_ENTRIES:
+            oldest_key = min(_verify_cache, key=lambda key: _verify_cache[key][0])
+            _verify_cache.pop(oldest_key, None)
+
+        _verify_cache[_token_cache_key(token)] = (expires_at, dict(data))
 
     def _extract_token(
         credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
@@ -287,9 +376,10 @@ def create_auth_dependencies(
 
         Security:
             Token validation is delegated to the auth-service via HTTP
-            rather than decoding locally.  This ensures BL services
-            never need the JWT signing secret and that the blacklist
-            check is always authoritative.
+            rather than decoding locally. A short positive cache prevents
+            auth-service from becoming a synchronous dependency on every
+            hot-path request while keeping revocation latency bounded by
+            ``auth_verify_cache_ttl_seconds``.
 
         Args:
             token: The raw JWT string extracted from the Authorization
@@ -303,6 +393,10 @@ def create_auth_dependencies(
             HTTPException: 401 if the token is invalid or revoked.
             HTTPException: 503 if the auth-service is unreachable.
         """
+        cached_user = _get_cached_user(token)
+        if cached_user is not None:
+            return cached_user
+
         try:
             resp: httpx.Response = await _auth_client.post(
                 f"{auth_service_url}/api/v1/auth/verify",
@@ -314,13 +408,23 @@ def create_auth_dependencies(
                 detail="Auth service is unavailable",
             )
 
+        if resp.status_code == status.HTTP_429_TOO_MANY_REQUESTS:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Auth service rate limit exceeded",
+            )
+        if resp.status_code >= 500:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Auth service is unavailable",
+            )
         if resp.status_code != 200:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Token verification failed",
             )
 
-        data: dict = resp.json()
+        data: dict[str, Any] = resp.json()
 
         # Security: auth-service returns valid=true/false rather than
         # using HTTP status codes, so we must check the body.
@@ -330,16 +434,8 @@ def create_auth_dependencies(
                 detail=data.get("message", "Invalid token"),
             )
 
-        return CurrentUser(
-            user_id=data["user_id"],
-            email=data.get("email", ""),
-            role=data.get("role", ""),
-            owner_id=data.get("owner_id"),
-            company_id=data.get("company_id"),
-            organization_id=data.get("organization_id"),
-            acting_as_owner_id=data.get("acting_as"),
-            impersonator_id=data.get("impersonator_id"),
-        )
+        _cache_verified_token(token, data)
+        return _current_user_from_verify_response(data)
 
     def require_role(*allowed_roles: str) -> Callable:
         """

@@ -30,8 +30,8 @@
          customerMap: {
              {% for cust in customers %}
              '{{ cust.id }}': {
-                 email: {{ cust.email|tojson if cust.email else 'null' }},
-                 phone: {{ cust.phone|tojson if cust.phone else 'null' }},
+                 email: {{ cust.email|tojson|forceescape if cust.email else 'null' }},
+                 phone: {{ cust.phone|tojson|forceescape if cust.phone else 'null' }},
                  notify_email: {{ 'true' if cust.notify_email else 'false' }},
                  notify_whatsapp: {{ 'true' if cust.notify_whatsapp else 'false' }}
              },
@@ -68,6 +68,19 @@
              };
          },
 
+         formatApiError(data, fallback) {
+             const detail = data?.detail || data?.message;
+             if (typeof detail === 'string') return detail;
+             if (Array.isArray(detail)) {
+                 return detail
+                     .map((item) => item?.msg || item?.message || item?.detail)
+                     .filter(Boolean)
+                     .join(' ')
+                     || fallback;
+             }
+             return fallback;
+         },
+
          async createCustomerAndSelect() {
              this.newCustomerError = '';
 
@@ -101,7 +114,10 @@
 
                  const data = await response.json().catch(() => null);
                  if (!response.ok) {
-                     this.newCustomerError = data?.detail || `Unable to create customer (${response.status}).`;
+                     this.newCustomerError = this.formatApiError(
+                         data,
+                         `Unable to create customer (${response.status}).`
+                     );
                      return;
                  }
 
@@ -187,7 +203,7 @@
 
             <!-- Modal Body -->
             <form class="flex flex-col flex-1 min-h-0"
-                  {% if is_edit %}hx-put="/api/jobs/{{ job.id }}"{% else %}hx-post="/api/jobs"{% endif %}
+                  {% if is_edit %}hx-put="/api/jobs/{{ job.id }}"{% else %}hx-post="/api/jobs/"{% endif %}
                   hx-ext="json-enc"
                   hx-swap="none"
                   hx-on::config-request="
