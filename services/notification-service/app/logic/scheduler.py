@@ -107,9 +107,7 @@ async def scheduler_loop() -> None:
 
 def _get_job_db_url() -> str:
     """Base URL for the job-db-access-service (internal, no auth)."""
-    return getattr(
-        app_settings, "job_db_service_url", "http://job-db-access-service"
-    )
+    return getattr(app_settings, "job_db_service_url", "http://job-db-access-service")
 
 
 def _get_customer_db_url() -> str:
