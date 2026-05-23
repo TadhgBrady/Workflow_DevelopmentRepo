@@ -76,6 +76,9 @@ class Settings(BaseSettings):
     user_service_url: str = "http://user-db-access-service:8001"
     customer_service_url: str = "http://customer-db-access-service:8002"
     job_service_url: str = "http://job-db-access-service:8003"
+    user_db_service_url: str = "http://user-db-access-service"
+    customer_db_service_url: str = "http://customer-db-access-service"
+    job_db_service_url: str = "http://job-db-access-service"
 
     # Business Logic Layer
     auth_service_url: str = "http://auth-service:8005"
