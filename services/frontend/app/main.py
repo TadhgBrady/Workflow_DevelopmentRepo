@@ -189,7 +189,7 @@ async def readiness_check() -> HealthResponse:
         db=None,  # Frontend doesn't touch DB
         check_redis=False,  # Frontend uses auth-service blacklist, not direct Redis
         check_services={
-            "auth-service": "http://auth-service:8005",
+            "auth-service": "http://auth-service/api/v1",
         },
     )
 
