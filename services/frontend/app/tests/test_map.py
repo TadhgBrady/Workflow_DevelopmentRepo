@@ -102,6 +102,16 @@ class TestMapPage:
         assert response.status_code == 200
         assert "Plan Route" in response.text
 
+    def test_map_page_has_location_search(self, client: TestClient) -> None:
+        """Test that the map page has the location search MVP controls."""
+        response = client.get("/map")
+        assert response.status_code == 200
+        assert 'id="map-location-search"' in response.text
+        assert "Search city, address, or Eircode" in response.text
+        assert "setSearchAsStart" in response.text
+        assert "addSearchAsStop" in response.text
+        assert "setSearchAsEnd" in response.text
+
 
 class TestMapPageRoutePanel:
     """Tests for the route planning sidebar elements."""

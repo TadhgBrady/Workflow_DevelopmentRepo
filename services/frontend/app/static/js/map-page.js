@@ -30,8 +30,12 @@ let _rawClusterer = null;
 let _rawMarkerByJobId = {};
 /** @type {Array<google.maps.marker.AdvancedMarkerElement|google.maps.Marker>} Numbered route stop markers. */
 let _rawRouteMarkers = [];
+/** @type {google.maps.marker.AdvancedMarkerElement|google.maps.Marker|null} Temporary map-search marker. */
+let _rawSearchMarker = null;
 /** @type {google.maps.places.Autocomplete|null} Autocomplete for the custom address input. */
 let _routeAutocomplete = null;
+/** @type {google.maps.places.Autocomplete|null} Autocomplete for the map search input. */
+let _mapSearchAutocomplete = null;
 
 // Status constants are now shared — defined in maps-utils.js:
 // STATUS_COLOURS, STATUS_LABELS
@@ -68,6 +72,16 @@ function mapViewApp() {
         clusterer: null,
         /** @type {google.maps.InfoWindow|null} */
         infoWindow: null,
+
+        // Map search
+        /** @type {string} Free-text city/address/Eircode search query. */
+        mapSearchInput: "",
+        /** @type {Object|null} Resolved search location: { lat, lng, address, source }. */
+        mapSearchResult: null,
+        /** @type {boolean} Whether a location search is in progress. */
+        mapSearchLoading: false,
+        /** @type {string} Search error message for the overlay. */
+        mapSearchError: "",
 
         // Filters
         /** @type {boolean} When true, load all jobs regardless of date range. */
@@ -173,6 +187,8 @@ function mapViewApp() {
 
             this.infoWindow = new google.maps.InfoWindow();
 
+            this.$nextTick(() => this._initMapSearchAutocomplete());
+
             // Re-render markers if the map rendering type changes
             // (e.g. UNINITIALIZED → VECTOR after tiles load).
             _rawMap.addListener("renderingtype_changed", () => {
@@ -181,6 +197,339 @@ function mapViewApp() {
 
             // Load employees, jobs, and company address in parallel
             Promise.all([this.loadEmployees(), this.loadJobs(), this.loadCompanyAddress()]);
+        },
+
+        // ── Map search ────────────────────────────────────────────
+
+        /**
+         * Initialise Places Autocomplete for the main map search input.
+         *
+         * @returns {void}
+         */
+        _initMapSearchAutocomplete() {
+            if (_mapSearchAutocomplete) return;
+            const input = document.getElementById("map-location-search");
+            if (!input || !window.mapsReady) return;
+
+            _mapSearchAutocomplete = new google.maps.places.Autocomplete(input, {
+                componentRestrictions: { country: "ie" },
+                fields: ["geometry", "formatted_address", "name"],
+            });
+
+            _mapSearchAutocomplete.addListener("place_changed", () => {
+                const place = _mapSearchAutocomplete.getPlace();
+                if (!place || !place.geometry) {
+                    this.searchMapLocation();
+                    return;
+                }
+
+                const loc = {
+                    lat: place.geometry.location.lat(),
+                    lng: place.geometry.location.lng(),
+                    address: place.formatted_address || place.name || this.mapSearchInput,
+                    source: "Google Places",
+                };
+
+                this._setMapSearchResult(loc, place.geometry.viewport || null);
+            });
+        },
+
+        /**
+         * Resolve the map search input using Places, browser geocoding,
+         * and the server-side maps proxy as a fallback.
+         *
+         * @returns {Promise<void>}
+         */
+        async searchMapLocation() {
+            const query = this.mapSearchInput.trim();
+            if (!query) {
+                this.clearMapSearch();
+                return;
+            }
+
+            this.mapSearchLoading = true;
+            this.mapSearchError = "";
+
+            try {
+                let resolved = null;
+
+                if (this._looksLikeEircode(query)) {
+                    resolved = await this._serverGeocode(query, true);
+                }
+
+                if (!resolved) {
+                    const browserResult = await geocodeAddress(this._normaliseLocationQuery(query));
+                    if (browserResult) {
+                        resolved = {
+                            lat: browserResult.lat,
+                            lng: browserResult.lng,
+                            address: browserResult.formatted_address || query,
+                            source: "Google Geocoding",
+                        };
+                    }
+                }
+
+                if (!resolved) {
+                    resolved = await this._serverGeocode(query, false);
+                }
+
+                if (!resolved) {
+                    this.mapSearchError = "No matching location found";
+                    this._clearSearchMarker();
+                    return;
+                }
+
+                this._setMapSearchResult(resolved, null);
+            } catch (err) {
+                console.error("Map search failed", err);
+                this.mapSearchError = "Location search failed";
+                this._clearSearchMarker();
+            } finally {
+                this.mapSearchLoading = false;
+            }
+        },
+
+        /**
+         * Call the frontend maps proxy for address/Eircode geocoding.
+         *
+         * @param {string} query - Search query.
+         * @param {boolean} forceEircode - Whether to use the eircode endpoint.
+         * @returns {Promise<Object|null>} Resolved location or null.
+         */
+        async _serverGeocode(query, forceEircode) {
+            const isEircode = forceEircode || this._looksLikeEircode(query);
+            const endpoint = isEircode ? "/api/maps/geocode-eircode" : "/api/maps/geocode";
+            const body = isEircode ? { eircode: query } : { address: this._normaliseLocationQuery(query) };
+
+            const resp = await authFetch(endpoint, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(body),
+            });
+            if (!resp.ok) return null;
+
+            const data = await resp.json();
+            if (!data || !data.success || !data.result) return null;
+
+            const result = data.result;
+            const lat = Number(result.latitude);
+            const lng = Number(result.longitude);
+            if (isNaN(lat) || isNaN(lng)) return null;
+
+            return {
+                lat,
+                lng,
+                address: result.formatted_address || query,
+                source: "Maps service",
+            };
+        },
+
+        /**
+         * Store, display, and focus a resolved search result.
+         *
+         * @param {Object} loc - Location with lat/lng/address.
+         * @param {google.maps.LatLngBounds|null} viewport - Optional Places viewport.
+         * @returns {void}
+         */
+        _setMapSearchResult(loc, viewport) {
+            const lat = Number(loc.lat);
+            const lng = Number(loc.lng);
+            if (isNaN(lat) || isNaN(lng)) return;
+
+            const address = loc.address || this.mapSearchInput.trim();
+            this.mapSearchResult = {
+                id: "search-" + Date.now(),
+                title: address,
+                address,
+                lat,
+                lng,
+                source: loc.source || "",
+                isCustom: true,
+            };
+            this.mapSearchInput = address;
+            this.mapSearchError = "";
+            this._renderSearchMarker();
+            this.focusMapSearchResult(viewport);
+        },
+
+        /**
+         * Pan/zoom the map to the current search result.
+         *
+         * @param {google.maps.LatLngBounds|null} viewport - Optional viewport.
+         * @returns {void}
+         */
+        focusMapSearchResult(viewport) {
+            if (!_rawMap || !this.mapSearchResult) return;
+            const pos = { lat: this.mapSearchResult.lat, lng: this.mapSearchResult.lng };
+            if (viewport) {
+                _rawMap.fitBounds(viewport);
+            } else {
+                _rawMap.panTo(pos);
+                _rawMap.setZoom(15);
+            }
+        },
+
+        /** Clear the active map search result and marker. */
+        clearMapSearch() {
+            this.mapSearchInput = "";
+            this.mapSearchResult = null;
+            this.mapSearchError = "";
+            this.mapSearchLoading = false;
+            this._clearSearchMarker();
+        },
+
+        /** Render the temporary search result marker. */
+        _renderSearchMarker() {
+            this._clearSearchMarker();
+            if (!_rawMap || !this.mapSearchResult) return;
+
+            const position = { lat: this.mapSearchResult.lat, lng: this.mapSearchResult.lng };
+            const useAdvanced = _isVectorMap(_rawMap);
+            let marker;
+
+            if (useAdvanced) {
+                const el = document.createElement("div");
+                el.textContent = "S";
+                el.style.cssText =
+                    "display:flex;align-items:center;justify-content:center;" +
+                    "width:32px;height:32px;border-radius:50%;background:#2563eb;" +
+                    "color:#fff;font-weight:800;font-size:14px;font-family:system-ui,sans-serif;" +
+                    "border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.35);cursor:pointer;";
+                marker = new google.maps.marker.AdvancedMarkerElement({
+                    position,
+                    map: _rawMap,
+                    title: this.mapSearchResult.address,
+                    content: el,
+                    zIndex: 2500,
+                });
+                marker.addEventListener("gmp-click", () => this._showSearchInfoWindow(marker));
+            } else {
+                marker = new google.maps.Marker({
+                    position,
+                    map: _rawMap,
+                    title: this.mapSearchResult.address,
+                    label: { text: "S", color: "#FFFFFF", fontWeight: "bold", fontSize: "13px" },
+                    icon: {
+                        url: _numberedPinDataUrl("#2563eb"),
+                        scaledSize: new google.maps.Size(32, 44),
+                        anchor: new google.maps.Point(16, 44),
+                        labelOrigin: new google.maps.Point(16, 16),
+                    },
+                    zIndex: 2500,
+                });
+                marker.addListener("click", () => this._showSearchInfoWindow(marker));
+            }
+
+            _rawSearchMarker = marker;
+        },
+
+        /** Remove the temporary search marker from the map. */
+        _clearSearchMarker() {
+            if (!_rawSearchMarker) return;
+            try { _rawSearchMarker.map = null; } catch (_) {}
+            if (typeof _rawSearchMarker.setMap === "function") {
+                try { _rawSearchMarker.setMap(null); } catch (_) {}
+            }
+            _rawSearchMarker = null;
+        },
+
+        /**
+         * Show an info window for the active search marker.
+         *
+         * @param {google.maps.marker.AdvancedMarkerElement|google.maps.Marker} marker
+         * @returns {void}
+         */
+        _showSearchInfoWindow(marker) {
+            if (!this.infoWindow || !this.mapSearchResult) return;
+            const content = `
+                <div style="max-width:240px;font-family:system-ui,sans-serif;">
+                    <p style="margin:0 0 4px;font-size:14px;font-weight:600;color:#1f2937;">${this._escapeHtml(this.mapSearchResult.address)}</p>
+                    <p style="margin:0;font-size:12px;color:#6b7280;">${this.mapSearchResult.lat.toFixed(5)}, ${this.mapSearchResult.lng.toFixed(5)}</p>
+                </div>
+            `;
+            this.infoWindow.setContent(content);
+            this.infoWindow.open({ anchor: marker, map: _rawMap });
+        },
+
+        /** Add the current search result as a route stop. */
+        addSearchAsStop() {
+            const loc = this._searchResultAsRouteLocation();
+            if (!loc) return;
+            this._ensureRouteMode();
+            this.routeStops.push({
+                id: "search-stop-" + Date.now(),
+                title: loc.address,
+                address: loc.address,
+                lat: loc.lat,
+                lng: loc.lng,
+                isCustom: true,
+            });
+            this._renderRouteMarkers();
+        },
+
+        /** Set the current search result as route start. */
+        setSearchAsStart() {
+            const loc = this._searchResultAsRouteLocation();
+            if (!loc) return;
+            this._ensureRouteMode();
+            this.startLocation = loc;
+            this._renderRouteMarkers();
+        },
+
+        /** Set the current search result as route end. */
+        setSearchAsEnd() {
+            const loc = this._searchResultAsRouteLocation();
+            if (!loc) return;
+            this._ensureRouteMode();
+            this.endLocation = loc;
+            this._renderRouteMarkers();
+        },
+
+        /** Ensure route mode is open when a search result is used in a route. */
+        _ensureRouteMode() {
+            if (!this.routeMode) {
+                this.routeMode = true;
+                this.$nextTick(() => this._initRouteAutocomplete());
+            }
+            if (this.routeInfo) {
+                this.routeInfo = null;
+                this._clearRoutePolyline();
+            }
+        },
+
+        /** Convert the active search result into a route location object. */
+        _searchResultAsRouteLocation() {
+            if (!this.mapSearchResult) return null;
+            return {
+                lat: this.mapSearchResult.lat,
+                lng: this.mapSearchResult.lng,
+                address: this.mapSearchResult.address,
+                isCustom: true,
+            };
+        },
+
+        /**
+         * Check if a query resembles an Irish Eircode.
+         *
+         * @param {string} query - Raw query.
+         * @returns {boolean} True when query has Eircode shape.
+         */
+        _looksLikeEircode(query) {
+            return /^[ACDEFHKNPRTVWXY]\d{2}\s?[0-9ACDEFHKNPRTVWXY]{4}$/i.test(query.trim());
+        },
+
+        /**
+         * Bias short free-text lookups toward Ireland.
+         *
+         * @param {string} query - Raw query.
+         * @returns {string} Query sent to geocoding.
+         */
+        _normaliseLocationQuery(query) {
+            const trimmed = query.trim();
+            if (!trimmed) return trimmed;
+            if (/\bireland\b/i.test(trimmed)) return trimmed;
+            if (this._looksLikeEircode(trimmed)) return trimmed + ", Ireland";
+            return trimmed;
         },
 
         // ── Data loading ─────────────────────────────────────────
